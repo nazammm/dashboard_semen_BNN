@@ -33,6 +33,7 @@ Urutan skrip (jalankan di SSMS, database MARKETING_ANALIS):
 | 26_status_data.sql | Status data (badge & sidebar) ditambah Harga ERP, J082 dan J078. Jalankan setelah 25 | `SELECT * FROM sementrack.v_data_status` |
 | 27_stok_erp_kapal.sql | Stok gudang langsung dari ERP (stock_erp, stock_gudang = gudang ERP → daerah, bisa diedit di Kelola Data → Tabel → Gudang ERP stok; stock_erp_simpan) dan barang di kapal (kapal_voyage, kapal_jadwal, kapal_po, kapal_simpan, v_kapal, v_kapal_waktu), status data + Kapal. Jalankan setelah 26 | `SELECT * FROM sementrack.v_kapal` |
 | 28_sellout_tiro.sql | Sell out Belitung (TIRO 7392+7393) dan JAN (TIRO 7395) langsung dari Sell In BNN per tanggal order, tidak lagi dari tempelan DO FAS korin (kolom baru sellout_bnn_peta.tiro_kode, sumber "TIRO"). Jalankan setelah 27 | `SELECT nama, sumber FROM sementrack.v_sellout_bnn_peta WHERE sumber LIKE N'%TIRO%'` |
+| 29_gudang_peta.sql | Titik gudang (gudang_lokasi, dari daftar logistik; bisa diedit di Kelola Data → Tabel → Lokasi gudang) dan v_stock_peta untuk peta stok di halaman Stok Gudang & Kapal. Jalankan setelah 27 | `SELECT TOP 20 * FROM sementrack.v_stock_peta ORDER BY tanggal DESC` |
 
 ## Untuk tahap 5 (backend)
 
