@@ -167,7 +167,7 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
       </div>
 
       <Card title={`Peta gudang, kapal, dan pengiriman · ${fmtDate(tgl)} · ${scope}`} className="mt-4">
-        <PetaAlur awal={['pabrik', 'pelabuhan', 'kapal', 'gudang']} tanggal={tgl} jenisSemen={jenis} regionAwal={region} tinggi={480} />
+        <PetaAlur awal={['pelabuhan', 'kapal', 'gudang']} tanggal={tgl} jenisSemen={jenis} regionAwal={region} tinggi={480} />
       </Card>
 
       <div className="flex items-baseline justify-between flex-wrap gap-2.5 mt-[38px] mb-3.5">

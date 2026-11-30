@@ -357,6 +357,11 @@ a.alur-simpul:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.
 .pa-telat > span{ outline:3px solid rgba(180,35,24,.55); outline-offset:1px; }
 @keyframes ayun{ 0%,100%{ transform:translateY(0) rotate(-3deg); } 50%{ transform:translateY(-3px) rotate(3deg); } }
 @media (prefers-reduced-motion: reduce){ .pa-kapal > span{ animation:none; } }
+.pa-seg{ display:inline-flex; flex-wrap:wrap; border:1px solid #D5DBE2; border-radius:8px; overflow:hidden; background:#fff; }
+.pa-seg button{ font-size:13px; padding:6px 12px; color:#4B5563; border-right:1px solid #E3E7EC; background:#fff; cursor:pointer; }
+.pa-seg button:last-child{ border-right:0; }
+.pa-seg button.on{ background:#EAF3FB; color:#0B5A94; font-weight:600; }
+.pa-seg button:hover{ color:#0B5A94; }
 .pa-chip{ display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid #D5DBE2; background:#fff; color:#6B7280; cursor:pointer; }
 .pa-chip-titik{ width:9px; height:9px; border-radius:50%; background:#CBD2DA; }
 .pa-chip-on{ color:#151A21; border-color:var(--c); background:color-mix(in srgb, var(--c) 8%, #fff); }

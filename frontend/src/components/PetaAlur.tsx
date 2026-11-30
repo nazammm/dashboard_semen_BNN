@@ -111,9 +111,17 @@ function titikDi(j: LL[], f: number): LL {
 type Lapisan = 'pabrik' | 'pelabuhan' | 'gudang' | 'kapal' | 'laut' | 'truk' | 'antar' | 'toko';
 const SEMUA: Lapisan[] = ['pabrik', 'truk', 'laut', 'pelabuhan', 'kapal', 'gudang', 'antar', 'toko'];
 
+/** Tampilan siap pakai: satu klik per pertanyaan, lapisan rinci tetap bisa diatur. */
+const TAMPILAN: { id: string; label: string; ket: string; lapisan: Lapisan[] }[] = [
+  { id: 'pabrik', label: 'Pabrik → Gudang', ket: 'Kiriman Indocement 30 hari: truk lewat darat dan kiriman laut ke pelabuhan', lapisan: ['pabrik', 'truk', 'laut', 'pelabuhan', 'gudang'] },
+  { id: 'kapal', label: 'Kapal', ket: 'Kapal terjadwal, muat, berlayar, dan bongkar menuju gudang distributor', lapisan: ['pelabuhan', 'kapal', 'gudang'] },
+  { id: 'toko', label: 'Gudang → Toko', ket: 'Kiriman gudang distributor ke toko 30 hari (J073) dan toko yang bertransaksi', lapisan: ['gudang', 'antar', 'toko'] },
+  { id: 'semua', label: 'Semua', ket: 'Seluruh alur dari pabrik sampai toko', lapisan: ['pabrik', 'truk', 'laut', 'pelabuhan', 'kapal', 'gudang', 'antar'] },
+];
+
 interface Gudang { kunci: string; nama: string; dist: string; daerah: string | null; region: string | null; ton: number; jenis: Record<string, number>; pos: LL | null }
 
-export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan', 'kapal', 'gudang'], tanggal, jenisSemen = 'all', regionAwal = 'all', tinggi = 520 }: {
+export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan', 'gudang'], tanggal, jenisSemen = 'all', regionAwal = 'all', tinggi = 520 }: {
   awal?: Lapisan[]; tanggal?: string; jenisSemen?: string; regionAwal?: string; tinggi?: number;
 }) {
   const { pageAllowed } = useAuth();
@@ -125,6 +133,8 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
     return { titik, gudangTitik, arus, kapal, stok };
   }, [tanggal]);
   const [lapisan, setLapisan] = useState<Set<Lapisan>>(new Set(awal));
+  const [atur, setAtur] = useState(false);
+  const tampilan = TAMPILAN.find(t => t.lapisan.length === lapisan.size && t.lapisan.every(l => lapisan.has(l)));
   const [region, setRegion] = useState(regionAwal);
   const [dist, setDist] = useState('all');
   useEffect(() => setRegion(regionAwal), [regionAwal]);
@@ -330,10 +340,9 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
       });
     }
     SEMUA.forEach(k => { if (lapisan.has(k)) G[k].addTo(map); else G[k].remove(); });
-    const kunciPas = `${region}|${dist}`;
-    const perluPas = sudahPas.current !== kunciPas;
-    sudahPas.current = kunciPas;
-    // ukuran peta dihitung ulang dulu, baru pas ke tujuan barang (gudang, kapal, ujung rute) setiap saringan berubah
+    // pas ke isi peta hanya sekali; ganti region / distributor tidak mengubah zoom (supaya alurnya tidak terpotong)
+    const perluPas = !sudahPas.current;
+    sudahPas.current = 'ya';
     setTimeout(() => {
       map.invalidateSize();
       if (!perluPas) return;
@@ -366,6 +375,20 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
     return () => { cancelAnimationFrame(id); clearTimeout(id); };
   }, [isi, lapisan]);
 
+  /** Perbesar ke semua titik yang tampil (asal sampai tujuan), atas permintaan; ganti saringan tidak mengubah zoom. */
+  const pas = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const t: LL[] = [];
+    Object.entries(grup.current).forEach(([k, g]) => {
+      if (!lapisan.has(k as Lapisan)) return;
+      g.eachLayer(l => {
+        if (l instanceof L.Polyline) (l.getLatLngs() as L.LatLng[]).forEach(p => t.push([p.lat, p.lng]));
+        else if (l instanceof L.Marker || l instanceof L.CircleMarker) { const p = l.getLatLng(); t.push([p.lat, p.lng]); }
+      });
+    });
+    if (t.length) map.fitBounds(L.latLngBounds(t), { padding: [30, 30], maxZoom: 11 });
+  };
   const ubahLapisan = (k: Lapisan) => setLapisan(s => { const b = new Set(s); if (b.has(k)) b.delete(k); else b.add(k); return b; });
   const ringkas = isi && {
     berlayar: isi.kapal.filter(x => x.k.tahap === 'd_berlayar').length,
@@ -378,14 +401,15 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-2">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lapisan peta">
-          {SEMUA.map(k => (
-            <button key={k} type="button" onClick={() => ubahLapisan(k)} aria-pressed={lapisan.has(k)}
-              className={cx('pa-chip', lapisan.has(k) && 'pa-chip-on')} style={{ ['--c' as string]: IKON[k].warna }}>
-              <span className="pa-chip-titik" aria-hidden="true" />{IKON[k].label}
-            </button>
+        <div className="pa-seg" role="group" aria-label="Tampilan peta">
+          {TAMPILAN.map(t => (
+            <button key={t.id} type="button" aria-pressed={tampilan?.id === t.id} title={t.ket}
+              className={cx(tampilan?.id === t.id && 'on')} onClick={() => setLapisan(new Set(t.lapisan))}>{t.label}</button>
           ))}
+          <button type="button" aria-expanded={atur} className={cx(!tampilan && 'on')} onClick={() => setAtur(x => !x)}>{tampilan ? 'Atur sendiri' : 'Diatur sendiri'} ▾</button>
         </div>
+        <button type="button" className="btn btn-sm" title="Perbesar ke semua titik yang tampil, dari asal sampai tujuan"
+          onClick={pas}>⤢ Pas ke pilihan</button>
         <div className="flex gap-2 ml-auto">
           {isi && isi.regions.length > 1 && (
             <select aria-label="Region" value={region} onChange={e => setRegion(e.target.value)} className="!min-w-0">
@@ -401,6 +425,17 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
           )}
         </div>
       </div>
+      {atur && (
+        <div className="flex flex-wrap gap-1.5 mb-2" role="group" aria-label="Lapisan peta">
+          {SEMUA.map(k => (
+            <button key={k} type="button" onClick={() => ubahLapisan(k)} aria-pressed={lapisan.has(k)}
+              className={cx('pa-chip', lapisan.has(k) && 'pa-chip-on')} style={{ ['--c' as string]: IKON[k].warna }}>
+              <span className="pa-chip-titik" aria-hidden="true" />{IKON[k].label}
+            </button>
+          ))}
+        </div>
+      )}
+      {tampilan && <div className="text-[12.5px] text-faint mb-1">{tampilan.ket}</div>}
       {ringkas && (
         <div className="text-[12.5px] text-soft mb-2">
           Stok gudang {fmtTon(ringkas.stok)} ton{isi?.tanggalStok ? ` (${fmtDate(isi.tanggalStok)})` : ''} · dari pabrik 30 hari: truk {fmtTon(ringkas.tonTruk)} ton, laut {fmtTon(ringkas.tonLaut)} ton
