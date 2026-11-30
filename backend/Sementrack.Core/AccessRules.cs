@@ -63,7 +63,7 @@ public static class AccessRules
         "v_sellout_bnn_monthly", "v_sellout_bnn_peta", "v_sellout_bnn_ta", "v_target_sell_in", "v_target_sell_out",
         "v_outstanding_do", "v_outstanding_do_ringkas", "v_outstanding_do_info", "v_sellin_po_bulanan",
         "v_stock_semen", "v_stock_harian", "v_stock_info", "stock_daerah", "v_toko_aktif_bulanan", "v_penjualan_toko_bulanan", "v_penjualan_toko_dist_bulanan", "v_toko_baru", "v_salesman_baru",
-        "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_outstanding_do_harga", "v_harga_loco_info", "v_os_do_toko", "v_harga_produk", "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_kapal", "v_kapal_waktu",
+        "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_outstanding_do_harga", "v_harga_loco_info", "v_os_do_toko", "v_harga_produk", "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_kapal", "v_kapal_waktu", "v_stock_gudang",
     };
 
     /// <summary>Tabel di atas yang punya kolom dist_code -> filter distributor DIPAKSA server untuk spv/sales.</summary>
@@ -118,6 +118,7 @@ public static class AccessRules
         ["v_harga_produk"] = "sementrack.v_harga_produk",   // 24_harga_produk.sql
         ["v_kapal"] = "sementrack.v_kapal",                   // 27_stok_erp_kapal.sql
         ["v_kapal_waktu"] = "sementrack.v_kapal_waktu",
+        ["v_stock_gudang"] = "sementrack.v_stock_gudang",
         ["v_promo_bulanan"] = "sementrack.v_promo_bulanan",   // 25_efektivitas.sql
         ["v_promo_efek"] = "sementrack.v_promo_efek",
         ["v_ongkos_zona"] = "sementrack.v_ongkos_zona",
