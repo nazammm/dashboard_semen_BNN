@@ -323,10 +323,10 @@ function TabPabrik() {
   const load = useAsync(async () => { const [os, arus] = await Promise.all([DataSource.outstandingRingkas(), DataSource.arusKirim()]); return { os, arus }; }, []);
   const v = useMemo(() => {
     if (!load.data) return null;
-    type D = { kode: string; nama: string; region: string; jalur: Record<string, number>; belum: number; lewat: number; darat: number; laut: number; truk: number };
+    type D = { kode: string; nama: string; region: string; jalur: Record<string, number>; belum: number; lewat: number; darat: number; laut: number; toko: number; truk: number };
     const per = new Map<string, D>();
     const ambil = (k: string, nama = '', region = '') => {
-      const d = per.get(k) || { kode: k, nama, region, jalur: {}, belum: 0, lewat: 0, darat: 0, laut: 0, truk: 0 };
+      const d = per.get(k) || { kode: k, nama, region, jalur: {}, belum: 0, lewat: 0, darat: 0, laut: 0, toko: 0, truk: 0 };
       if (!d.nama && nama) d.nama = nama; if (!d.region && region) d.region = region;
       per.set(k, d); return d;
     };
@@ -337,11 +337,12 @@ function TabPabrik() {
     });
     load.data.arus.forEach(r => {
       const d = ambil(String(r.dist_code));
-      if (/PELABUHAN/i.test(String(r.tujuan))) d.laut += n(r.ton); else d.darat += n(r.ton);
+      if (/^(TOKO|PROJECT)/i.test(String(r.tipe_pesanan ?? '').trim())) d.toko += n(r.ton);
+      else if (/PELABUHAN/i.test(String(r.tujuan))) d.laut += n(r.ton); else d.darat += n(r.ton);
       d.truk += n(r.truk);
     });
     const jalur = [...new Set(load.data.os.map(r => String(r.jalur)))].sort();
-    const baris = [...per.values()].sort((a, b) => b.belum + b.darat + b.laut - (a.belum + a.darat + a.laut));
+    const baris = [...per.values()].sort((a, b) => b.belum + b.darat + b.laut + b.toko - (a.belum + a.darat + a.laut + a.toko));
     const total = (f: (d: D) => number) => baris.reduce((a, d) => a + f(d), 0);
     return { baris, jalur, total };
   }, [load.data]);
@@ -352,8 +353,9 @@ function TabPabrik() {
       <div className="grid gap-3 mb-4 grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">
         <KartuAngka judul="Dipesan, belum dikirim pabrik" nilai={fmtTon(v.total(d => d.belum))} unit="ton" ke={pageAllowed('outstanding-do') ? '/outstanding-do' : undefined} />
         <KartuAngka judul="Lewat estimasi kirim" nilai={fmtTon(v.total(d => d.lewat))} unit="ton" nada={v.total(d => d.lewat) > 0.5 ? 'red' : undefined} />
-        <KartuAngka judul="Dikirim 30 hari · darat" nilai={fmtTon(v.total(d => d.darat))} unit="ton" sub={`${fmt(v.total(d => d.truk))} truk`} />
+        <KartuAngka judul="Dikirim 30 hari · darat ke gudang" nilai={fmtTon(v.total(d => d.darat))} unit="ton" sub={`${fmt(v.total(d => d.truk))} truk (semua tujuan)`} />
         <KartuAngka judul="Dikirim 30 hari · laut" nilai={fmtTon(v.total(d => d.laut))} unit="ton" sub="ke pelabuhan tujuan" />
+        <KartuAngka judul="Dikirim 30 hari · langsung ke toko" nilai={fmtTon(v.total(d => d.toko))} unit="ton" sub="pesanan TIRO tipe Toko / Project" />
       </div>
       <div className="card mb-4 overflow-x-auto">
         <h2 className="text-[15px] font-semibold mb-2">Per distributor</h2>
@@ -361,7 +363,7 @@ function TabPabrik() {
           <thead><tr>
             <th>Distributor</th><th>Region</th>
             {v.jalur.map(j => <th key={j} className="num">Belum dikirim · {j}</th>)}
-            <th className="num">Lewat estimasi</th><th className="num">Dikirim 30 hari · darat</th><th className="num">· laut</th>
+            <th className="num">Lewat estimasi</th><th className="num">Dikirim 30 hari · darat</th><th className="num">· laut</th><th className="num">· ke toko</th>
           </tr></thead>
           <tbody>
             {v.baris.map(d => (
@@ -370,13 +372,14 @@ function TabPabrik() {
                 {v.jalur.map(j => <td key={j} className="num font-mono">{d.jalur[j] ? fmtTon(d.jalur[j]) : '–'}</td>)}
                 <td className={cx('num font-mono', d.lewat > 0.5 && 'text-red')}>{d.lewat > 0.5 ? fmtTon(d.lewat) : '–'}</td>
                 <td className="num font-mono">{d.darat ? fmtTon(d.darat) : '–'}</td><td className="num font-mono">{d.laut ? fmtTon(d.laut) : '–'}</td>
+                <td className="num font-mono">{d.toko ? fmtTon(d.toko) : '–'}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <p className="text-[12px] text-faint mt-2">Belum dikirim = OS DO TIRO (per tanggal pesan) · Dikirim = pengiriman TIRO 30 hari terakhir; tujuan pelabuhan = kiriman laut.</p>
+        <p className="text-[12px] text-faint mt-2">Belum dikirim = OS DO TIRO (per tanggal pesan) · Dikirim = pengiriman TIRO 30 hari terakhir; tujuan pelabuhan = kiriman laut; ke toko = pesanan TIRO tipe Toko / Project, langsung dari pabrik / terminal.</p>
       </div>
-      <div className="card"><h2 className="text-[15px] font-semibold mb-2">Peta kiriman pabrik</h2><PetaAlur awal={['pabrik', 'truk', 'laut', 'pelabuhan', 'gudang']} tinggi={460} /></div>
+      <div className="card"><h2 className="text-[15px] font-semibold mb-2">Peta kiriman pabrik</h2><PetaAlur awal={['pabrik', 'truk', 'laut', 'pelabuhan', 'gudang']} tinggi={460} /><p className="text-[12px] text-faint mt-2">Pilih <b>Pabrik → Toko</b> di atas peta untuk kiriman langsung ke toko.</p></div>
     </>
   );
 }

@@ -5,7 +5,8 @@
                    nama tujuan TIRO ("Belawan, Pelabuhan"), dan nama pelabuhan kapal ERP ("PEL. BELAWAN"); kata kunci terpanjang menang.
                    Koordinat Indocement dari daftar logistik; pelabuhan tujuan PERKIRAAN, betulkan di Kelola Data → Tabel → Titik peta.
    v_titik_peta  : isi tabel untuk web.
-   v_arus_kirim  : pengiriman pabrik 30 hari terakhir per asal x tujuan x distributor (ton, pengiriman, truk). */
+   v_arus_kirim  : pengiriman pabrik 30 hari terakhir per asal x tujuan x distributor (ton, pengiriman, truk). Tipe Toko / Project =
+                   dikirim langsung dari pabrik / terminal ke toko; kode tujuan 30xxxxxxxx = kode customer ERP distributor itu. */
 SET NOCOUNT ON;
 GO
 IF OBJECT_ID(N'sementrack.titik_peta', N'U') IS NULL
@@ -74,13 +75,13 @@ GO
 
 /* pengiriman pabrik 30 hari terakhir (TIRO, per tanggal kirim) per asal x tujuan x distributor */
 CREATE OR ALTER VIEW sementrack.v_arus_kirim AS
-SELECT b.asal_pengiriman AS asal, b.nama_tujuan AS tujuan, b.kota_tujuan AS kota,
+SELECT b.asal_pengiriman AS asal, b.nama_tujuan AS tujuan, b.kota_tujuan AS kota, b.kode_tujuan,
        LEFT(b.distributor, CHARINDEX(N' - ', b.distributor + N' - ') - 1) AS dist_code, b.tipe_pesanan,
        SUM(b.ton) AS ton, COUNT(*) AS pengiriman, COUNT(DISTINCT b.nomor_truk) AS truk,
        MIN(b.tanggal) AS dari, MAX(b.tanggal) AS sampai
 FROM sementrack.sellin_bnn b
 WHERE b.tanggal > DATEADD(day, -30, (SELECT MAX(tanggal) FROM sementrack.sellin_bnn))
-GROUP BY b.asal_pengiriman, b.nama_tujuan, b.kota_tujuan, LEFT(b.distributor, CHARINDEX(N' - ', b.distributor + N' - ') - 1), b.tipe_pesanan;
+GROUP BY b.asal_pengiriman, b.nama_tujuan, b.kota_tujuan, b.kode_tujuan, LEFT(b.distributor, CHARINDEX(N' - ', b.distributor + N' - ') - 1), b.tipe_pesanan;
 GO
 
 /* titik semua gudang distributor (dari 29_gudang_peta.sql) untuk mencocokkan tujuan kirim pabrik */
