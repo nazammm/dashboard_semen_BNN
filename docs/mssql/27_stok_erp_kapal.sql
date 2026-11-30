@@ -307,6 +307,7 @@ BEGIN
          TRY_CONVERT(date, NULLIF(JSON_VALUE(r.[value], '$[14]'), N''), 23) AS selesai
   INTO #v FROM OPENJSON(ISNULL(@p_voyage, N'[]')) r;
   DELETE FROM #v WHERE ISNULL(voyage_code, N'') = N'' OR ISNULL(dist_code, N'') = N'';
+  ;WITH d AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY voyage_code ORDER BY ISNULL(selesai, '9999-12-31') DESC, berangkat DESC) AS n FROM #v) DELETE FROM d WHERE n > 1;
 
   SELECT UPPER(TRIM(JSON_VALUE(r.[value], '$[0]'))) AS dist_code, TRIM(JSON_VALUE(r.[value], '$[1]')) AS po_code,
          TRY_CONVERT(date, JSON_VALUE(r.[value], '$[2]'), 23) AS po_date, NULLIF(TRIM(JSON_VALUE(r.[value], '$[3]')), N'') AS status,

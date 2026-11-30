@@ -15,6 +15,7 @@ const ICONS = {
   stock: '<path d="M3.5 9.5 12 5l8.5 4.5V20h-17V9.5Z"/><path d="M7.5 20v-6h9v6M7.5 16.5h9"/>',
   harga: '<path d="M3.5 12.5 11.5 4.5H19.5V12.5L11.5 20.5Z"/><circle cx="15.5" cy="8.5" r="1.4"/>',
   efek: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8"/>',
+  lacak: '<circle cx="5" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 6h7a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h7"/>',
   truk: '<path d="M2.5 6.5h11v9h-11z"/><path d="M13.5 9.5h4l3 3.2v2.8h-7"/><circle cx="6.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/>',
 };
 
@@ -32,6 +33,7 @@ export const NAV_GROUPS = [
     { id: 'tim-sales', label: 'Tim Sales', icon: ICONS.timsales },
   ] },
   { label: 'Pasokan & Stok', items: [
+    { id: 'lacak', label: 'Lacak Pesanan', icon: ICONS.lacak },
     { id: 'stock', label: 'Stok Gudang & Kapal', icon: ICONS.stock },
     { id: 'outstanding-do', label: 'Pesanan ke Pabrik (OS DO)', icon: ICONS.outstanding },
     { id: 'os-do-toko', label: 'Pesanan Toko (OS DO)', icon: ICONS.outstanding },
