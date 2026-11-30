@@ -178,7 +178,7 @@ public static class AccessRules
         // Overview: rangkuman Sell In, Sell Out, Outstanding DO, dan kelompok capaian salesman
         ["overview"] = new(new[] { "v_sellin_bnn_daily", "v_sellin_bnn_info", "v_target_sell_in", "v_sellout_bnn_monthly", "v_sellout_bnn_peta",
                                    "v_sellout_bnn_ta", "v_target_sell_out", "v_outstanding_do_ringkas", "v_outstanding_do_info", "v_salesman_performance",
-                                   "v_stock_harian", "v_stock_info" }, Array.Empty<string>()),
+                                   "v_stock_harian", "v_stock_info", "v_kapal" }, Array.Empty<string>()),
         ["sell-in-bnn"] = new(new[] { "v_sellin_bnn_daily", "v_sellin_bnn_info", "v_target_sell_in" }, Array.Empty<string>()),
         ["outstanding-do"] = new(new[] { "v_outstanding_do", "v_outstanding_do_harga", "v_harga_loco_info", "v_outstanding_do_ringkas", "v_outstanding_do_info", "v_sellin_po_bulanan", "v_target_sell_in" }, Array.Empty<string>()),
         ["sell-out-bnn"] = new(new[] { "v_sellout_bnn_monthly", "v_sellout_bnn_peta", "v_sellout_bnn_ta", "v_target_sell_out" }, Array.Empty<string>()),

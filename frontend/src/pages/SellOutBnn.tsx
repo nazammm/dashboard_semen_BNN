@@ -247,7 +247,7 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
 
   return (
     <>
-      <PageHeader title="Sell Out BNN" status={<DataBadge source={['transaksi', 'dofas', 'erp', 'j073']} />} />
+      <PageHeader title="Sell Out BNN" status={<DataBadge source={['transaksi', 'sellin', 'dofas', 'erp', 'j073']} />} />
 
       <FilterBar label="Filter Sell Out BNN" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0 max-[880px]:[&_select]:text-[12px]">
         <Select label="Dari" value={mFrom} onChange={e => { const x = +e.target.value; setMFrom(x); if (x > mTo) setMTo(x); }} options={monthOpts} />
