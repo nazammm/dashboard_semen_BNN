@@ -38,12 +38,13 @@ VALUES ('titik_peta', 78, 'Master', 'Titik peta (pabrik, terminal, pelabuhan)', 
         ARRAY['kata_kunci'], '[{"name":"kata_kunci","label":"Kata kunci","tipe":"text","wajib":true},{"name":"jenis","label":"Jenis (pabrik / terminal / gudang_itp / pelabuhan)","tipe":"text","wajib":true},{"name":"nama","label":"Nama","tipe":"text","wajib":true},{"name":"lat","label":"Latitude","tipe":"num","wajib":true},{"name":"lng","label":"Longitude","tipe":"num","wajib":true},{"name":"perkiraan","label":"Perkiraan (1/0)","tipe":"num","wajib":true}]'::jsonb, ARRAY['jenis'], 'jenis, kata_kunci')
 ON CONFLICT (id) DO UPDATE SET kolom = EXCLUDED.kolom, keterangan = EXCLUDED.keterangan;
 CREATE OR REPLACE VIEW sementrack.v_titik_peta AS SELECT kata_kunci, jenis, nama, lat, lng, perkiraan FROM sementrack.titik_peta;
-CREATE OR REPLACE VIEW sementrack.v_arus_kirim AS
-SELECT b.asal_pengiriman AS asal, b.nama_tujuan AS tujuan, b.kota_tujuan AS kota, split_part(b.distributor, ' - ', 1) AS dist_code, b.tipe_pesanan,
+DROP VIEW IF EXISTS sementrack.v_arus_kirim;
+CREATE VIEW sementrack.v_arus_kirim AS
+SELECT b.asal_pengiriman AS asal, b.nama_tujuan AS tujuan, b.kota_tujuan AS kota, b.kode_tujuan, split_part(b.distributor, ' - ', 1) AS dist_code, b.tipe_pesanan,
        SUM(b.ton) AS ton, COUNT(*) AS pengiriman, COUNT(DISTINCT b.nomor_truk) AS truk, MIN(b.tanggal) AS dari, MAX(b.tanggal) AS sampai
 FROM sementrack.sellin_bnn b
 WHERE b.tanggal > (SELECT MAX(tanggal) FROM sementrack.sellin_bnn) - 30
-GROUP BY 1, 2, 3, 4, 5;
+GROUP BY 1, 2, 3, 4, 5, 6;
 CREATE OR REPLACE VIEW sementrack.v_gudang_titik AS SELECT dist_code, gudang, lat, lng FROM sementrack.gudang_lokasi;
 CREATE OR REPLACE VIEW sementrack.v_kirim_toko AS
 SELECT j.dist_code, j.warehouse AS gudang, j.customer_code, MAX(j.customer_name) AS customer_name,
