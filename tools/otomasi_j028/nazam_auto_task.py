@@ -996,6 +996,8 @@ def jalankan_aplikasi() -> None:
                 self.tulis_log(f"Gagal memulai: {e}")
                 return
             self.mulai_proses = datetime.now()
+            self.persen, self.langkah_teks = 0.0, "Memulai…"
+            self.lama_biasa = self.perkiraan_biasa(bagian) if "--bagian" in argumen else None
             self.mode_uji = "--uji-login" in argumen
             self.mode_tiro = "--login-tiro" in argumen
             self.baris_uji: list[str] = []
@@ -1006,7 +1008,7 @@ def jalankan_aplikasi() -> None:
             self.tampil_log(True)
             self.progres.config(mode="indeterminate")
             self.progres.start(12)
-            self.lbl_langkah.config(text="Memulai…", fg=C["txt"])
+            self.perbarui_langkah()
 
         def baca_keluaran(self, p: subprocess.Popen, awal: int):
             """Ikuti log.txt (mesin menulis semua keluarannya ke sana) sampai proses selesai."""
@@ -1033,6 +1035,51 @@ def jalankan_aplikasi() -> None:
             if sisa:
                 self.antrian.put(sisa)
             self.antrian.put(None)
+
+        def perkiraan_biasa(self, bagian: list[str] | None) -> float | None:
+            """Lama jalan biasanya (menit): median 5 jalan terakhir dengan bagian yang sama (bukan pratinjau)."""
+            try:
+                nama = {NAMA_RIWAYAT[k] for k in (bagian or []) if k in NAMA_RIWAYAT}
+                lama = [(datetime.fromisoformat(r["selesai"]) - datetime.fromisoformat(r["mulai"])).total_seconds() / 60
+                        for r in baca_riwayat() if not r.get("pratinjau") and set(r["bagian"]) == nama]
+                lama = sorted(lama[-5:])
+                return lama[len(lama) // 2] if lama else None
+            except Exception:  # noqa: BLE001
+                return None
+
+        def tampil_progres(self, baris: str):
+            bagian = baris.split(" ", 2)
+            try:
+                persen = float(bagian[1])
+            except (IndexError, ValueError):
+                return
+            if len(bagian) > 2 and bagian[2].strip():
+                self.langkah_teks = bagian[2].strip()[:90]
+            if str(self.progres.cget("mode")) != "determinate":
+                self.progres.stop()
+                self.progres.config(mode="determinate")
+            self.progres.config(value=persen)
+            self.persen = persen
+            self.perbarui_langkah()
+
+        def perbarui_langkah(self):
+            """Baris status saat jalan: persen · perkiraan sisa waktu · langkah sekarang."""
+            if not self.proses:
+                return
+            menit = (datetime.now() - self.mulai_proses).total_seconds() / 60
+            persen = getattr(self, "persen", 0.0)
+            depan = ""
+            if persen >= 8:
+                sisa = menit * (100 - persen) / persen
+                biasa = getattr(self, "lama_biasa", None)
+                if biasa and persen < 40:          # di awal perkiraan dari persen belum stabil: campur dengan lama biasanya
+                    sisa = (sisa * persen + max(biasa - menit, 1) * (40 - persen)) / 40
+                depan = f"{persen:.0f}% · sisa ±{max(1, round(sisa))} menit · "
+            elif persen > 0:
+                depan = f"{persen:.0f}% · " + (f"biasanya ±{round(self.lama_biasa)} menit · " if getattr(self, "lama_biasa", None) else "")
+            elif getattr(self, "lama_biasa", None):
+                depan = f"biasanya ±{round(self.lama_biasa)} menit · "
+            self.lbl_langkah.config(text=f"{depan}{getattr(self, 'langkah_teks', 'Memulai…')}", fg=C["txt"])
 
         def hentikan(self):
             if not self.proses:
@@ -1185,6 +1232,9 @@ def jalankan_aplikasi() -> None:
                         break
                     if baris.startswith("@@STATUS"):
                         continue
+                    if baris.startswith("@@PROGRES"):
+                        self.tampil_progres(baris)
+                        continue
                     if baris.startswith("@@TIRO_LOGIN"):
                         self.bell()
                         Toast(self, "Ketik captcha TIRO", "Jendela login TIRO sudah terbuka. Ketik kodenya lalu klik Masuk.", C["gold"])
@@ -1194,7 +1244,8 @@ def jalankan_aplikasi() -> None:
                         self.baris_uji.append(baris)
                     b = baris.strip()
                     if b and not b.startswith(("Call log", "-", "=")):
-                        self.lbl_langkah.config(text=b[:110], fg=C["txt"])
+                        self.langkah_teks = b[:90]
+                        self.perbarui_langkah()
             except queue.Empty:
                 pass
             if self.berikut and datetime.now() >= self.berikut:
@@ -1202,6 +1253,8 @@ def jalankan_aplikasi() -> None:
                     self.jalankan(terjadwal=True)
                 self.hitung_jadwal()
                 self.segarkan_jadwal()
+            if self.proses and datetime.now().second % 10 == 0:
+                self.perbarui_langkah()
             if datetime.now().second == 0:
                 self.segarkan_jadwal()
             self.after(300, self.tik)

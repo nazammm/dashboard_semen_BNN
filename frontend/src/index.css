@@ -312,6 +312,43 @@
 @media (prefers-reduced-motion: reduce){ .skel{ animation:none; } .drp-panel{ animation:none; } .spinner{ animation-duration:1.6s; } }
 .leaflet-control-attribution{ font-size:9.5px !important; padding:1px 6px !important; background:rgba(255,255,255,.75) !important; }
 .leaflet-popup-content{ font-family:'IBM Plex Sans',sans-serif; font-size:12.5px; line-height:1.5; }
+.alur{ display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:0; }
+.alur-item{ position:relative; display:flex; align-items:stretch; }
+.alur-simpul{ flex:1; display:block; padding:12px 12px 10px; border:1px solid #E3E7EC; border-radius:8px; background:#FBFCFD; color:inherit; text-decoration:none; margin-right:22px; min-width:0; transition:border-color .15s, box-shadow .15s; }
+a.alur-simpul:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.12); }
+.alur-item:last-child .alur-simpul{ margin-right:0; }
+.alur-garis{ position:absolute; right:0; top:50%; width:22px; height:2px; background:#D5DBE2; overflow:hidden; }
+.alur-garis span{ position:absolute; top:-2px; left:-6px; width:6px; height:6px; border-radius:50%; background:#2E7D4F; animation:alir 2.4s linear infinite; }
+@keyframes alir{ from{ transform:translateX(0); } to{ transform:translateX(34px); } }
+@media (max-width:1100px){
+  .alur{ grid-template-columns:repeat(3, minmax(0,1fr)); row-gap:14px; }
+  .alur-item:nth-child(3) .alur-garis{ display:none; } .alur-item:nth-child(3) .alur-simpul{ margin-right:0; }
+}
+@media (max-width:640px){
+  .alur{ grid-template-columns:1fr; }
+  .alur-simpul{ margin-right:0; margin-bottom:18px; }
+  .alur-item:nth-child(3) .alur-simpul{ margin-bottom:18px; }
+  .alur-item:nth-child(3) .alur-garis{ display:block; }
+  .alur-garis{ right:auto; left:50%; top:auto; bottom:0; width:2px; height:18px; }
+  .alur-garis span{ left:-2px; top:-6px; animation-name:alir-v; }
+  @keyframes alir-v{ from{ transform:translateY(0); } to{ transform:translateY(30px); } }
+}
+@media (prefers-reduced-motion: reduce){ .alur-garis span{ animation:none; display:none; } .tahapan li.sekarang .tahapan-titik::after{ animation:none; } }
+.tahapan{ display:flex; margin:14px 0 6px; padding:0; list-style:none; overflow-x:auto; }
+.tahapan li{ flex:1; min-width:96px; position:relative; padding-top:20px; padding-right:8px; display:flex; flex-direction:column; font-size:12px; color:#8A94A3; }
+.tahapan li::before{ content:''; position:absolute; top:6px; left:0; right:0; height:2px; background:#E3E7EC; }
+.tahapan li.selesai::before{ background:#2E7D4F; }
+.tahapan li:first-child::before{ left:7px; }
+.tahapan li:last-child::before{ right:auto; width:7px; }
+.tahapan-titik{ position:absolute; top:0; left:0; width:14px; height:14px; border-radius:50%; background:#fff; border:2px solid #CBD2DA; }
+.tahapan li.selesai .tahapan-titik{ background:#2E7D4F; border-color:#2E7D4F; }
+.tahapan li.sekarang .tahapan-titik{ box-shadow:0 0 0 4px rgba(46,125,79,.18); }
+.tahapan li.sekarang .tahapan-titik::after{ content:''; position:absolute; inset:-6px; border-radius:50%; border:2px solid rgba(46,125,79,.45); animation:denyut 1.6s ease-out infinite; }
+@keyframes denyut{ from{ transform:scale(.6); opacity:1; } to{ transform:scale(1.4); opacity:0; } }
+.tahapan-label{ font-weight:600; color:#4B5563; }
+.tahapan li.selesai .tahapan-label{ color:#151A21; }
+.tahapan-tgl{ color:#4B5563; }
+.tahapan-ket{ color:#8A94A3; line-height:1.3; }
 .peta-label{ white-space:nowrap; font-family:'IBM Plex Sans',sans-serif; font-size:11px; line-height:1.15; color:#1f2a33; text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff; pointer-events:none; }
 .peta-label span{ display:block; color:#4b5563; }
 .peta-label b{ font-size:12.5px; font-weight:600; }

@@ -215,7 +215,7 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
 }
 
 /* ============================================================================
-   Peta stok gudang: satu titik per lokasi gudang (gudang yang berbagi titik digabung), besar titik = ton.
+   Peta stok gudang: satu titik per lokasi gudang (gudang yang berbagi titik digabung), ukuran titik sama; ton di label.
    Hijau = gudang yang dihitung ke daerah stok; abu-abu bergaris = stok ada di ERP tapi gudangnya belum/tidak dihitung
    (transit, virtual, atau belum diberi daerah di Kelola Data → Gudang ERP stok).
 ============================================================================ */
@@ -272,10 +272,9 @@ function PetaStok({ tgl, prev, region, jenis, scope }: { tgl: string; prev: stri
     const map = mapRef.current, layer = layerRef.current;
     if (!map || !layer) return;
     layer.clearLayers();
-    const maks = Math.max(1, ...data.titik.map(t => t.ton));
     const esc = (x: string) => x.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
     data.titik.forEach(t => {
-      const r = 6 + 24 * Math.sqrt(t.ton / maks);
+      const r = t.dihitung ? 9 : 7;
       const m = L.circleMarker([t.lat, t.lng], t.dihitung
         ? { radius: r, color: '#fff', weight: 1.5, fillColor: COLORS.accent, fillOpacity: 0.78 }
         : { radius: r, color: '#7a8691', weight: 1.5, dashArray: '3 3', fillColor: '#b9c1cc', fillOpacity: 0.35 });
@@ -314,7 +313,7 @@ function PetaStok({ tgl, prev, region, jenis, scope }: { tgl: string; prev: stri
               <span aria-hidden="true" className="w-3 h-3 rounded-full border border-dashed border-[#7a8691] bg-[#b9c1cc]/40" />
               Gudang transit / belum dihitung{data.tonTidakDihitung > 0.05 ? ` (${fmtTon(data.tonTidakDihitung)} ton, tidak masuk total)` : ''}
             </label>
-            <span>Besar titik = ton stok · klik titik untuk rincian</span>
+            <span>Klik titik untuk rincian per jenis</span>
           </div>
           <div ref={el} className="h-[460px] max-[700px]:h-[340px] rounded-md overflow-hidden border border-line" role="region" aria-label="Peta stok per gudang" />
           {data.tanpaTitik.length > 0 && (
