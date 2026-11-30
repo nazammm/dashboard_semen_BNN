@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DataBadge } from '../components/DataStatus';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
+import { addBasemap } from '../lib/basemap';
 import { DataSource, latestPeriod } from '../lib/data';
 import { useAsync, useDocTitle } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
@@ -11,26 +12,8 @@ import {
 import type { Row } from '../lib/types';
 import { Chip, cx, ErrorBox, FilterBar, PageHeader, PageSkeleton } from '../components/ui';
 
-/* ---------- Konfigurasi basemap ---------- */
-// CARTO hanya dipakai kalau key terisi (kebijakan CARTO: tanpa key tile diganti watermark total).
-// Kosong -> Esri World Street Map (gratis, tanpa key). Sama dengan config.js lama (CARTO_API_KEY kosong).
-const CARTO_API_KEY = '';
 const DEFAULT_VIEW = { center: [-1.2, 103.2] as [number, number], zoom: 6 };
 const MISSING_LIMIT = 500;
-
-function addBasemap(map: L.Map) {
-  if (CARTO_API_KEY) {
-    L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?api_key=${encodeURIComponent(CARTO_API_KEY)}`, {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      subdomains: 'abcd', maxZoom: 20,
-    }).addTo(map);
-  } else {
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-      attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, USGS, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), TomTom',
-      maxZoom: 19,
-    }).addTo(map);
-  }
-}
 
 const hasGeo = (t: Row) => {
   const lat = Number(t.latitude), lng = Number(t.longitude);
