@@ -23,9 +23,8 @@ DO FAS: baca rekap DO harian (Excel di folder bersama, DOFAS_FILE; bawaan folder
 lalu Tempel DO FAS (mengganti DO FAS setahun; tidak disimpan kalau ada angka yang turun, kecuali --paksa).
     python j028_harian.py --bagian DOFAS
 
-Stock: file Stock Semen bulan berjalan (satu sheet per tanggal, folder bersama STOCK_FILE; bawaan b236) diunggah
-ke Kelola Data → Stock. Tanggal yang ada di file diganti; sheet setelah hari ini dilewati oleh web. Tanggal 1–3 bulan
-baru: file bulan lalu ikut diunggah supaya revisi hari terakhir bulan lalu terbawa.
+Stock: stok gudang kemarin dan hari ini dibaca langsung dari ERP (Antrian Gudang → Inquiry Stock by Distributor
+Warehouse) lalu dikirim ke SEMENTRACK. Gudang ERP → daerah stok diatur di Kelola Data → Tabel → Gudang ERP stok.
     python j028_harian.py --bagian STOCK
 
 Ongkos kirim (halaman Ongkos Kirim): per distributor di ONGKOS_DIST (13 distributor; INSA-E ikut INSA 4094):
@@ -975,65 +974,6 @@ def teks_dofas(tahun: int) -> str:
             pass
 
 
-STOCK_FILE_BAWAAN = r"\\b236\File {tahun}\Stock\{bulan} {tahun}\Stock Semen {bulan} {tahun}.xlsx"
-# nama bulan di folder stok: singkatan Indonesia; ejaan lain ikut dicoba
-BULAN_STOK = [["JAN"], ["FEB", "PEB"], ["MAR"], ["APR"], ["MEI", "MAY"], ["JUN"], ["JUL"], ["AGU", "AGS", "AGT", "AUG"],
-              ["SEP"], ["OKT", "OCT"], ["NOV", "NOP"], ["DES", "DEC"]]
-
-
-def alamat_stok(bulan: date, pola: str = "") -> list[Path]:
-    """Calon alamat file stok satu bulan ({tahun} dan {bulan} diganti), ejaan bulan utama lebih dulu."""
-    pola = pola or os.environ.get("STOCK_FILE", "").strip() or STOCK_FILE_BAWAAN
-    return [Path(pola.replace("{tahun}", str(bulan.year)).replace("{bulan}", b)) for b in BULAN_STOK[bulan.month - 1]]
-
-
-def cari_stok(bulan: date, pola: str = "") -> Path | None:
-    """File stok satu bulan. Kalau nama file persis tidak ada tetapi foldernya ada, pakai file .xlsx berisi kata 'stock'."""
-    calon = alamat_stok(bulan, pola)
-    for p in calon:
-        try:
-            if p.is_file():
-                return p
-        except OSError:
-            pass
-    for p in calon:
-        try:
-            if p.parent.is_dir():
-                ada = sorted((f for f in p.parent.glob("*.xlsx") if "stock" in f.name.lower() and not f.name.startswith("~$")),
-                             key=lambda f: f.stat().st_mtime, reverse=True)
-                if ada:
-                    return ada[0]
-        except OSError:
-            pass
-    return None
-
-
-def berkas_stok(hari: date) -> list[Path]:
-    """Salinan lokal file stok bulan berjalan (dan bulan lalu pada tanggal 1-3). Nama file asli dipertahankan
-    karena web memakai nama bulan di nama file kalau judul sheet tidak memuat tanggal."""
-    import shutil
-    import tempfile
-    bulan = [hari.replace(day=1)]
-    if hari.day <= 3:
-        bulan.insert(0, (hari.replace(day=1) - timedelta(days=1)).replace(day=1))
-    keluar: list[Path] = []
-    tmp = Path(tempfile.gettempdir()) / f"nat_stock_{os.getpid()}"
-    tmp.mkdir(exist_ok=True)
-    for b in bulan:
-        sumber = cari_stok(b)
-        if sumber is None:
-            if b.month == hari.month:
-                raise SystemExit(f"File stok {BULAN_STOK[b.month - 1][0]} {b.year} tidak ditemukan: {alamat_stok(b)[0]}. "
-                                 "Cek jaringan ke folder bersama atau alamat file di Pengaturan.")
-            print(f"  file stok {BULAN_STOK[b.month - 1][0]} {b.year} tidak ditemukan, dilewati")
-            continue
-        salinan = tmp / sumber.name                 # disalin: file yang sedang dibuka di Excel tetap bisa dibaca
-        shutil.copyfile(sumber, salinan)
-        print(f"  Stock: {sumber}")
-        keluar.append(salinan)
-    return keluar
-
-
 def teks_subdist(page: Page, daftar_bulan: list[date]) -> dict[int, str]:
     """Teks tempelan Sub ERP per tahun: blok "NOVEMBER" lalu baris distributor | sub kategori | ton."""
     per_tahun: dict[int, list[str]] = {}
@@ -1061,9 +1001,6 @@ def pesan(e: BaseException) -> str:
 #   Stok : Antrian Gudang -> Inquiry Stock by Distributor Warehouse, per distributor x produk x tanggal (saldo akhir)
 #   Kapal: Logistic -> Inquiry Voyage Current (progres), Shipping Schedule (jadwal), PO For Logistic (PO semen ke prinsipal)
 # ---------------------------------------------------------------------------
-def stock_sumber() -> str:
-    """erp (bawaan): stok dibaca dari Inquiry ERP. file: file Stock Semen di folder bersama (cara lama)."""
-    return "file" if os.environ.get("STOCK_SUMBER", "").strip().lower() == "file" else "erp"
 BULAN_ERP = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 JS_INQUIRY = r"""async (arg) => {
   // Pembaca halaman Inquiry ERP (ASP.NET WebForms) lewat postback fetch di halaman yang sudah login.
@@ -1337,7 +1274,6 @@ class Hasil:
         self.ongkos: list[tuple[Path, dict]] = []     # (file, kiriman) J073 / ORDB019 untuk Ongkos Kirim
         self.tiro: dict[str, Path] = {}
         self.dofas: dict[int, str] = {}
-        self.stock: list[Path] = []
         self.stok_erp: list = []                     # baris stok dari Inquiry ERP
         self.kapal: dict = {}                        # voyage / jadwal / PO dari Inquiry ERP
         self.harga: Path | None = None               # CSV harga ERP (Loco + tarif kirim)
@@ -2553,12 +2489,6 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                 h.dofas = {a.sampai.year: teks_dofas(a.sampai.year)}
             except (SystemExit, Exception) as e:  # noqa: BLE001
                 h.catat_gagal("DO FAS", e)
-        if "STOCK" in bagian and stock_sumber() == "file":
-            print("Stock: baca file stok semen")
-            try:
-                h.stock = berkas_stok(a.sampai)
-            except (SystemExit, Exception) as e:  # noqa: BLE001
-                h.catat_gagal("Stock", e)
         if "ONGKOS" in bagian:
             n = migrasi_unduhan()
             if n:
@@ -2602,7 +2532,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                     h.gagal["Harga Loco sebagian"] = f"{len(gagal)} PT / produk gagal dibaca: " + "; ".join(gagal[:3])
             except (SystemExit, Exception) as e:  # noqa: BLE001
                 h.catat_gagal("Harga Loco", e)
-        stok_erp = "STOCK" in bagian and stock_sumber() == "erp"
+        stok_erp = "STOCK" in bagian
         if stok_erp or "KAPAL" in bagian:
             print("ERP Inquiry: " + " + ".join(x for x, y in (("stok gudang", stok_erp), ("kapal", "KAPAL" in bagian)) if y))
             try:
@@ -2630,7 +2560,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                 h.catat_gagal("J028", e)
                 h.j028 = []
 
-        ada = h.subdist or h.j028 or h.j073 or h.tiro or h.dofas or h.stock or h.stok_erp or h.kapal or h.ongkos or h.harga
+        ada = h.subdist or h.j028 or h.j073 or h.tiro or h.dofas or h.stok_erp or h.kapal or h.ongkos or h.harga
         if ada and not a.hanya_unduh:
             browser, page, url = masuk_sementrack(pw, not a.tanpa_layar)
             try:
@@ -2647,7 +2577,6 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                         page, url, "/kelola-data?data=sellin&menu=outstanding", [h.tiro["OSDO"]], "OSDO", not a.tanpa_simpan, True,
                         (("text=menurut tanggal pengiriman", "File OS DO ternyata export per tanggal pengiriman, bukan tanggal order."),))),
                     # Stock: satu file per bulan; tanggal yang ada di file diganti
-                    ("Stock", h.stock, lambda: " + ".join(unggah_berkas(page, url, "/kelola-data?data=stock&menu=upload", [f], "Stock_" + f.stem.replace(" ", "_"), not a.tanpa_simpan, True) for f in h.stock)),
                     # Stok ERP: tanggal x daerah yang dipetakan dari gudang ERP diganti
                     ("Stock", h.stok_erp, lambda: unggah_stok_erp(page, url, h, not a.tanpa_simpan)),
                     ("Kapal", h.kapal, lambda: unggah_kapal(page, url, h, not a.tanpa_simpan)),
@@ -2667,7 +2596,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
             finally:
                 browser.close()
         if a.hanya_unduh:
-            for nama, isi in (("Sub ERP", h.subdist), ("DO FAS", h.dofas), ("J028", h.j028), ("J073", h.j073), ("Sell In", h.tiro.get("SELLIN")), ("OS DO", h.tiro.get("OSDO")), ("Stock", h.stock or h.stok_erp), ("Kapal", h.kapal), ("Ongkos kirim", h.ongkos), ("Harga Loco", h.harga)):
+            for nama, isi in (("Sub ERP", h.subdist), ("DO FAS", h.dofas), ("J028", h.j028), ("J073", h.j073), ("Sell In", h.tiro.get("SELLIN")), ("OS DO", h.tiro.get("OSDO")), ("Stock", h.stok_erp), ("Kapal", h.kapal), ("Ongkos kirim", h.ongkos), ("Harga Loco", h.harga)):
                 if isi:
                     h.berhasil[nama] = "terunduh"
 
