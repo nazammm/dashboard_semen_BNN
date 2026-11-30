@@ -14,16 +14,16 @@ INSERT INTO sementrack.titik_peta (kata_kunci, jenis, nama, lat, lng, perkiraan)
   ('PRIOK', 'pelabuhan', 'Pelabuhan Tanjung Priok', -6.132055, 106.871483, 0),
   ('SUNDA KELAPA', 'pelabuhan', 'Pelabuhan Sunda Kelapa', -6.127439, 106.809034, 0),
   ('MARUNDA', 'pelabuhan', 'Pelabuhan Marunda', -6.066667, 106.966667, 0),
-  ('BELAWA', 'pelabuhan', 'Pelabuhan Belawan', 3.788000, 98.694000, 1),
+  ('BELAWAN', 'pelabuhan', 'Pelabuhan Belawan', 3.788000, 98.694000, 1),
   ('KUALA TANJUNG', 'pelabuhan', 'Pelabuhan Kuala Tanjung', 3.361000, 99.455000, 1),
   ('PANGKAL BALAM', 'pelabuhan', 'Pelabuhan Pangkal Balam (Bangka)', -2.100000, 106.136000, 1),
-  ('TANJUNG PANDA', 'pelabuhan', 'Pelabuhan Tanjung Pandan (Belitung)', -2.740000, 107.631000, 1),
+  ('TANJUNG PANDAN', 'pelabuhan', 'Pelabuhan Tanjung Pandan (Belitung)', -2.740000, 107.631000, 1),
   ('PONTIANAK', 'pelabuhan', 'Pelabuhan Pontianak', -0.019000, 109.337000, 1),
   ('KETAPANG', 'pelabuhan', 'Pelabuhan Ketapang', -1.832000, 109.970000, 1),
   ('BATU AMPAR', 'pelabuhan', 'Pelabuhan Batu Ampar (Batam)', 1.164000, 103.996000, 1),
   ('TJ. PINANG', 'pelabuhan', 'Pelabuhan Tanjung Pinang', 0.919000, 104.444000, 1),
   ('TANJUNG PINANG', 'pelabuhan', 'Pelabuhan Tanjung Pinang', 0.919000, 104.444000, 1),
-  ('BALAI KARIMU', 'pelabuhan', 'Pelabuhan Tanjung Balai Karimun', 0.993000, 103.440000, 1),
+  ('BALAI KARIMUN', 'pelabuhan', 'Pelabuhan Tanjung Balai Karimun', 0.993000, 103.440000, 1),
   ('BOOM BARU', 'pelabuhan', 'Pelabuhan Boom Baru (Palembang)', -2.979000, 104.778000, 1),
   ('TALANG DUKU', 'pelabuhan', 'Pelabuhan Talang Duku (Jambi)', -1.556000, 103.681000, 1),
   ('TELUK BAYUR', 'pelabuhan', 'Pelabuhan Teluk Bayur (Padang)', -1.001000, 100.372000, 1),
@@ -31,8 +31,8 @@ INSERT INTO sementrack.titik_peta (kata_kunci, jenis, nama, lat, lng, perkiraan)
   ('DUMAI', 'pelabuhan', 'Pelabuhan Dumai', 1.687000, 101.454000, 1),
   ('PERAWANG', 'pelabuhan', 'Pelabuhan Perawang (Siak)', 0.656000, 101.603000, 1),
   ('SELAT PANJANG', 'pelabuhan', 'Pelabuhan Selat Panjang', 1.011000, 102.716000, 1),
-  ('TEMBILAHA', 'pelabuhan', 'Pelabuhan Tembilahan', -0.329000, 103.165000, 1)
-ON CONFLICT DO NOTHING;
+  ('TEMBILAHAN', 'pelabuhan', 'Pelabuhan Tembilahan', -0.329000, 103.165000, 1)
+ON CONFLICT (kata_kunci) DO UPDATE SET nama = EXCLUDED.nama, lat = EXCLUDED.lat, lng = EXCLUDED.lng;
 INSERT INTO sementrack.tabel_edit (id, urutan, grup, label, keterangan, objek, pk, kolom, filter, urut)
 VALUES ('titik_peta', 78, 'Master', 'Titik peta (pabrik, terminal, pelabuhan)', 'Titik untuk peta alur barang. Kata kunci (huruf besar) dicocokkan dengan nama asal pengiriman / tujuan TIRO dan nama pelabuhan kapal ERP; yang terpanjang menang. Latitude selatan khatulistiwa bernilai minus. Perkiraan = 1 kalau belum dicek.', 'sementrack.titik_peta',
         ARRAY['kata_kunci'], '[{"name":"kata_kunci","label":"Kata kunci","tipe":"text","wajib":true},{"name":"jenis","label":"Jenis (pabrik / terminal / gudang_itp / pelabuhan)","tipe":"text","wajib":true},{"name":"nama","label":"Nama","tipe":"text","wajib":true},{"name":"lat","label":"Latitude","tipe":"num","wajib":true},{"name":"lng","label":"Longitude","tipe":"num","wajib":true},{"name":"perkiraan","label":"Perkiraan (1/0)","tipe":"num","wajib":true}]'::jsonb, ARRAY['jenis'], 'jenis, kata_kunci')
@@ -45,3 +45,11 @@ FROM sementrack.sellin_bnn b
 WHERE b.tanggal > (SELECT MAX(tanggal) FROM sementrack.sellin_bnn) - 30
 GROUP BY 1, 2, 3, 4, 5;
 CREATE OR REPLACE VIEW sementrack.v_gudang_titik AS SELECT dist_code, gudang, lat, lng FROM sementrack.gudang_lokasi;
+CREATE OR REPLACE VIEW sementrack.v_kirim_toko AS
+SELECT j.dist_code, j.warehouse AS gudang, j.customer_code, MAX(j.customer_name) AS customer_name,
+       CASE WHEN j.delivery_type LIKE 'LG%' THEN 0 ELSE 1 END AS dikirim,
+       SUM(coalesce(sementrack.j073_ton(j.product_code, j.product_name, coalesce(j.qty_kirim, j.order_qty)), 0)) AS ton,
+       COUNT(DISTINCT j.do_no) AS jumlah_do, MAX(j.do_date) AS terakhir
+FROM sementrack.sellout_j073 j
+WHERE j.do_date > (SELECT MAX(do_date) FROM sementrack.sellout_j073) - 30
+GROUP BY 1, 2, 3, 5;

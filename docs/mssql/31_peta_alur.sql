@@ -87,3 +87,14 @@ GO
 CREATE OR ALTER VIEW sementrack.v_gudang_titik AS
 SELECT dist_code, gudang, lat, lng FROM sementrack.gudang_lokasi;
 GO
+
+/* kiriman distributor ke toko 30 hari terakhir (J073: gudang -> toko), dikirim = bukan ambil di gudang (LG) */
+CREATE OR ALTER VIEW sementrack.v_kirim_toko AS
+SELECT j.dist_code, j.warehouse AS gudang, j.customer_code, MAX(j.customer_name) AS customer_name,
+       CASE WHEN j.delivery_type LIKE N'LG%' THEN 0 ELSE 1 END AS dikirim,
+       SUM(ISNULL(sementrack.j073_ton(j.product_code, j.product_name, ISNULL(j.qty_kirim, j.order_qty)), 0)) AS ton,
+       COUNT(DISTINCT j.do_no) AS jumlah_do, MAX(j.do_date) AS terakhir
+FROM sementrack.sellout_j073 j
+WHERE j.do_date > DATEADD(day, -30, (SELECT MAX(do_date) FROM sementrack.sellout_j073))
+GROUP BY j.dist_code, j.warehouse, j.customer_code, CASE WHEN j.delivery_type LIKE N'LG%' THEN 0 ELSE 1 END;
+GO
