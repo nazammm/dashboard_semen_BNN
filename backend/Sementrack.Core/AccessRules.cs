@@ -8,7 +8,7 @@ public static class AccessRules
 {
     public static readonly string[] DashboardPages =
     {
-        "overview", "tanya-data", "beranda", "sell-in-bnn", "outstanding-do", "sell-out-bnn", "os-do-toko", "stock", "ongkos-kirim", "harga-produk", "efektivitas", "rekap-harian", "tim-sales",
+        "overview", "tanya-data", "beranda", "sell-in-bnn", "outstanding-do", "sell-out-bnn", "os-do-toko", "stock", "lacak", "ongkos-kirim", "harga-produk", "efektivitas", "rekap-harian", "tim-sales",
         "peta-toko", "daftar-toko", "transaksi-detail", "toko-detail",
     };
 
@@ -63,7 +63,7 @@ public static class AccessRules
         "v_sellout_bnn_monthly", "v_sellout_bnn_peta", "v_sellout_bnn_ta", "v_target_sell_in", "v_target_sell_out",
         "v_outstanding_do", "v_outstanding_do_ringkas", "v_outstanding_do_info", "v_sellin_po_bulanan",
         "v_stock_semen", "v_stock_harian", "v_stock_info", "stock_daerah", "v_toko_aktif_bulanan", "v_penjualan_toko_bulanan", "v_penjualan_toko_dist_bulanan", "v_toko_baru", "v_salesman_baru",
-        "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_outstanding_do_harga", "v_harga_loco_info", "v_os_do_toko", "v_harga_produk", "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_kapal", "v_kapal_waktu", "v_stock_peta", "v_stock_gudang",
+        "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_outstanding_do_harga", "v_harga_loco_info", "v_os_do_toko", "v_harga_produk", "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_kapal", "v_kapal_waktu", "v_stock_peta", "v_alur_ringkas", "v_stock_gudang",
     };
 
     /// <summary>Tabel di atas yang punya kolom dist_code -> filter distributor DIPAKSA server untuk spv/sales.</summary>
@@ -119,6 +119,7 @@ public static class AccessRules
         ["v_kapal"] = "sementrack.v_kapal",                   // 27_stok_erp_kapal.sql
         ["v_kapal_waktu"] = "sementrack.v_kapal_waktu",
         ["v_stock_peta"] = "sementrack.v_stock_peta",
+        ["v_alur_ringkas"] = "sementrack.v_alur_ringkas",
         ["v_stock_gudang"] = "sementrack.v_stock_gudang",
         ["v_promo_bulanan"] = "sementrack.v_promo_bulanan",   // 25_efektivitas.sql
         ["v_promo_efek"] = "sementrack.v_promo_efek",
@@ -132,6 +133,7 @@ public static class AccessRules
         ["dashboard_toko_monthly_v2"] = "sementrack",
         ["dashboard_top_customers_v2"] = "sementrack",
         ["dashboard_store_year"] = "sementrack",   // toko aktif tanpa subdist
+        ["lacak_cari"] = "sementrack",
         // Overview dengan filter rentang tanggal
         ["dashboard_period_summary_range"] = "sementrack",
         ["dashboard_top_customers_range"] = "sementrack",
@@ -155,6 +157,7 @@ public static class AccessRules
         ["dashboard_payment_breakdown"] = new[] { "p_dist_code", "p_year", "p_start_month", "p_end_month", "p_product_codes" },
         ["dashboard_toko_monthly_v2"] = new[] { "p_year", "p_month", "p_dist_code" },
         ["dashboard_store_year"] = new[] { "p_customer_code", "p_year" },
+        ["lacak_cari"] = new[] { "p_q", "p_dist_code" },
         ["dashboard_period_summary_range"] = RangeArgs,
         ["dashboard_top_customers_range"] = RangeArgs.Append("p_limit").ToArray(),
         ["dashboard_channel_breakdown_range"] = RangeArgs,
@@ -186,6 +189,7 @@ public static class AccessRules
         ["stock"] = new(new[] { "v_stock_semen", "v_stock_harian", "v_stock_info", "v_kapal", "v_kapal_waktu", "v_stock_peta" }, Array.Empty<string>()),
         ["ongkos-kirim"] = new(new[] { "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do" }, Array.Empty<string>()),
         ["os-do-toko"] = new(new[] { "v_os_do_toko" }, Array.Empty<string>()),
+        ["lacak"] = new(new[] { "v_alur_ringkas", "v_kapal" }, new[] { "lacak_cari" }),
         ["harga-produk"] = new(new[] { "v_harga_produk" }, Array.Empty<string>()),
         ["efektivitas"] = new(new[] { "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_ongkos_info" }, Array.Empty<string>()),
         ["rekap-harian"] = new(new[] { "v_distributor_summary", "v_monthly_totals", "produk", "v_target_dist" }, new[] { "dashboard_daily_matrix" }),

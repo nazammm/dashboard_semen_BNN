@@ -92,7 +92,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.11.30.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.11.30.3"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -872,6 +872,9 @@ def tiro_buka(pw, tampil: bool):
             return browser, ctx, page
         browser.close()
         print("  sesi TIRO sudah habis, perlu login lagi")
+    if os.environ.get("NAT_TANPA_TANYA") and not os.environ.get("TIRO_USER", "").strip():
+        raise SystemExit("Sesi TIRO habis atau belum ada. Klik \"Login TIRO\" (menu Ambil data khusus) dan ketik captcha, "
+                         "atau isi Email + Password TIRO di Pengaturan.")
     user = rahasia("TIRO_USER", "Email TIRO")
     pwd = rahasia("TIRO_PASS", "Password TIRO (tidak tampil)", tersembunyi=True)
     browser, ctx, page = tiro_login(pw, user, pwd)
@@ -1208,6 +1211,9 @@ def ambil_inquiry(pw, tampil: bool, hari: date, stok: bool, kapal: bool) -> tupl
             po = page.evaluate(JS_INQUIRY, {"jenis": "po", "rentang": rentang, "dist": dists}) if dists else {"rows": [], "log": []}
             # PO semen saja (Tiga Roda, Rajawali, semen putih); mortar dan barang lain tidak dihitung
             po_semen = [x for x in po["rows"] if re.match(r"^(CMT|RJW|CWC)\d", x[5] or "")]
+            # voyage yang masih jalan muncul di dua bulan (bulan lalu dan bulan ini): ambil baris terakhir per kode
+            v["rows"] = list({(x[0] or "").strip().upper(): x for x in v["rows"] if x[0]}.values())
+            j["rows"] = list({(x[0] or "").strip().upper(): x for x in j["rows"] if x[0]}.values())
             if v["rows"] or j["rows"] or po_semen:
                 data_kapal = {"voyage": v["rows"], "jadwal": j["rows"], "po": po_semen,
                               "po_dari": (lalu if hari.day <= 10 else awal).isoformat(), "po_sampai": hari.isoformat()}
@@ -1264,6 +1270,44 @@ def unggah_kapal(page: Page, url: str, h: "Hasil", simpan: bool) -> str:
     r = kirim_api(page, url, "admin/data/kapal", {**k, "file_name": f"ERP Inquiry Kapal {date.today():%Y-%m-%d}"})
     return (f"{r.get('voyage_saved', 0)} voyage, {r.get('jadwal_saved', 0)} jadwal, {r.get('po_saved', 0)} PO, "
             f"{float(r.get('ton_os_kapal') or 0):,.0f} ton belum diterima, {r.get('kapal_berlayar', 0)} kapal berlayar")
+
+
+class Progres:
+    """Kemajuan keseluruhan untuk aplikasi: tiap tahap punya bobot perkiraan detik; ditulis sebagai baris
+    '@@PROGRES <persen> <keterangan>' ke log (aplikasi menampilkan persen + perkiraan sisa waktu)."""
+    def __init__(self) -> None:
+        self.tahap: dict[str, list[float]] = {}     # kunci -> [selesai, total]
+        self.terakhir = -1.0
+
+    def rencana(self, kunci: str, total: float) -> None:
+        lama = self.tahap.get(kunci, [0.0, 0.0])
+        self.tahap[kunci] = [min(lama[0], total), max(total, 1.0)]
+
+    def atur(self, kunci: str, selesai: float, ket: str = "") -> None:
+        if kunci not in self.tahap:
+            self.rencana(kunci, selesai)
+        t = self.tahap[kunci]
+        t[0] = max(t[0], min(selesai, t[1]))
+        self.tulis(ket)
+
+    def maju(self, kunci: str, n: float, ket: str = "") -> None:
+        self.atur(kunci, self.tahap.get(kunci, [0.0, 0.0])[0] + n, ket)
+
+    def tuntas(self, kunci: str, ket: str = "") -> None:
+        if kunci in self.tahap:
+            self.atur(kunci, self.tahap[kunci][1], ket)
+
+    def tulis(self, ket: str = "") -> None:
+        total = sum(t[1] for t in self.tahap.values()) or 1
+        persen = min(99.0, 100.0 * sum(t[0] for t in self.tahap.values()) / total)
+        if persen - self.terakhir >= 0.5 or ket:
+            self.terakhir = persen
+            print(f"@@PROGRES {persen:.0f} {ket}".rstrip())
+
+
+PROGRES = Progres()
+BOBOT = {"job": 75, "laporan": 50, "tiro": 120, "dofas": 10, "subdist": 30, "harga": 35, "stok": 90, "kapal": 150,
+         "unggah": 20, "unggah_file": 8}
 
 
 class Hasil:
@@ -1592,6 +1636,15 @@ def ambil_erp(pw, bagian: set[str], dari: date, sampai: date, daftar_bulan: list
             else:
                 antre.append(dict(bagian="ONGKOS", label=label_kiriman(k), kode="ORDB019", jenis="laporan", ongkos=k,
                                   kirim=(lambda k=k: kirim_ordb(page, k["dist"], k["bulan"]))))
+        n_awal = len(antre)
+        bobot_item = {id(k): BOBOT[k["jenis"]] for k in antre}
+        PROGRES.rencana("erp", sum(bobot_item.values()) + (BOBOT["subdist"] if "SUBDIST" in bagian else 0))
+
+        def catat_kemajuan() -> None:
+            belum = sum(BOBOT[k["jenis"]] for k in antre) + sum(BOBOT[k["jenis"]] / 2 for k in aktif)
+            sisa = len(antre) + len(aktif)
+            PROGRES.atur("erp", PROGRES.tahap["erp"][1] - belum - (0 if subdist_selesai else BOBOT["subdist"]),
+                         f"ERP: {n_awal - sisa} dari {n_awal} job/laporan selesai" if n_awal else "ERP: Sub ERP")
         perlu_j028 = 2 if "J028" in bagian else 0
         subdist_selesai = "SUBDIST" not in bagian
         aktif: list[dict] = []                        # sudah dikirim, belum terunduh
@@ -1789,10 +1842,15 @@ def ambil_erp(pw, bagian: set[str], dari: date, sampai: date, daftar_bulan: list
 
         while True:
             kunci_segarkan()
+            catat_kemajuan()
             # 1. isi antrian ERP sampai penuh (job dan laporan berbagi batas yang sama)
             dikirim = False
             while len(aktif) < MAKS_ANTRIAN:
-                k = next((x for x in antre if x.get("siap", 0) <= time.time()), None)   # yang sedang menunggu coba ulang dilewati dulu
+                # ERP mengerjakan laporan (View Report) satu per satu per user dan MENGABAIKAN permintaan laporan baru selama
+                # masih ada yang belum selesai (30 Nov: R2673066 lama, 7 ORDB019 sesudahnya hilang). Jadi laporan baru
+                # dikirim hanya kalau tidak ada laporan lain yang masih jalan; job (View Job) tetap jalan bersamaan.
+                laporan_jalan = any(a["jenis"] == "laporan" for a in aktif)
+                k = next((x for x in antre if x.get("siap", 0) <= time.time() and not (x["jenis"] == "laporan" and laporan_jalan)), None)
                 if k is None:
                     break
                 antre.remove(k)
@@ -2319,7 +2377,12 @@ def unggah_berkas(page: Page, url: str, alamat: str, files: list[Path], nama: st
     kosong_boleh: file tanpa baris semen (distributor tidak berjualan / tidak mengirim) bukan kegagalan."""
     page.goto(url + alamat)
     page.locator("input[type=file]").first.set_input_files([str(f) for f in files])
-    page.wait_for_selector("text=/siap disimpan|tidak bisa dipakai|Tidak ada baris/", timeout=180_000)
+    # hasil pratinjau, atau kotak galat (file tidak terbaca / ditolak server) supaya tidak menunggu 3 menit sia-sia
+    page.locator("text=/siap disimpan|tidak bisa dipakai|Tidak ada baris/").or_(page.locator(".error-box")).first.wait_for(timeout=180_000)
+    galat = page.locator(".error-box")
+    if galat.count() and page.locator("text=siap disimpan").count() == 0:
+        page.screenshot(path=str(FOLDER / f"ditolak_{nama}.png"), full_page=True)
+        raise SystemExit(f"SEMENTRACK menolak file {nama}: {(galat.first.inner_text() or '').strip()[:300]}")
     if kosong_boleh and page.locator("text=siap disimpan").count() == 0 and page.locator("text=/Tidak ada baris/").count():
         print(f"  {nama}: tidak ada baris semen, dilewati")
         return "kosong"
@@ -2467,8 +2530,42 @@ def main() -> None:
     print("Semua bagian berhasil.")
 
 
-def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
+def rencana_progres(a, bagian: set[str]) -> None:
+    """Perkiraan bobot semua tahap di awal, supaya persen tidak melompat mundur saat tahap baru mulai."""
+    P, B = PROGRES, BOBOT
+    jenis_tiro = [b for b in ("SELLIN", "OSDO") if b in bagian]
+    if jenis_tiro:
+        P.rencana("tiro", B["tiro"] * len(jenis_tiro))
+    if "DOFAS" in bagian:
+        P.rencana("dofas", B["dofas"])
+    n_job = (2 if "J028" in bagian else 0) + (len(j073_dist()) if "J073" in bagian else 0)
+    n_ongkos = 0
+    if "ONGKOS" in bagian:
+        try:
+            ks = kiriman_rentang(a.ongkos_dari, a.ongkos_sampai, a.ongkos_dist) if a.ongkos_dari else kiriman_ongkos(a.sampai, ongkos_dist())
+            n_ongkos = len(ks)
+            n_job += sum(1 for k in ks if k["jenis"] != "ORDB019")
+            P.rencana("erp", n_job * B["job"] + sum(1 for k in ks if k["jenis"] == "ORDB019") * B["laporan"])
+        except Exception:  # noqa: BLE001
+            pass
+    if n_job and "erp" not in P.tahap:
+        P.rencana("erp", n_job * B["job"] + (B["subdist"] if "SUBDIST" in bagian else 0))
+    elif "SUBDIST" in bagian and "erp" not in P.tahap:
+        P.rencana("erp", B["subdist"])
+    if "HARGA" in bagian:
+        P.rencana("harga", B["harga"] * max(1, len(harga_dist())))
+    if "STOCK" in bagian or "KAPAL" in bagian:
+        P.rencana("inquiry", (B["stok"] if "STOCK" in bagian else 0) + (B["kapal"] if "KAPAL" in bagian else 0))
+    if not a.hanya_unduh:
+        P.rencana("unggah", B["unggah"] * len(bagian - {"ONGKOS"}) + B["unggah_file"] * n_ongkos)
+    P.tulis("Mulai")
 
+
+def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
+    try:
+        rencana_progres(a, bagian)
+    except Exception:  # noqa: BLE001 - perkiraan saja, tidak boleh menghentikan kerja
+        pass
     with sync_playwright() as pw:
         jenis_tiro = [b for b in ("SELLIN", "OSDO") if b in bagian]
         if jenis_tiro:
@@ -2483,12 +2580,14 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
             except (SystemExit, Exception) as e:  # noqa: BLE001
                 for b in jenis_tiro:
                     h.catat_gagal(NAMA_BAGIAN[b], e)
+            PROGRES.tuntas("tiro", "TIRO selesai")
         if "DOFAS" in bagian:
             print("DO FAS: baca rekap DO harian")
             try:
                 h.dofas = {a.sampai.year: teks_dofas(a.sampai.year)}
             except (SystemExit, Exception) as e:  # noqa: BLE001
                 h.catat_gagal("DO FAS", e)
+            PROGRES.tuntas("dofas")
         if "ONGKOS" in bagian:
             n = migrasi_unduhan()
             if n:
@@ -2519,6 +2618,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
             h.gagal.update(h2.gagal)
             if "J073" in bagian and not h.j073 and any(k["jenis"] == "J073" for k in ongkos):
                 h.berhasil["J073"] = "ikut file J073 Ongkos kirim"
+        PROGRES.tuntas("erp", "ERP: job dan laporan selesai")
         if "HARGA" in bagian:
             dists = [d.strip().upper() for d in (a.harga_dist or "").split(",") if d.strip()] or harga_dist()
             print("Harga ERP (Loco + tarif kirim per zona): " + ", ".join(dists) + (f", baca ulang sejak {a.harga_dari}" if a.harga_dari else ""))
@@ -2532,6 +2632,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                     h.gagal["Harga Loco sebagian"] = f"{len(gagal)} PT / produk gagal dibaca: " + "; ".join(gagal[:3])
             except (SystemExit, Exception) as e:  # noqa: BLE001
                 h.catat_gagal("Harga Loco", e)
+            PROGRES.tuntas("harga", "Harga ERP selesai")
         stok_erp = "STOCK" in bagian
         if stok_erp or "KAPAL" in bagian:
             print("ERP Inquiry: " + " + ".join(x for x, y in (("stok gudang", stok_erp), ("kapal", "KAPAL" in bagian)) if y))
@@ -2551,6 +2652,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                     h.catat_gagal("Stock", e)
                 if "KAPAL" in bagian:
                     h.catat_gagal("Kapal", e)
+            PROGRES.tuntas("inquiry", "Stok + kapal ERP selesai")
         if a.berkas:
             h.j028 = list(a.berkas)
         if h.j028:
@@ -2589,10 +2691,13 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                     if not isi:
                         continue
                     print(f"SEMENTRACK: {nama}")
+                    PROGRES.tulis(f"Menyimpan ke SEMENTRACK: {nama}")
                     try:
                         h.berhasil[nama] = kerja() or "ok"
                     except (SystemExit, Exception) as e:  # noqa: BLE001 - bagian lain tetap jalan
                         h.catat_gagal(nama, e)
+                    if nama != "Ongkos kirim":
+                        PROGRES.maju("unggah", BOBOT["unggah"])
             finally:
                 browser.close()
         if a.hanya_unduh:
@@ -2617,6 +2722,7 @@ def unggah_ongkos(page: Page, url: str, h: Hasil, simpan: bool, tandai: bool = F
     menu = {"J073": "j073", "ORDB": "ordb", "J082": "logistik", "J078": "promo"}
     for f, k in urut:
         alamat = f"/kelola-data?data=ongkos&menu={menu[k['jenis']]}"
+        PROGRES.maju("unggah", BOBOT["unggah_file"], f"Menyimpan ongkos kirim: {f.stem}")
         try:
             hasil = unggah_berkas(page, url, alamat, [f], f.stem, simpan, k["jenis"] == "J073", kosong_boleh=True)
             n["kosong" if hasil == "kosong" else k["jenis"]] += 1

@@ -10,6 +10,14 @@ Memperbarui aplikasi: tutup Nazam Auto Task (juga dari ikon di pojok kanan bawah
 salin dist\Nazam Auto Task.exe ke folder exe lama (timpa). Versi tampil di kiri bawah aplikasi dan di baris "Mulai ..."
 pada log; kalau versinya belum berubah, exe yang dijalankan masih yang lama.
 
+Versi 2026.11.30.3
+- Saat jalan: persen dan perkiraan sisa waktu (dari jalan sebelumnya dengan centang yang sama, lalu dari kemajuan).
+- ORDB019 (ongkos kirim): laporan diminta satu per satu. ERP mengabaikan permintaan laporan baru selama laporan
+  sebelumnya belum selesai, itu sebab 7 ORDB019 gagal "tidak tercatat di View Report" pada 30 Nov.
+- Kapal: voyage yang muncul di dua bulan tidak lagi membuat database menolak (duplikat VY...).
+- Upload ditolak web langsung terbaca pesannya (tidak menunggu 3 menit).
+- Sell In / OS DO: kalau sesi TIRO habis, pesan meminta klik Login TIRO (menu Ambil data khusus).
+
 Tampilan (versi 2026.11.30.2)
 - Hari ini: satu daftar semua data, dikelompokkan (Penjualan; Pesanan, stok & kapal; Biaya & harga). Tiap baris:
   centang = ikut diperbarui (tombol dan jadwal), titik hijau = terkini, kuning = perlu diperbarui (berhasil terakhir
