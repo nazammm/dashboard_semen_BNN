@@ -129,6 +129,7 @@ export const DataSource = {
   /** Peta alur barang (31_peta_alur.sql): titik pabrik / terminal / pelabuhan, titik gudang, arus kirim pabrik 30 hari. */
   titikPeta: () => getData('peta:titik', () => apiGetAll('v_titik_peta', '?select=*')),
   gudangTitik: () => getData('peta:gudang', () => apiGetAll('v_gudang_titik', '?select=*')),
+  kirimToko: () => getData('peta:kirimtoko', () => apiGetAll('v_kirim_toko', '?select=*&order=ton.desc')),
   arusKirim: () => getData('peta:arus', () => apiGetAll('v_arus_kirim', '?select=*&order=ton.desc')),
   stockPetaTerakhir: () => getData('peta:stok', async () => {
     const t = await apiGet<Row[]>('v_stock_peta?select=tanggal&order=tanggal.desc&limit=1');
