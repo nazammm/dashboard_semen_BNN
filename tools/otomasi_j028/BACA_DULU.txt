@@ -10,6 +10,15 @@ Memperbarui aplikasi: tutup Nazam Auto Task (juga dari ikon di pojok kanan bawah
 salin dist\Nazam Auto Task.exe ke folder exe lama (timpa). Versi tampil di kiri bawah aplikasi dan di baris "Mulai ..."
 pada log; kalau versinya belum berubah, exe yang dijalankan masih yang lama.
 
+Tampilan (versi 2026.11.30.2)
+- Hari ini: satu daftar semua data, dikelompokkan (Penjualan; Pesanan, stok & kapal; Biaya & harga). Tiap baris:
+  centang = ikut diperbarui (tombol dan jadwal), titik hijau = terkini, kuning = perlu diperbarui (berhasil terakhir
+  lebih dari 1 hari lalu; ongkos & harga 8 hari), merah = gagal terakhir beserta sebabnya, dan halaman web yang memakainya.
+  "Perbarui yang perlu saja" hanya menjalankan yang kuning/merah. Detail proses muncul sendiri saat jalan.
+- Ambil data khusus: ulang data penjualan untuk rentang tanggal pilihan, ongkos kirim per distributor/tanggal,
+  baca ulang harga sejak Januari, uji login, login TIRO.
+- Riwayat: tiap jalan, manual atau jadwal, berapa yang berhasil dan apa yang gagal.
+
 Membuat aplikasinya (sekali saja)
 1. Klik dua kali buat_exe.bat, tunggu sampai selesai (1-3 menit).
 2. Ambil dist\Nazam Auto Task.exe, pindahkan ke folder tetap, mis. Documents\Nazam Auto Task.
@@ -17,15 +26,15 @@ Membuat aplikasinya (sekali saja)
 
 Pertama kali dibuka
 1. Pengaturan: isi akun ERP dan SEMENTRACK, klik Simpan, lalu Uji login.
-2. Beranda: centang "Hanya pratinjau", klik Jalankan. Kalau semua hijau/kuning tanpa merah,
-   jalankan lagi tanpa "Hanya pratinjau".
+2. Hari ini: centang "Coba dulu (tidak disimpan)", klik "Perbarui yang dicentang". Kalau tidak ada yang merah,
+   jalankan lagi tanpa "Coba dulu".
 3. Jadwal: Pengaturan -> Jadwal otomatis (selama aplikasi terbuka), atau "Daftarkan ke Windows"
    supaya tetap jalan walau aplikasi ditutup. Pilih salah satu saja.
 
 Tanpa aplikasi (baris perintah) tetap bisa: python j028_harian.py --semua (lihat keterangan di atas file itu).
 
 Ongkos kirim (halaman Ongkos Kirim di SEMENTRACK)
-- Centang "Ongkos kirim" di Beranda (dan ikut jadwal). Dari jadwal bagian ini hanya jalan seminggu sekali.
+- Centang "Ongkos kirim" di Hari ini (dan ikut jadwal). Dari jadwal bagian ini hanya jalan seminggu sekali.
 - Ongkos kirim dilacak mulai Januari 2026. Tanggal sebelum itu tidak bisa dipilih dan tidak diunduh.
 - Mulai versi 2026.11.27.1 bagian ini juga menarik per distributor per bulan (Order Date):
   J082 Schedule Delivery Order -> Kelola Data "Rekap logistik / J082" (tipe & kapasitas truk, jalur, tanggal kirim, SJ kembali;
@@ -35,8 +44,7 @@ Ongkos kirim (halaman Ongkos Kirim di SEMENTRACK)
   Isi ulang sejak Januari: Ambil ongkos kirim -> "Isi data lama sejak" (J073 / ORDB019 yang sudah masuk dilewati).
 - Distributor dipilih dengan centang di Pengaturan -> Distributor ongkos (bawaan 13 distributor). INSA-E tidak perlu:
   datanya ada di INSA (4094).
-- Ambil untuk distributor dan tanggal tertentu: Beranda -> "Ambil ongkos kirim: pilih distributor dan tanggal…"
-  (atau tombol di Pengaturan). Centang distributornya, lalu pilih:
+- Ambil untuk distributor dan tanggal tertentu: Ambil data khusus -> Ongkos kirim -> "Pilih distributor & tanggal…". Centang distributornya, lalu pilih:
     * Rentang tanggal lewat kalender, paling panjang 3 bulan; atau
     * Isi data lama sejak bulan tertentu sampai hari ini (dikerjakan per bulan untuk semua distributor terpilih, bisa
       dilanjutkan kalau terhenti; tercatat di isi_ulang_ongkos.json).
@@ -58,14 +66,14 @@ Ongkos kirim (halaman Ongkos Kirim di SEMENTRACK)
   |   --unggah-ulang-j073 [--ongkos-dist 4094,9575]
 
 Harga ERP (perkiraan nilai di halaman Outstanding DO, tarif ongkir per zona di halaman Ongkos Kirim)
-- Centang "Harga ERP" di Beranda (dan ikut jadwal). Dari jadwal bagian ini hanya jalan seminggu sekali.
+- Centang "Harga ERP" di Hari ini (dan ikut jadwal). Dari jadwal bagian ini hanya jalan seminggu sekali.
 - Sumber: ERP -> Order Process -> Other Inquiry -> Price & Promo Simulation. Per PT (Pengaturan -> Distributor harga,
   bawaan 13 distributor) x produk CMT / RJW / CWC. Semua baris tabel Basic and Additional Price diambil dengan tipe kirim,
   zona, gudang, Price, Discount, Transport, Subsidi, Handling, Net Price, Effective Date dan Expired Date:
   LOCO GUDANG = harga ambil sendiri; FRANCO ... = tarif ongkir per zona (ongkir = Net Price - (Price - Discount)).
   Mulai versi 2026.11.26.1: jalan pertama bagian Harga ERP otomatis membaca ulang sejak 1 Januari (sekali saja, juga dari
   jadwal), supaya tarif kirim sejak awal tahun ikut tersimpan dan baris LOCO KAPAL / LOCO PABRIK tidak lagi tercampur ke harga
-  Loco. Bisa juga dipicu manual: Pengaturan -> "Baca ulang harga sejak 1 Januari". Syarat: 18_harga_loco.sql terbaru di SSMS
+  Loco. Bisa juga dipicu manual: Ambil data khusus -> "Baca ulang harga sejak 1 Januari". Syarat: 18_harga_loco.sql terbaru di SSMS
   dan web versi terbaru (menu Kelola Data -> Harga ERP).
 - Tidak dicek per hari: mulai 1 Januari, harga dibaca, lalu lompat ke Expired Date terdekat + 1 hari, sampai tidak ada
   baris yang berakhir lagi (= semua masih berlaku). Jalan berikutnya mulai dari masa berlaku terakhir yang sudah terunggah (harga_loco.json), jadi
