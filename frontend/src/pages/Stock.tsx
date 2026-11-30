@@ -1,14 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import { addBasemap } from '../lib/basemap';
 import { Link } from 'react-router-dom';
-import type { ChartConfiguration } from 'chart.js';
 import { DataSource } from '../lib/data';
 import { useAsync, useDocTitle } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
-import { COLORS, chartSRSummary, fmt, fmtCompact } from '../lib/format';
+import { COLORS, fmt } from '../lib/format';
 import { fmtDate } from '../lib/dates';
 import type { Row } from '../lib/types';
 import { DataBadge } from '../components/DataStatus';
-import { Card, ChartBox, ErrorBox, FileIcon, FilterBar, Kpi, PageHeader, PageSkeleton, Select, TableWrap, cx } from '../components/ui';
+import { Card, ErrorBox, FileIcon, FilterBar, Kpi, PageHeader, PageSkeleton, Select, TableWrap, cx } from '../components/ui';
 import { exportRowsToExcel } from '../lib/xlsx';
 
 /* ============================================================================
@@ -16,7 +17,7 @@ import { exportRowsToExcel } from '../lib/xlsx';
    27_stok_erp_kapal.sql; gudang ERP → daerah di tabel Gudang ERP stok) atau file stok harian lama (Kelola Data → Stock).
    Region dari tabel Daerah stok.
    - KPI dan tabel: posisi satu tanggal (bawaan tanggal terakhir), dibanding tanggal sebelumnya yang ada
-   - Grafik: tren stok harian (ton) per jenis semen
+   - Peta: stok per gudang ERP pada tanggal terpilih (titik dari tabel Lokasi gudang, 29_gudang_peta.sql)
 ============================================================================ */
 
 const fmtTon = (t: number) => fmt(t, Math.abs(t) < 10 && t % 1 ? 1 : 0);
@@ -33,7 +34,6 @@ const urutProduk = (a: string, b: string) => {
   const ia = URUT_PRODUK.indexOf(a), ib = URUT_PRODUK.indexOf(b);
   return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
 };
-const RENTANG = [{ value: '30', label: '30 tanggal terakhir' }, { value: '90', label: '90 tanggal terakhir' }, { value: '0', label: 'Semua tanggal' }];
 
 export default function Stock() {
   useDocTitle('Stok Gudang & Kapal');
@@ -71,7 +71,6 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
   const [region, setRegion] = useState('all');
   const [jenis, setJenis] = useState('all');
   const [satuan, setSatuan] = useState<'ton' | 'zak'>('ton');
-  const [rentang, setRentang] = useState('30');
 
   const detail = useAsync(() => DataSource.stockTanggal(prev ? [tgl, prev] : [tgl]), [tgl, prev]);
   const rows = detail.data || [];
@@ -116,25 +115,6 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
     };
   }, [rows, tgl, prev, region, jenis, satuan, regionOrder]);
 
-  /* ---------- tren harian ---------- */
-  const tren = useMemo(() => {
-    const byT = new Map<string, Record<string, number>>();
-    harian.forEach(r => {
-      if (region !== 'all' && r.region !== region) return;
-      const t = String(r.tanggal).slice(0, 10);
-      const o = byT.get(t) || {};
-      o[String(r.jenis)] = (o[String(r.jenis)] || 0) + Number(r.ton || 0);
-      byT.set(t, o);
-    });
-    let keys = [...byT.keys()].sort();
-    if (rentang !== '0') keys = keys.slice(-Number(rentang));
-    const tahunBeda = new Set(keys.map(k => k.slice(0, 4))).size > 1;
-    const label = (k: string) => new Date(k + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', ...(tahunBeda ? { year: '2-digit' } : {}) });
-    const pilih = jenis === 'all' ? JENIS.map(j => j.value) : [jenis];
-    return { keys, labels: keys.map(label), total: keys.map(k => pilih.reduce((a, j) => a + (byT.get(k)![j] || 0), 0)) };
-  }, [harian, region, jenis, rentang]);
-
-  const warnaTren = JENIS.find(j => j.value === jenis)?.color ?? COLORS.accent;
   const scope = [region !== 'all' && region, jenis !== 'all' && JENIS.find(j => j.value === jenis)?.label].filter(Boolean).join(' · ') || 'Semua region';
   const prevLabel = prev ? fmtDate(prev) : null;
   const filterActive = region !== 'all' || jenis !== 'all';
@@ -187,30 +167,7 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
         ))}
       </div>
 
-      <Card title={`Tren stok harian (ton) · ${scope}`} className="mt-4">
-        <div className="flex items-center justify-end flex-wrap gap-2 mb-1">
-          <Select label="Rentang" value={rentang} onChange={e => setRentang(e.target.value)} options={RENTANG} />
-        </div>
-        <ChartBox label={chartSRSummary(tren.labels, tren.total, 'ton stok')} deps={[tren.labels.join('|'), tren.total.join('|')]}
-          build={() => ({
-            type: 'line',
-            data: {
-              labels: tren.labels,
-              datasets: [
-                { label: 'Stok', data: tren.total, borderColor: warnaTren, backgroundColor: warnaTren, borderWidth: 2.2, pointRadius: tren.keys.length > 40 ? 0 : 2.5, tension: 0.25 },
-              ],
-            },
-            options: {
-              responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-              scales: {
-                y: { beginAtZero: true, grid: { color: COLORS.line }, border: { display: false }, ticks: { callback: (x: any) => fmtCompact(x) } },
-                x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 12 } },
-              },
-              plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${fmtTon(c.parsed.y)} ton` } } },
-            },
-          } as ChartConfiguration)} />
-        {tren.keys.length < 2 && <p className="text-faint text-[12px] mt-2">Tren muncul setelah ada stok lebih dari satu tanggal.</p>}
-      </Card>
+      <PetaStok tgl={tgl} prev={prev} region={region} jenis={jenis} scope={scope} />
 
       <div className="flex items-baseline justify-between flex-wrap gap-2.5 mt-[38px] mb-3.5">
         <h2 className="section-title !m-0">Stok per daerah <span className="n">{satuan} · {fmtDate(tgl)} · {scope}</span></h2>
@@ -254,6 +211,121 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
 
       <Kapal region={region} totalStok={v.total} scope={scope} />
     </>
+  );
+}
+
+/* ============================================================================
+   Peta stok gudang: satu titik per lokasi gudang (gudang yang berbagi titik digabung), besar titik = ton.
+   Hijau = gudang yang dihitung ke daerah stok; abu-abu bergaris = stok ada di ERP tapi gudangnya belum/tidak dihitung
+   (transit, virtual, atau belum diberi daerah di Kelola Data → Gudang ERP stok).
+============================================================================ */
+interface TitikGudang { kunci: string; lat: number; lng: number; gudang: { nama: string; dist: string; daerah: string | null; ton: number; prev: number | null; jenis: Record<string, number> }[]; ton: number; dihitung: boolean }
+
+function PetaStok({ tgl, prev, region, jenis, scope }: { tgl: string; prev: string | null; region: string; jenis: string; scope: string }) {
+  const { pageAllowed } = useAuth();
+  const load = useAsync(() => DataSource.stockPeta(prev ? [tgl, prev] : [tgl]), [tgl, prev]);
+  const [tidakDihitung, setTidakDihitung] = useState(true);
+  const el = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layerRef = useRef<L.LayerGroup | null>(null);
+
+  const data = useMemo(() => {
+    const rows = (load.data || []).filter(r => (jenis === 'all' || r.jenis === jenis) && (region === 'all' || r.region === region));
+    type G = TitikGudang['gudang'][number] & { lat: number | null; lng: number | null };
+    const per = new Map<string, G>();
+    rows.forEach(r => {
+      const k = `${r.dist_code}|${r.gudang_kode}`;
+      const g = per.get(k) || { nama: String(r.gudang), dist: String(r.dist_code), daerah: r.daerah ? String(r.daerah) : null, ton: 0, prev: prev ? 0 : null, jenis: {},
+        lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng) };
+      const t = Number(r.ton || 0);
+      if (String(r.tanggal).slice(0, 10) === tgl) { g.ton += t; g.jenis[String(r.jenis)] = (g.jenis[String(r.jenis)] || 0) + t; }
+      else if (g.prev != null) g.prev += t;
+      per.set(k, g);
+    });
+    const ada = [...per.values()].filter(g => g.ton > 0.05);
+    const titik = new Map<string, TitikGudang>();
+    ada.filter(g => g.lat != null && g.lng != null && (tidakDihitung || g.daerah)).forEach(g => {
+      const k = `${g.lat!.toFixed(4)},${g.lng!.toFixed(4)}`;
+      const t = titik.get(k) || { kunci: k, lat: g.lat!, lng: g.lng!, gudang: [], ton: 0, dihitung: false };
+      t.gudang.push(g); t.ton += g.ton; t.dihitung = t.dihitung || !!g.daerah;
+      titik.set(k, t);
+    });
+    return {
+      titik: [...titik.values()].sort((a, b) => b.ton - a.ton),
+      tanpaTitik: ada.filter(g => g.lat == null || g.lng == null).sort((a, b) => b.ton - a.ton),
+      tonTidakDihitung: ada.filter(g => !g.daerah).reduce((a, g) => a + g.ton, 0),
+      kosong: !(load.data || []).length,
+    };
+  }, [load.data, tgl, prev, region, jenis, tidakDihitung]);
+
+  useEffect(() => {
+    if (!el.current || mapRef.current) return;
+    const map = L.map(el.current, { scrollWheelZoom: false, preferCanvas: true, zoomControl: false }).setView([-2.5, 104.5], 5);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    addBasemap(map);
+    mapRef.current = map;
+    layerRef.current = L.layerGroup().addTo(map);
+    return () => { map.remove(); mapRef.current = null; layerRef.current = null; };
+  }, [data.kosong]);
+
+  useEffect(() => {
+    const map = mapRef.current, layer = layerRef.current;
+    if (!map || !layer) return;
+    layer.clearLayers();
+    const maks = Math.max(1, ...data.titik.map(t => t.ton));
+    const esc = (x: string) => x.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+    data.titik.forEach(t => {
+      const r = 6 + 24 * Math.sqrt(t.ton / maks);
+      const m = L.circleMarker([t.lat, t.lng], t.dihitung
+        ? { radius: r, color: '#fff', weight: 1.5, fillColor: COLORS.accent, fillOpacity: 0.78 }
+        : { radius: r, color: '#7a8691', weight: 1.5, dashArray: '3 3', fillColor: '#b9c1cc', fillOpacity: 0.35 });
+      const isi = t.gudang.map(g => {
+        const per = JENIS.filter(j => g.jenis[j.value] > 0.05).map(j => `${j.label}: ${fmtTon(g.jenis[j.value])} ton`).join('<br>');
+        const d = g.prev != null && berubah(g.ton, g.prev) ? `<br><span style="color:${g.ton >= g.prev ? '#1d6b4f' : '#b42318'}">${fmtDelta(g.ton - g.prev)} ton dari ${fmtDate(prev!)}</span>` : '';
+        return `<b>${esc(g.nama)}</b> <span style="color:#6b7280">· ${esc(g.dist)}</span><br>${g.daerah ? `Daerah ${esc(g.daerah)}` : '<i>Tidak dihitung ke daerah stok</i>'}<br><b>${fmtTon(g.ton)}</b> ton${per ? '<br>' + per : ''}${d}`;
+      }).join('<hr style="margin:6px 0;border:0;border-top:1px solid #e5e7eb">');
+      m.bindPopup(isi);
+      m.bindTooltip(`${t.gudang.map(g => g.nama).join(', ')} · ${fmtTon(t.ton)} ton`, { direction: 'top', offset: [0, -r] });
+      layer.addLayer(m);
+      // label nama + ton di samping titik yang dihitung, supaya peta terbaca tanpa diklik
+      if (t.dihitung) layer.addLayer(L.marker([t.lat, t.lng], {
+        interactive: false, keyboard: false,
+        icon: L.divIcon({ className: 'peta-label', iconSize: [0, 0], iconAnchor: [-r - 4, 9],
+          html: `<span>${esc(t.gudang.filter(g => g.daerah).map(g => g.daerah!).filter((x, i, a) => a.indexOf(x) === i).join(' · '))}</span><b>${fmtTon(t.ton)} t</b>` }),
+      }));
+    });
+    if (data.titik.length) map.fitBounds(L.latLngBounds(data.titik.map(t => [t.lat, t.lng] as [number, number])), { padding: [40, 40], maxZoom: 9 });
+    setTimeout(() => map.invalidateSize(), 50);
+  }, [data, prev]);
+
+  return (
+    <Card title={`Peta stok gudang · ${fmtDate(tgl)} · ${scope}`} className="mt-4">
+      {load.error && <ErrorBox error={load.error} />}
+      {!load.data && !load.error && <div className="h-[460px] grid place-items-center text-faint">Memuat peta…</div>}
+      {load.data && data.kosong && (
+        <p className="text-soft text-[13px]">Peta tersedia untuk stok yang dibaca langsung dari ERP (Nazam Auto Task, bagian Stock). Tanggal ini berasal dari file stok lama.</p>
+      )}
+      {load.data && !data.kosong && (
+        <>
+          <div className="flex items-center flex-wrap gap-x-5 gap-y-1.5 text-[12.5px] text-soft mb-2">
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-3 h-3 rounded-full" style={{ background: COLORS.accent }} />Gudang dihitung ke stok daerah</span>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={tidakDihitung} onChange={e => setTidakDihitung(e.target.checked)} />
+              <span aria-hidden="true" className="w-3 h-3 rounded-full border border-dashed border-[#7a8691] bg-[#b9c1cc]/40" />
+              Gudang transit / belum dihitung{data.tonTidakDihitung > 0.05 ? ` (${fmtTon(data.tonTidakDihitung)} ton, tidak masuk total)` : ''}
+            </label>
+            <span>Besar titik = ton stok · klik titik untuk rincian</span>
+          </div>
+          <div ref={el} className="h-[460px] max-[700px]:h-[340px] rounded-md overflow-hidden border border-line" role="region" aria-label="Peta stok per gudang" />
+          {data.tanpaTitik.length > 0 && (
+            <p className="text-[12.5px] text-soft mt-2">
+              Belum ada titik peta: {data.tanpaTitik.map(g => `${g.nama} (${g.dist}, ${fmtTon(g.ton)} ton)`).join('; ')}.
+              {pageAllowed('kelola-data') && <> Isi di <Link to="/kelola-data?data=tabel">Kelola Data → Tabel → Lokasi gudang</Link>.</>}
+            </p>
+          )}
+        </>
+      )}
+    </Card>
   );
 }
 

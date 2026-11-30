@@ -123,6 +123,9 @@ export const DataSource = {
   kapal: () => getData('stock:kapal', () => apiGetAll('v_kapal', '?select=*&order=dist_code.asc,perkiraan_tiba.asc')),
   kapalWaktu: () => getData('stock:kapal-waktu', () => apiGetAll('v_kapal_waktu', '?select=*&order=periode.asc,dist_code.asc')),
   stockHarian: () => getData('stock:harian', () => apiGetAll('v_stock_harian', '?select=*&order=tanggal.asc,region.asc,jenis.asc')),
+  /** Stok per gudang ERP + titik peta (29_gudang_peta.sql). */
+  stockPeta: (tanggal: string[]) => getData(`stock:peta:${tanggal.join(',')}`, () =>
+    apiGetAll('v_stock_peta', `?select=*&tanggal=in.(${tanggal.map(enc).join(',')})&order=dist_code.asc,gudang_kode.asc`)),
   stockTanggal: (tanggal: string[]) => getData(`stock:tgl:${tanggal.join(',')}`, () =>
     apiGetAll('v_stock_semen', `?select=*&tanggal=in.(${tanggal.map(enc).join(',')})&order=urutan.asc,daerah.asc,produk.asc`)),
   /** Ongkos kirim ke toko (ORDB019 + J073): bulan x distributor yang tersedia, perjalanan, dan DO pada filter. */
