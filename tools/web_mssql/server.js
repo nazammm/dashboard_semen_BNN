@@ -79,7 +79,7 @@ const PageDependencies = {
   'tanya-data': [['v_transaksi_monthly', 'v_dist_monthly_totals', 'v_monthly_totals', 'v_distributor_summary', 'v_toko_aktif_bulanan', 'v_penjualan_toko_bulanan', 'v_penjualan_toko_dist_bulanan'], ['dashboard_top_customers_range', 'dashboard_toko_monthly_v2']],
   'rekap-harian': [['v_distributor_summary', 'v_monthly_totals', 'produk', 'v_target_dist'], ['dashboard_daily_matrix']],
   'tim-sales': [['v_salesman_performance', 'distributor_target_salesman'], []],
-  overview: [['v_sellin_bnn_daily', 'v_sellin_bnn_info', 'v_target_sell_in', 'v_sellout_bnn_monthly', 'v_sellout_bnn_peta', 'v_sellout_bnn_ta', 'v_target_sell_out', 'v_outstanding_do_ringkas', 'v_outstanding_do_info', 'v_salesman_performance', 'v_stock_harian', 'v_stock_info'], []],
+  overview: [['v_sellin_bnn_daily', 'v_sellin_bnn_info', 'v_target_sell_in', 'v_sellout_bnn_monthly', 'v_sellout_bnn_peta', 'v_sellout_bnn_ta', 'v_target_sell_out', 'v_outstanding_do_ringkas', 'v_outstanding_do_info', 'v_salesman_performance', 'v_stock_harian', 'v_stock_info', 'v_kapal'], []],
   'sell-in-bnn': [['v_sellin_bnn_daily', 'v_sellin_bnn_info', 'v_target_sell_in'], []],
   'outstanding-do': [['v_outstanding_do', 'v_outstanding_do_harga', 'v_harga_loco_info', 'v_outstanding_do_ringkas', 'v_outstanding_do_info', 'v_sellin_po_bulanan', 'v_target_sell_in'], []],
   'sell-out-bnn': [['v_sellout_bnn_monthly', 'v_sellout_bnn_peta', 'v_sellout_bnn_ta', 'v_target_sell_out'], []],
@@ -165,7 +165,7 @@ function parseQuery(searchParams) {
 // ---- Database ----
 let pool;
 // kolom berisi array JSON (PostgreSQL: text[] / jsonb) -> dikirim sebagai array
-const JSON_ARRAY_COLS = new Set(['dofas_kode', 'j028_customers', 'dist_codes', 'pk', 'filter', 'tahun_list', 'metrik_list', 'bulan']);
+const JSON_ARRAY_COLS = new Set(['dofas_kode', 'tiro_kode', 'j028_customers', 'dist_codes', 'pk', 'filter', 'tahun_list', 'metrik_list', 'bulan']);
 const pad2 = (n) => String(n).padStart(2, '0');
 function bentuk(rs) {
   // nilai dibentuk sama dengan backend lama: date "YYYY-MM-DD", time "HH:MM:SS", bigint angka, array JSON jadi array

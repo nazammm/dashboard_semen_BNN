@@ -18,36 +18,37 @@ const ICONS = {
   truk: '<path d="M2.5 6.5h11v9h-11z"/><path d="M13.5 9.5h4l3 3.2v2.8h-7"/><circle cx="6.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/>',
 };
 
+// Dikelompokkan menurut pertanyaan stakeholder: berapa terjual → apakah barang cukup → berapa biayanya → siapa tokonya.
 export const NAV_GROUPS = [
   { label: '', items: [
-    { id: 'overview', label: 'Overview', icon: ICONS.beranda },
+    { id: 'overview', label: 'Ringkasan', icon: ICONS.beranda },
     { id: 'tanya-data', label: 'Tanya Data', icon: ICONS.tanya },
   ] },
-  { label: 'Sell In', items: [
-    { id: 'sell-in-bnn', label: 'Sell In BNN', icon: ICONS.sellin },
-    { id: 'outstanding-do', label: 'Outstanding DO', icon: ICONS.outstanding },
-  ] },
-  { label: 'Sell Out', items: [
-    { id: 'beranda', label: 'Penjualan Toko', icon: ICONS.daftar },
-    { id: 'sell-out-bnn', label: 'Sell Out BNN', icon: ICONS.sellout },
-    { id: 'os-do-toko', label: 'OS DO Toko', icon: ICONS.outstanding },
+  { label: 'Penjualan', items: [
+    { id: 'sell-in-bnn', label: 'Sell In (ke distributor)', icon: ICONS.sellin },
+    { id: 'sell-out-bnn', label: 'Sell Out (ke toko)', icon: ICONS.sellout },
+    { id: 'beranda', label: 'Penjualan per Toko', icon: ICONS.daftar },
     { id: 'rekap-harian', label: 'Rekap Harian', icon: ICONS.rekap },
     { id: 'tim-sales', label: 'Tim Sales', icon: ICONS.timsales },
   ] },
-  { label: 'Logistik', items: [
-    { id: 'stock', label: 'Stock Semen', icon: ICONS.stock },
-    { id: 'ongkos-kirim', label: 'Ongkos Kirim', icon: ICONS.truk },
-    { id: 'harga-produk', label: 'Harga Produk', icon: ICONS.harga },
-    { id: 'efektivitas', label: 'Efektivitas Ongkos', icon: ICONS.efek },
+  { label: 'Pasokan & Stok', items: [
+    { id: 'stock', label: 'Stok Gudang & Kapal', icon: ICONS.stock },
+    { id: 'outstanding-do', label: 'Pesanan ke Pabrik (OS DO)', icon: ICONS.outstanding },
+    { id: 'os-do-toko', label: 'Pesanan Toko (OS DO)', icon: ICONS.outstanding },
   ] },
-  { label: 'Customer', items: [
+  { label: 'Biaya & Harga', items: [
+    { id: 'ongkos-kirim', label: 'Ongkos Kirim', icon: ICONS.truk },
+    { id: 'efektivitas', label: 'Efektivitas Ongkos', icon: ICONS.efek },
+    { id: 'harga-produk', label: 'Harga Produk', icon: ICONS.harga },
+  ] },
+  { label: 'Toko', items: [
     { id: 'daftar-toko', label: 'Daftar Toko', icon: ICONS.daftar },
     { id: 'peta-toko', label: 'Peta Toko', icon: ICONS.peta },
   ] },
   { label: 'Administrasi', items: [
-    { id: 'interaksi-web', label: 'Interaksi Web', icon: ICONS.interaksi },
-    { id: 'kelola-akses', label: 'Kelola Akses', icon: ICONS.kelola },
     { id: 'kelola-data', label: 'Kelola Data', icon: ICONS.database },
+    { id: 'kelola-akses', label: 'Kelola Akses', icon: ICONS.kelola },
+    { id: 'interaksi-web', label: 'Interaksi Web', icon: ICONS.interaksi },
   ] },
 ];
 

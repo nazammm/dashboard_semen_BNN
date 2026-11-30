@@ -92,7 +92,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.11.30.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.11.30.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -2745,7 +2745,8 @@ def catat_riwayat(mulai: datetime, bagian: set[str], a, h: "Hasil") -> None:
             if v["ok"]:
                 v.update(ok=False, pesan=h.gagal["Umum"])
     catatan = {"mulai": mulai.isoformat(timespec="seconds"), "selesai": datetime.now().isoformat(timespec="seconds"),
-               "rentang": f"{a.dari} s.d. {a.sampai}", "pratinjau": bool(a.tanpa_simpan or a.hanya_unduh), "bagian": status}
+               "rentang": f"{a.dari} s.d. {a.sampai}", "pratinjau": bool(a.tanpa_simpan or a.hanya_unduh),
+               "jadwal": bool(getattr(a, "jadwal", False)), "bagian": status}
     if getattr(a, "ongkos_dari", None) or getattr(a, "isi_ulang", None):
         catatan["ongkos_pilihan"] = True        # rentang pilihan: tidak menggantikan pembaruan mingguan
     print("@@STATUS " + json.dumps(catatan, ensure_ascii=False))

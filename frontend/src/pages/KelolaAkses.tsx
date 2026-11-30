@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { NAV_GROUPS } from '../lib/pages';
 import { adminApi } from '../lib/api';
 import { useAsync, useDocTitle } from '../lib/hooks';
 import { ROLE_LABEL } from '../lib/format';
@@ -11,9 +12,9 @@ const DIST_SCOPED_ROLES = ['spv', 'sales'];
 const ROLE_BADGE_VARIANT: Record<string, 'online' | 'good' | 'neutral'> = { admin: 'online', mo: 'good', sales: 'neutral', spv: 'neutral' };
 const USER_RE = /^[a-z0-9_.-]{3,32}$/;
 
+// Semua halaman dashboard (non-admin) dari menu, supaya halaman baru tidak hilang saat peran disimpan.
 const TOGGLEABLE_PAGE_LABELS: [string, string][] = [
-  ['overview', 'Overview'], ['tanya-data', 'Tanya Data'], ['beranda', 'Penjualan Toko'], ['sell-in-bnn', 'Sell In BNN'], ['outstanding-do', 'Outstanding DO'], ['sell-out-bnn', 'Sell Out BNN'],
-  ['rekap-harian', 'Rekap Harian'], ['tim-sales', 'Tim Sales'], ['peta-toko', 'Peta Toko'], ['daftar-toko', 'Daftar Toko'],
+  ...NAV_GROUPS.filter(g => g.label !== 'Administrasi').flatMap(g => g.items.map(p => [p.id, g.label ? `${g.label} · ${p.label}` : p.label] as [string, string])),
   ['transaksi-detail', 'Detail Transaksi'], ['toko-detail', 'Detail Toko'],
 ];
 const ROLE_PAGES_DESC: Record<string, string> = {
