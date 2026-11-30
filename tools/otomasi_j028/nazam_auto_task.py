@@ -92,7 +92,7 @@ def simpan_setelan(s: dict) -> None:
 def simpan_akun(nilai: dict[str, str]) -> None:
     """akun_lokal.txt: password terenkripsi Windows (hanya bisa dibuka akun Windows ini)."""
     baris = ["# Ditulis oleh Nazam Auto Task. Password terenkripsi; ubah lewat Pengaturan di aplikasi."]
-    for k in ("ERP_USER", "SEMENTRACK_URL", "SEMENTRACK_USER", "TIRO_USER", "J073_DIST", "ONGKOS_DIST", "ONGKOS_FOLDER", "HARGA_DIST", "DOFAS_FILE"):
+    for k in ("ERP_USER", "SEMENTRACK_URL", "SEMENTRACK_USER", "TIRO_USER", "TIRO_FOLDER", "J073_DIST", "ONGKOS_DIST", "ONGKOS_FOLDER", "HARGA_DIST", "DOFAS_FILE"):
         baris.append(f"{k}={nilai.get(k, '').strip()}")
     for k in ("ERP_PASS", "SEMENTRACK_PASS", "TIRO_PASS"):
         v = nilai.get(k, "")
@@ -507,10 +507,10 @@ def jalankan_aplikasi() -> None:
             bawah.pack(side="bottom", fill="x")
             tiro = tk.Frame(s, bg=C["side_hi"], padx=14, pady=12)
             tiro.pack(side="bottom", fill="x", padx=10)
-            tk.Label(tiro, text="Sesi TIRO", bg=C["side_hi"], fg="#fff", font=self.f_bold).pack(anchor="w")
+            tk.Label(tiro, text="File TIRO", bg=C["side_hi"], fg="#fff", font=self.f_bold).pack(anchor="w")
             self.lbl_sesi = tk.Label(tiro, text="", bg=C["side_hi"], fg=C["side_txt"], font=self.f_kecil, justify="left", wraplength=170)
             self.lbl_sesi.pack(anchor="w", pady=(2, 8))
-            self.b_tiro = self.tombol(tiro, "Login TIRO", self.login_tiro, kecil=True)
+            self.b_tiro = self.tombol(tiro, "Buka TIRO", self.login_tiro, kecil=True)
             self.b_tiro.pack(anchor="w")
             self.lbl_jadwal_sisi = tk.Label(bawah, text="", bg=C["side"], fg=C["side_txt"], font=self.f_kecil, justify="left", wraplength=180)
             self.lbl_jadwal_sisi.pack(anchor="w")
@@ -699,12 +699,12 @@ def jalankan_aplikasi() -> None:
 
             # 4. akun
             f = kartu(1, 1, "Periksa akun",
-                      "Uji login ERP dan SEMENTRACK tanpa mengambil data. Login TIRO membuka jendela untuk mengetik captcha; "
-                      "sesinya disimpan supaya Sell In dan OS DO bisa jalan otomatis.")
+                      "Uji login ERP dan SEMENTRACK tanpa mengambil data. Buka TIRO membuka TIRO di browser biasa: login dan "
+                      "Generate Excel sendiri (Pengiriman dan Tanggal Pemesanan); aplikasi mengambil filenya dari folder unduhan.")
             bt = tk.Frame(f, bg=C["card"])
             bt.pack(anchor="w")
             self.tombol(bt, "Uji login ERP & SEMENTRACK", self.uji_login, kecil=True).pack(side="left")
-            self.tombol(bt, "Login TIRO", self.login_tiro, kecil=True).pack(side="left", padx=(8, 0))
+            self.tombol(bt, "Buka TIRO", self.login_tiro, kecil=True).pack(side="left", padx=(8, 0))
 
         def jalankan_ulang(self):
             bagian = [k for k, v in self.v_ulang.items() if v.get()]
@@ -843,9 +843,11 @@ def jalankan_aplikasi() -> None:
             isian(f, 1, "Alamat web", "SEMENTRACK_URL", nilai=akun.get("SEMENTRACK_URL", "http://localhost:5173"))
             isian(f, 2, "Username", "SEMENTRACK_USER")
             isian(f, 3, "Password", "SEMENTRACK_PASS", rahasia=True)
-            f = bagian(kiri, "Akun TIRO (Sell In, Outstanding DO)")
-            isian(f, 1, "Email", "TIRO_USER")
-            isian(f, 2, "Password", "TIRO_PASS", rahasia=True)
+            f = bagian(kiri, "TIRO (Sell In, Outstanding DO)")
+            isian(f, 1, "Folder unduhan", "TIRO_FOLDER", nilai=akun.get("TIRO_FOLDER", str(Path.home() / "Downloads")))
+            tk.Label(f, text="TIRO menolak login dari browser otomatis. Login dan Generate Excel sendiri di browser biasa; "
+                             "aplikasi mengambil file terbarunya dari folder ini.", bg=C["card"], fg=C["muted"], font=self.f_kecil,
+                     wraplength=380, justify="left").grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
             f = bagian(kanan, "Jadwal otomatis")
             self.v_jadwal = tk.BooleanVar(value=self.setelan["jadwal_aktif"])
             ttk.Checkbutton(f, text="Jalankan otomatis selama aplikasi terbuka", variable=self.v_jadwal).grid(row=1, column=0, columnspan=3, sticky="w")
@@ -857,8 +859,8 @@ def jalankan_aplikasi() -> None:
             tk.Label(baris, text="jam, mulai pukul", bg=C["card"], fg=C["muted"]).pack(side="left")
             self.v_mulai = tk.StringVar(value=self.setelan["jam_mulai"])
             ttk.Entry(baris, textvariable=self.v_mulai, width=7).pack(side="left", padx=6)
-            tk.Label(f, text="Yang dijalankan: data yang dicentang di Hari ini. Kalau Sell In / OS DO dicentang dan sesi TIRO "
-                             "sudah habis, jendela login TIRO terbuka dan menunggu captcha 10 menit; bagian lain tetap jalan.",
+            tk.Label(f, text="Yang dijalankan: data yang dicentang di Hari ini. Sell In / OS DO memakai file TIRO terbaru di folder unduhan; "
+                             "kalau belum ada, bagian itu ditandai gagal dan bagian lain tetap jalan.",
                      bg=C["card"], fg=C["muted"], font=self.f_kecil, justify="left", wraplength=370).grid(row=3, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
             f = bagian(kanan, "Tetap jalan walau aplikasi ditutup")
@@ -1135,20 +1137,46 @@ def jalankan_aplikasi() -> None:
                 self.lbl_langkah.config(text=f"Berhenti (kode {kode}). Lihat detail proses.", fg=C["bad" if kode else "muted"])
 
         def login_tiro(self):
-            if self.proses:
-                return
-            if not self.simpan_pengaturan(diam=True):
-                return
-            self.jalankan(argumen=["--login-tiro"])
+            """TIRO dibuka di browser biasa pengguna (bukan browser otomatis): login, Laporan Transaksi, Generate Excel."""
+            import webbrowser
+            webbrowser.open(f"{mesin.TIRO}/{mesin.TIRO_LAPORAN}")
+            messagebox.showinfo(APP, "TIRO dibuka di browser biasa.\n\n1. Login seperti biasa (ketik captcha).\n"
+                                     "2. Laporan Transaksi: pilih 'Pengiriman', Generate Excel (untuk Sell In).\n"
+                                     "3. Pilih 'Tanggal Pemesanan', Generate Excel (untuk OS DO).\n\n"
+                                     f"Biarkan file tersimpan di {self.folder_tiro()}. Setelah itu klik Perbarui; "
+                                     f"file yang umurnya kurang dari {mesin.TIRO_FILE_JAM} jam dipakai otomatis.")
+
+        def folder_tiro(self) -> Path:
+            v = self.v_akun.get("TIRO_FOLDER") if hasattr(self, "v_akun") else None
+            return Path((v.get().strip() if v else "") or (Path.home() / "Downloads"))
 
         def status_sesi(self):
-            f = mesin.DASAR / "tiro_sesi.json"
-            if f.exists():
-                t = datetime.fromtimestamp(f.stat().st_mtime)
-                self.lbl_sesi.config(text=f"Login terakhir {tanggal_id(t.date())}, {t:%H:%M}. Captcha diketik sendiri; "
-                                          "kalau sesi habis, jendela login terbuka saat jalan.", fg=C["side_txt"])
+            """File TIRO yang siap dipakai di folder unduhan (dicek tiap menit)."""
+            import time as _t
+            try:
+                folder = self.folder_tiro()
+                batas = _t.time() - mesin.TIRO_FILE_JAM * 3600
+                baru = sorted((f for f in folder.glob("*.xlsx") if f.stat().st_mtime >= batas and not f.name.startswith("~$")),
+                              key=lambda f: f.stat().st_mtime, reverse=True)[:15] if folder.exists() else []
+                ada = {}
+                cache = self.__dict__.setdefault("_jenis_tiro", {})
+                for f in baru:
+                    kunci = (str(f), f.stat().st_mtime)
+                    if kunci not in cache:
+                        cache[kunci] = mesin.jenis_file_tiro(f)
+                    j = cache[kunci]
+                    if j and j not in ada:
+                        ada[j] = datetime.fromtimestamp(f.stat().st_mtime)
+            except Exception:  # noqa: BLE001
+                ada = {}
+            if len(ada) == 2:
+                self.lbl_sesi.config(text=f"Siap: Sell In {ada['SELLIN']:%d/%m %H:%M}, OS DO {ada['OSDO']:%d/%m %H:%M}.", fg=C["side_txt"])
+            elif ada:
+                kurang = "OS DO (Tanggal Pemesanan)" if "SELLIN" in ada else "Sell In (Pengiriman)"
+                self.lbl_sesi.config(text=f"Kurang file {kurang}. Klik Buka TIRO.", fg=C["gold"])
             else:
-                self.lbl_sesi.config(text="Belum login. Sell In dan OS DO butuh login TIRO (captcha diketik sendiri).", fg=C["gold"])
+                self.lbl_sesi.config(text=f"Belum ada file TIRO < {mesin.TIRO_FILE_JAM} jam di folder unduhan. Klik Buka TIRO, "
+                                          "login, Generate Excel 2 file.", fg=C["gold"])
 
         def path_dofas(self) -> Path:
             t = str(date.today().year)
