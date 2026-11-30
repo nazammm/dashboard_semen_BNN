@@ -438,11 +438,13 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
       {tampilan && <div className="text-[12.5px] text-faint mb-1">{tampilan.ket}</div>}
       {ringkas && (
         <div className="text-[12.5px] text-soft mb-2">
-          Stok gudang {fmtTon(ringkas.stok)} ton{isi?.tanggalStok ? ` (${fmtDate(isi.tanggalStok)})` : ''} · dari pabrik 30 hari: truk {fmtTon(ringkas.tonTruk)} ton, laut {fmtTon(ringkas.tonLaut)} ton
-          · {fmt(ringkas.berlayar)} kapal berlayar{ringkas.telat ? <span className="text-red"> ({fmt(ringkas.telat)} lewat perkiraan tiba)</span> : ''}
-          {tokoOn && toko.data && <> · {fmt(toko.data.rows.filter(t => n(t.total_qty) > 0).length)} toko bertransaksi</>}
-          {antarOn && toko.data && statAntar && <> · ke toko 30 hari: dikirim {fmtTon(statAntar.dikirim)} ton
-            ({fmt(statAntar.dikirim ? (statAntar.tergambar / statAntar.dikirim) * 100 : 0, 0)}% tergambar), diambil sendiri {fmtTon(statAntar.ambil)} ton</>}
+          {[
+            lapisan.has('gudang') && <span key="g">Stok gudang {fmtTon(ringkas.stok)} ton{isi?.tanggalStok ? ` (${fmtDate(isi.tanggalStok)})` : ''}</span>,
+            (lapisan.has('truk') || lapisan.has('laut')) && <span key="p">dari pabrik 30 hari: truk {fmtTon(ringkas.tonTruk)} ton, laut {fmtTon(ringkas.tonLaut)} ton</span>,
+            lapisan.has('kapal') && <span key="k">{fmt(ringkas.berlayar)} kapal berlayar{ringkas.telat ? <span className="text-red"> ({fmt(ringkas.telat)} lewat perkiraan tiba)</span> : ''}</span>,
+            tokoOn && toko.data && <span key="t">{fmt(toko.data.rows.filter(t => n(t.total_qty) > 0).length)} toko bertransaksi</span>,
+            antarOn && toko.data && statAntar && <span key="a">ke toko 30 hari: dikirim {fmtTon(statAntar.dikirim)} ton ({fmt(statAntar.dikirim ? (statAntar.tergambar / statAntar.dikirim) * 100 : 0, 0)}% tergambar), diambil sendiri {fmtTon(statAntar.ambil)} ton</span>,
+          ].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))}
           {perluToko && toko.loading && <> · memuat toko…</>}
         </div>
       )}
