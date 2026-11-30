@@ -63,7 +63,7 @@ public static class AccessRules
         "v_sellout_bnn_monthly", "v_sellout_bnn_peta", "v_sellout_bnn_ta", "v_target_sell_in", "v_target_sell_out",
         "v_outstanding_do", "v_outstanding_do_ringkas", "v_outstanding_do_info", "v_sellin_po_bulanan",
         "v_stock_semen", "v_stock_harian", "v_stock_info", "stock_daerah", "v_toko_aktif_bulanan", "v_penjualan_toko_bulanan", "v_penjualan_toko_dist_bulanan", "v_toko_baru", "v_salesman_baru",
-        "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_outstanding_do_harga", "v_harga_loco_info", "v_os_do_toko", "v_harga_produk", "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk",
+        "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_outstanding_do_harga", "v_harga_loco_info", "v_os_do_toko", "v_harga_produk", "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_kapal", "v_kapal_waktu",
     };
 
     /// <summary>Tabel di atas yang punya kolom dist_code -> filter distributor DIPAKSA server untuk spv/sales.</summary>
@@ -116,6 +116,8 @@ public static class AccessRules
         ["v_harga_loco_info"] = "sementrack.v_harga_loco_info",
         ["v_os_do_toko"] = "sementrack.v_os_do_toko",                 // 21_os_do_toko.sql
         ["v_harga_produk"] = "sementrack.v_harga_produk",   // 24_harga_produk.sql
+        ["v_kapal"] = "sementrack.v_kapal",                   // 27_stok_erp_kapal.sql
+        ["v_kapal_waktu"] = "sementrack.v_kapal_waktu",
         ["v_promo_bulanan"] = "sementrack.v_promo_bulanan",   // 25_efektivitas.sql
         ["v_promo_efek"] = "sementrack.v_promo_efek",
         ["v_ongkos_zona"] = "sementrack.v_ongkos_zona",
@@ -179,7 +181,7 @@ public static class AccessRules
         ["sell-in-bnn"] = new(new[] { "v_sellin_bnn_daily", "v_sellin_bnn_info", "v_target_sell_in" }, Array.Empty<string>()),
         ["outstanding-do"] = new(new[] { "v_outstanding_do", "v_outstanding_do_harga", "v_harga_loco_info", "v_outstanding_do_ringkas", "v_outstanding_do_info", "v_sellin_po_bulanan", "v_target_sell_in" }, Array.Empty<string>()),
         ["sell-out-bnn"] = new(new[] { "v_sellout_bnn_monthly", "v_sellout_bnn_peta", "v_sellout_bnn_ta", "v_target_sell_out" }, Array.Empty<string>()),
-        ["stock"] = new(new[] { "v_stock_semen", "v_stock_harian", "v_stock_info" }, Array.Empty<string>()),
+        ["stock"] = new(new[] { "v_stock_semen", "v_stock_harian", "v_stock_info", "v_kapal", "v_kapal_waktu" }, Array.Empty<string>()),
         ["ongkos-kirim"] = new(new[] { "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do" }, Array.Empty<string>()),
         ["os-do-toko"] = new(new[] { "v_os_do_toko" }, Array.Empty<string>()),
         ["harga-produk"] = new(new[] { "v_harga_produk" }, Array.Empty<string>()),

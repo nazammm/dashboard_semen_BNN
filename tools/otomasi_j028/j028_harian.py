@@ -93,7 +93,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.11.27.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.11.30.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -1054,6 +1054,281 @@ def pesan(e: BaseException) -> str:
     return str(getattr(e, "code", None) or e).strip()
 
 
+
+# ---------------------------------------------------------------------------
+# Stok gudang dan kapal langsung dari halaman Inquiry ERP (tanpa job / laporan, tanpa file stok di folder bersama).
+# Halaman ASP.NET dibaca lewat postback (fetch) di halaman ERP yang sudah login; hasilnya dikirim ke API SEMENTRACK.
+#   Stok : Antrian Gudang -> Inquiry Stock by Distributor Warehouse, per distributor x produk x tanggal (saldo akhir)
+#   Kapal: Logistic -> Inquiry Voyage Current (progres), Shipping Schedule (jadwal), PO For Logistic (PO semen ke prinsipal)
+# ---------------------------------------------------------------------------
+def stock_sumber() -> str:
+    """erp (bawaan): stok dibaca dari Inquiry ERP. file: file Stock Semen di folder bersama (cara lama)."""
+    return "file" if os.environ.get("STOCK_SUMBER", "").strip().lower() == "file" else "erp"
+BULAN_ERP = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+JS_INQUIRY = r"""async (arg) => {
+  // Pembaca halaman Inquiry ERP (ASP.NET WebForms) lewat postback fetch di halaman yang sudah login.
+  // arg.jenis: 'stok' | 'voyage' | 'jadwal' | 'po'
+  const P = (h) => new DOMParser().parseFromString(h, 'text/html');
+  const parts = (c) => c.innerHTML.split(/<br\s*\/?>/i).map(s => s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const BLN = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, MEI: 5, JUN: 6, JUL: 7, AUG: 8, AGU: 8, SEP: 9, OCT: 10, OKT: 10, NOV: 11, DEC: 12, DES: 12 };
+  const tgl = (s) => {
+    const m = /(\d{1,2})[ -]([A-Za-z]{3})[a-z]*[ -](\d{2,4})/.exec(s || '');
+    if (!m || !BLN[m[2].toUpperCase()]) return '';
+    const y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+    return `${y}-${String(BLN[m[2].toUpperCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  };
+  const angka = (s) => String(s || '').replace(/,/g, '').trim();
+  const el = (dd, id) => dd.querySelector(`[id$="_${id}"]`);
+  const opts = (dd, id) => [...(el(dd, id)?.options || [])].map(o => [o.value, o.text.trim()]);
+  async function kirim(url, dd, ubah, target, cari) {
+    const f = dd.forms[0];
+    const fd = new URLSearchParams();
+    for (const e of f.querySelectorAll('input,select,textarea')) {
+      if (!e.name || /^(submit|image|button|reset|file)$/.test(e.type)) continue;
+      if (/^(checkbox|radio)$/.test(e.type)) { if (e.checked) fd.append(e.name, e.value); continue; }
+      fd.append(e.name, e.tagName === 'SELECT' ? (e.querySelector('option[selected]')?.value ?? e.options[0]?.value ?? '') : e.value);
+    }
+    for (const [k, v] of Object.entries(ubah)) { const x = el(dd, k); if (x) fd.set(x.name, v); }
+    fd.set('__EVENTTARGET', target && el(dd, target) ? el(dd, target).name : '');
+    fd.set('__EVENTARGUMENT', '');
+    if (cari && el(dd, cari)) fd.set(el(dd, cari).name, el(dd, cari).value || 'Search');
+    let terakhir = '';
+    for (let coba = 0; coba < 2; coba++) {
+      const r = await fetch(url, { method: 'POST', body: fd, credentials: 'same-origin' });
+      const t = await r.text();
+      if (r.status === 200 && !/name="(txt)?username"|id="password"/i.test(t)) return P(t);
+      if (/name="(txt)?username"|id="password"/i.test(t)) throw new Error('Sesi ERP habis (halaman login)');
+      terakhir = `HTTP ${r.status}`;
+    }
+    throw new Error(terakhir);
+  }
+  async function buka(url) {
+    const r = await fetch(url, { credentials: 'same-origin' });
+    const t = await r.text();
+    if (/name="(txt)?username"|id="password"/i.test(t)) throw new Error('Sesi ERP habis (halaman login)');
+    return P(t);
+  }
+  const grid = (dd, uji) => {
+    const t = [...dd.querySelectorAll('table')].filter(t => !t.querySelector('table') && [...t.rows].some(r => uji(r)))
+      .sort((a, b) => b.rows.length - a.rows.length)[0];
+    return t ? [...t.rows].filter(uji).map(r => [...r.cells].map(parts)) : [];
+  };
+  async function semuaHalaman(url, dd, ubah, uji, catatan) {
+    let rows = grid(dd, uji);
+    const n = el(dd, 'ddlPages')?.options.length || 1;
+    for (let p = 1; p < n; p++) {
+      const pg = el(dd, 'ddlPages');
+      dd = await kirim(url, dd, { ...ubah, ddlPages: pg.options[p].value }, 'ddlPages', null);
+      rows = rows.concat(grid(dd, uji));
+    }
+    catatan.push(`${n} halaman`);
+    return rows;
+  }
+  const log = [];
+  const hasil = [];
+
+  if (arg.jenis === 'stok') {
+    const url = '/ATRG_Inquiry_Stok_Current_byProduct.aspx';
+    const base = await buka(url);
+    const kodeProduk = new RegExp(arg.produk || '^(CMT00[12]|CWC001|RJW00[1-4])$');
+    const wc = (opts(base, 'ddProductCat').find(o => o[1] === 'WHITE CEMENT') || [])[0];
+    const dists = opts(base, 'ddDist').filter(o => o[0] && o[0] !== '0' && (!arg.dist || arg.dist.includes(o[1].split(' - ')[0].trim())));
+    const uji = (r) => r.cells.length >= 11 && /\([A-Z]*\d+\)\s*$/.test(r.cells[0].textContent.trim());
+    for (const [dv, dn] of dists) {
+      const kode = dn.split(' - ')[0].trim();
+      try {
+        const d1 = await kirim(url, base, { ddDist: dv }, 'ddDist', null);
+        for (const [cv, subs0] of [['01', ['01', '309']], [wc, null]]) {
+          if (!cv) continue;
+          let d2;
+          try { d2 = await kirim(url, d1, { ddDist: dv, ddProductCat: cv }, 'ddProductCat', null); } catch (e) { continue; }   // distributor tanpa kategori ini
+          const subs = opts(d2, 'ddProductCategory').filter(o => o[0] !== '0' && (!subs0 || subs0.includes(o[0])));
+          for (const [sv] of subs) {
+            let d3;
+            try { d3 = await kirim(url, d2, { ddDist: dv, ddProductCat: cv, ddProductCategory: sv }, 'ddProductCategory', null); } catch (e) { continue; }
+            for (const [pv] of opts(d3, 'ddproduk').filter(o => kodeProduk.test(o[0]))) {
+              for (const t of arg.tanggal) {
+                const d4 = await kirim(url, d3, { ddDist: dv, ddProductCat: cv, ddProductCategory: sv, ddproduk: pv, txtPeriodeFrom: t[1] }, null, 'btnSearch');
+                for (const r of grid(d4, uji)) {
+                  const g = r[0].join(' ');
+                  const m = /^(.*)\(([A-Z]*\d+)\)\s*$/.exec(g);
+                  hasil.push([t[0], kode, m ? m[2] : g, m ? m[1].trim() : g, pv, angka(r[2]), angka(r[3]), angka(r[4]), angka(r[6]), angka(r[10])]);
+                }
+              }
+            }
+          }
+        }
+        log.push(`${kode} ok`);
+      } catch (e) { log.push(`${kode} gagal: ${e.message}`); }
+    }
+  }
+
+  if (arg.jenis === 'voyage') {
+    const url = '/LGC_Inquiry_Voyage_Current.aspx';
+    const uji = (r) => r.cells.length >= 13 && /\bVY\d+/.test(r.cells[0].textContent);
+    for (const bln of arg.bulan) {
+      try {
+        const base = await buka(url);
+        const ubah = { txtStartDate: bln };
+        const dd = await kirim(url, base, ubah, null, 'btnSearch');
+        const catatan = [];
+        for (const r of await semuaHalaman(url, dd, ubah, uji, catatan)) {
+          const [dist, vy] = [r[0][0] || '', r[0][1] || ''];
+          hasil.push([vy, dist.split(' - ')[0].trim(), (r[1] || []).join(' '), r[2][0] || '', r[2][1] || '', r[3][0] || '', r[3][1] || '',
+                      r[4][0] || '', tgl(r[4][1]), tgl((r[5] || [])[0]), tgl((r[7] || [])[0]), tgl((r[8] || [])[0]), tgl((r[10] || [])[0]),
+                      tgl((r[11] || [])[0]), tgl((r[12] || [])[0])]);
+        }
+        log.push(`voyage ${bln}: ${catatan.join(', ')}`);
+      } catch (e) { log.push(`voyage ${bln} gagal: ${e.message}`); }
+    }
+  }
+
+  if (arg.jenis === 'jadwal') {
+    const url = '/LGC_Inquiry_Shipping_Schedule.aspx';
+    const uji = (r) => r.cells.length >= 7 && /^[ST]\d{5,}/.test(r.cells[1].textContent.trim());
+    for (const bln of arg.bulan) {
+      try {
+        const base = await buka(url);
+        const ubah = { txtPeriode: bln };
+        const dd = await kirim(url, base, ubah, null, 'btnSearch');
+        const catatan = [];
+        for (const r of await semuaHalaman(url, dd, ubah, uji, catatan)) {
+          hasil.push([(r[1] || [])[0] || '', (r[0][0] || '').split(' - ')[0].trim(), (r[2] || [])[0] || '', (r[2] || [])[1] || '',
+                      (r[3] || [])[0] || '', (r[3] || [])[1] || '', tgl((r[4] || [])[0]), tgl((r[5] || [])[0]), tgl((r[5] || [])[1]), (r[6] || []).join(' ')]);
+        }
+        log.push(`jadwal ${bln}: ${catatan.join(', ')}`);
+      } catch (e) { log.push(`jadwal ${bln} gagal: ${e.message}`); }
+    }
+  }
+
+  if (arg.jenis === 'po') {
+    const url = '/LGC_Inquiry_PO_For_Logistic.aspx';
+    const uji = (r) => r.cells.length >= 8 && /^\d{5,}$/.test(r.cells[1].textContent.trim());
+    const base0 = await buka(url);
+    const dists = opts(base0, 'ddDist').filter(o => o[0] && o[0] !== '0' && (!arg.dist || arg.dist.includes(o[1].split(' - ')[0].trim())));
+    for (const [dv, dn] of dists) {
+      const kode = dn.split(' - ')[0].trim();
+      for (const [a, b] of arg.rentang) {
+        try {
+          const base = await buka(url);
+          const ubah = { txtPeriode: a, txtPeriode1: b, ddDist: dv };
+          const dd = await kirim(url, base, ubah, null, 'btnSearch');
+          const catatan = [];
+          for (const r of await semuaHalaman(url, dd, ubah, uji, catatan)) {
+            const principal = (r[0][0] || '').replace(/\s*\(\d+\)\s*$/, '');
+            const sch = (r[4] || [])[0] || '';
+            const ms = /^([ST]\d{5,})\s*(?:\((.*)\))?\s*-\s*Etd\s*:\s*(\d{1,2} \w{3} \d{4})/.exec(sch) || /^([ST]\d{5,})()()/.exec(sch);
+            const prod = (r[3] || [])[0] || '';
+            const mp = /\(([A-Z]{2,4}\d{3,})\)\s*$/.exec(prod);
+            hasil.push([kode, (r[1] || [])[0] || '', tgl((r[2] || [])[0]), (r[2] || [])[1] || '', principal, mp ? mp[1] : '',
+                        prod.replace(/\s*\([A-Z]{2,4}\d{3,}\)\s*$/, ''), ms ? ms[1] : '', ms && ms[2] ? ms[2].trim() : '', ms && ms[3] ? tgl(ms[3]) : '',
+                        angka((r[5] || [])[0]), angka((r[6] || [])[0]), angka((r[7] || [])[0])]);
+          }
+          log.push(`PO ${kode} ${a}: ${catatan.join(', ')}`);
+        } catch (e) { log.push(`PO ${kode} ${a} gagal: ${e.message}`); }
+      }
+    }
+  }
+  return { rows: hasil, log };
+}"""
+
+
+def bulan_erp(d: date) -> str:
+    return f"{BULAN_ERP[d.month - 1]} {d.year}"
+
+
+def tanggal_erp_inq(d: date) -> str:
+    return f"{d.day:02d} {BULAN_ERP[d.month - 1]} {d.year}"
+
+
+def ambil_inquiry(pw, tampil: bool, hari: date, stok: bool, kapal: bool) -> tuple[list, dict, list[str]]:
+    """Login ERP sekali, baca stok (kemarin + hari ini) dan/atau kapal. Kembali: (baris stok, data kapal, catatan)."""
+    user = rahasia("ERP_USER", "User ERP")
+    pwd = rahasia("ERP_PASS", "Password ERP (tidak tampil)", tersembunyi=True)
+    browser, _, page = buka_browser(pw, tampil)
+    baris_stok, data_kapal, catatan = [], {}, []
+    try:
+        login_erp(page, user, pwd)
+        page.goto(f"{ERP}/home.aspx")
+        if stok:
+            tanggal = [(d.isoformat(), tanggal_erp_inq(d)) for d in (hari - timedelta(days=1), hari)]
+            print("  Stok ERP: " + ", ".join(t[1] for t in tanggal))
+            r = page.evaluate(JS_INQUIRY, {"jenis": "stok", "tanggal": tanggal})
+            baris_stok = r["rows"]
+            gagal = [x for x in r["log"] if "gagal" in x]
+            catatan += gagal
+            print(f"  Stok ERP: {len(baris_stok)} baris, {len(r['log']) - len(gagal)} distributor" + (f", gagal: {'; '.join(gagal)}" if gagal else ""))
+        if kapal:
+            awal = hari.replace(day=1)
+            lalu = (awal - timedelta(days=1)).replace(day=1)
+            depan = (awal + timedelta(days=32)).replace(day=1)
+            v = page.evaluate(JS_INQUIRY, {"jenis": "voyage", "bulan": [bulan_erp(lalu), bulan_erp(awal)]})
+            j = page.evaluate(JS_INQUIRY, {"jenis": "jadwal", "bulan": [bulan_erp(awal), bulan_erp(depan)]})
+            rentang = [(tanggal_erp_inq(awal), tanggal_erp_inq(hari))]
+            if hari.day <= 10:
+                rentang.insert(0, (tanggal_erp_inq(lalu), tanggal_erp_inq(awal - timedelta(days=1))))
+            dists = sorted({x[1] for x in v["rows"] + j["rows"] if x[1]})
+            po = page.evaluate(JS_INQUIRY, {"jenis": "po", "rentang": rentang, "dist": dists}) if dists else {"rows": [], "log": []}
+            # PO semen saja (Tiga Roda, Rajawali, semen putih); mortar dan barang lain tidak dihitung
+            po_semen = [x for x in po["rows"] if re.match(r"^(CMT|RJW|CWC)\d", x[5] or "")]
+            if v["rows"] or j["rows"] or po_semen:
+                data_kapal = {"voyage": v["rows"], "jadwal": j["rows"], "po": po_semen,
+                              "po_dari": (lalu if hari.day <= 10 else awal).isoformat(), "po_sampai": hari.isoformat()}
+            gagal = [x for x in v["log"] + j["log"] + po["log"] if "gagal" in x]
+            catatan += gagal
+            print(f"  Kapal: {len(v['rows'])} voyage, {len(j['rows'])} jadwal, {len(po_semen)} baris PO semen ({len(dists)} distributor)"
+                  + (f", gagal: {'; '.join(gagal[:4])}" if gagal else ""))
+    finally:
+        browser.close()
+    return baris_stok, data_kapal, catatan
+
+
+def simpan_json(nama: str, isi) -> Path:
+    FOLDER.mkdir(exist_ok=True)
+    f = FOLDER / nama
+    f.write_text(json.dumps(isi, ensure_ascii=False), encoding="utf-8")
+    return f
+
+
+JS_API = r"""async ({ alamat, isi }) => {
+  const s = JSON.parse(localStorage.getItem('st_session') || '{}');
+  const token = s.access_token || s.token;
+  if (!token) return { ok: false, status: 401, pesan: 'belum login SEMENTRACK' };
+  const r = await fetch(alamat, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(isi) });
+  const t = await r.text();
+  let j = null; try { j = JSON.parse(t); } catch (e) { /* bukan JSON */ }
+  return { ok: r.ok, status: r.status, data: j, pesan: (j && (j.error || j.message)) || t.slice(0, 300) };
+}"""
+
+
+def kirim_api(page: Page, url: str, jalur: str, isi: dict) -> dict:
+    r = page.evaluate(JS_API, {"alamat": f"{url}/api/{jalur}", "isi": isi})
+    if not r["ok"]:
+        raise SystemExit(f"SEMENTRACK menolak {jalur} (HTTP {r['status']}): {r['pesan']}")
+    return r["data"] or {}
+
+
+def unggah_stok_erp(page: Page, url: str, h: "Hasil", simpan: bool) -> str:
+    if not simpan:
+        return f"{len(h.stok_erp)} baris (tidak disimpan)"
+    r = kirim_api(page, url, "admin/data/stock_erp", {"rows": h.stok_erp, "file_name": f"ERP Inquiry Stock {date.today():%Y-%m-%d}"})
+    teks = f"{r.get('rows_saved', 0)} baris stok s.d. {str(r.get('tanggal_sampai') or '')[:10]}, {float(r.get('ton_terakhir') or 0):,.0f} ton"
+    if r.get("gudang_tidak_dihitung"):
+        print(f"  gudang berstok yang tidak dihitung (isi daerahnya di Kelola Data → Tabel → Gudang ERP stok bila perlu): {r['gudang_tidak_dihitung']}")
+    if r.get("gudang_baru"):
+        teks += f", {r['gudang_baru']} gudang baru belum dipetakan"
+    return teks
+
+
+def unggah_kapal(page: Page, url: str, h: "Hasil", simpan: bool) -> str:
+    k = h.kapal
+    if not simpan:
+        return f"{len(k['voyage'])} voyage, {len(k['jadwal'])} jadwal, {len(k['po'])} PO (tidak disimpan)"
+    r = kirim_api(page, url, "admin/data/kapal", {**k, "file_name": f"ERP Inquiry Kapal {date.today():%Y-%m-%d}"})
+    return (f"{r.get('voyage_saved', 0)} voyage, {r.get('jadwal_saved', 0)} jadwal, {r.get('po_saved', 0)} PO, "
+            f"{float(r.get('ton_os_kapal') or 0):,.0f} ton belum diterima, {r.get('kapal_berlayar', 0)} kapal berlayar")
+
+
 class Hasil:
     """Hasil dari ERP, dan bagian yang gagal (bagian lain tetap jalan)."""
     def __init__(self) -> None:
@@ -1063,6 +1338,8 @@ class Hasil:
         self.tiro: dict[str, Path] = {}
         self.dofas: dict[int, str] = {}
         self.stock: list[Path] = []
+        self.stok_erp: list = []                     # baris stok dari Inquiry ERP
+        self.kapal: dict = {}                        # voyage / jadwal / PO dari Inquiry ERP
         self.harga: Path | None = None               # CSV harga ERP (Loco + tarif kirim)
         self.harga_penuh = False                     # dibaca ulang sejak 1 Januari (tarif kirim lengkap setahun)
         self.harga_status: dict[str, str] = {}
@@ -2276,7 +2553,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                 h.dofas = {a.sampai.year: teks_dofas(a.sampai.year)}
             except (SystemExit, Exception) as e:  # noqa: BLE001
                 h.catat_gagal("DO FAS", e)
-        if "STOCK" in bagian:
+        if "STOCK" in bagian and stock_sumber() == "file":
             print("Stock: baca file stok semen")
             try:
                 h.stock = berkas_stok(a.sampai)
@@ -2325,6 +2602,25 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                     h.gagal["Harga Loco sebagian"] = f"{len(gagal)} PT / produk gagal dibaca: " + "; ".join(gagal[:3])
             except (SystemExit, Exception) as e:  # noqa: BLE001
                 h.catat_gagal("Harga Loco", e)
+        stok_erp = "STOCK" in bagian and stock_sumber() == "erp"
+        if stok_erp or "KAPAL" in bagian:
+            print("ERP Inquiry: " + " + ".join(x for x, y in (("stok gudang", stok_erp), ("kapal", "KAPAL" in bagian)) if y))
+            try:
+                h.stok_erp, h.kapal, _ = ambil_inquiry(pw, not a.tanpa_layar, date.today(), stok_erp, "KAPAL" in bagian)
+                if stok_erp and not h.stok_erp:
+                    h.gagal["Stock"] = "Stok ERP kosong (tidak ada baris yang terbaca)"
+                if "KAPAL" in bagian and not h.kapal:
+                    h.gagal["Kapal"] = "Tidak ada voyage, jadwal, maupun PO yang terbaca dari ERP"
+                if a.hanya_unduh:
+                    if h.stok_erp:
+                        simpan_json(f"STOKERP_{date.today():%Y%m%d}.json", h.stok_erp)
+                    if h.kapal:
+                        simpan_json(f"KAPAL_{date.today():%Y%m%d}.json", h.kapal)
+            except (SystemExit, Exception) as e:  # noqa: BLE001
+                if stok_erp:
+                    h.catat_gagal("Stock", e)
+                if "KAPAL" in bagian:
+                    h.catat_gagal("Kapal", e)
         if a.berkas:
             h.j028 = list(a.berkas)
         if h.j028:
@@ -2334,7 +2630,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                 h.catat_gagal("J028", e)
                 h.j028 = []
 
-        ada = h.subdist or h.j028 or h.j073 or h.tiro or h.dofas or h.stock or h.ongkos or h.harga
+        ada = h.subdist or h.j028 or h.j073 or h.tiro or h.dofas or h.stock or h.stok_erp or h.kapal or h.ongkos or h.harga
         if ada and not a.hanya_unduh:
             browser, page, url = masuk_sementrack(pw, not a.tanpa_layar)
             try:
@@ -2352,6 +2648,9 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                         (("text=menurut tanggal pengiriman", "File OS DO ternyata export per tanggal pengiriman, bukan tanggal order."),))),
                     # Stock: satu file per bulan; tanggal yang ada di file diganti
                     ("Stock", h.stock, lambda: " + ".join(unggah_berkas(page, url, "/kelola-data?data=stock&menu=upload", [f], "Stock_" + f.stem.replace(" ", "_"), not a.tanpa_simpan, True) for f in h.stock)),
+                    # Stok ERP: tanggal x daerah yang dipetakan dari gudang ERP diganti
+                    ("Stock", h.stok_erp, lambda: unggah_stok_erp(page, url, h, not a.tanpa_simpan)),
+                    ("Kapal", h.kapal, lambda: unggah_kapal(page, url, h, not a.tanpa_simpan)),
                     # Ongkos kirim: J073 dulu (DO, toko, tagihan), lalu ORDB019 per distributor per bulan
                     ("Ongkos kirim", h.ongkos, lambda: unggah_ongkos(page, url, h, not a.tanpa_simpan)),
                     # Harga Loco: masa berlaku yang dibaca diganti; status lompatan baru disimpan setelah upload berhasil
@@ -2368,7 +2667,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
             finally:
                 browser.close()
         if a.hanya_unduh:
-            for nama, isi in (("Sub ERP", h.subdist), ("DO FAS", h.dofas), ("J028", h.j028), ("J073", h.j073), ("Sell In", h.tiro.get("SELLIN")), ("OS DO", h.tiro.get("OSDO")), ("Stock", h.stock), ("Ongkos kirim", h.ongkos), ("Harga Loco", h.harga)):
+            for nama, isi in (("Sub ERP", h.subdist), ("DO FAS", h.dofas), ("J028", h.j028), ("J073", h.j073), ("Sell In", h.tiro.get("SELLIN")), ("OS DO", h.tiro.get("OSDO")), ("Stock", h.stock or h.stok_erp), ("Kapal", h.kapal), ("Ongkos kirim", h.ongkos), ("Harga Loco", h.harga)):
                 if isi:
                     h.berhasil[nama] = "terunduh"
 
@@ -2444,7 +2743,7 @@ def isi_ulang_ongkos(pw, a, h: Hasil) -> None:
     print("Selesai " + h.berhasil["Ongkos kirim"])
 
 
-SEMUA_BAGIAN = {"J028", "J073", "SUBDIST", "SELLIN", "OSDO", "DOFAS", "STOCK", "ONGKOS", "HARGA"}
+SEMUA_BAGIAN = {"J028", "J073", "SUBDIST", "SELLIN", "OSDO", "DOFAS", "STOCK", "KAPAL", "ONGKOS", "HARGA"}
 ISI_ULANG = DASAR / "isi_ulang_ongkos.json"
 RIWAYAT = DASAR / "riwayat.json"
 KUNCI = DASAR / "sedang_jalan.lock"
@@ -2475,7 +2774,7 @@ def kunci_lepas() -> None:
         KUNCI.unlink()
     except OSError:
         pass
-NAMA_BAGIAN = {"J028": "J028", "J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock",
+NAMA_BAGIAN = {"J028": "J028", "J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock", "KAPAL": "Kapal",
                "ONGKOS": "Ongkos kirim", "HARGA": "Harga Loco"}
 
 

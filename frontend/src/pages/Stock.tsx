@@ -12,8 +12,9 @@ import { Card, ChartBox, ErrorBox, FileIcon, FilterBar, Kpi, PageHeader, PageSke
 import { exportRowsToExcel } from '../lib/xlsx';
 
 /* ============================================================================
-   Stock Semen: stok gudang per tanggal, daerah, dan produk dari file stok harian
-   (Kelola Data → Stock). Region dari tabel Daerah stok.
+   Stock Semen: stok gudang per tanggal, daerah, dan produk. Sumber: ERP Antrian Gudang (Nazam Auto Task,
+   27_stok_erp_kapal.sql; gudang ERP → daerah di tabel Gudang ERP stok) atau file stok harian lama (Kelola Data → Stock).
+   Region dari tabel Daerah stok.
    - KPI dan tabel: posisi satu tanggal (bawaan tanggal terakhir), dibanding tanggal sebelumnya yang ada
    - Grafik: tren stok harian (ton) per jenis semen
 ============================================================================ */
@@ -54,7 +55,7 @@ function EmptyState() {
       <div className="card max-w-[620px]">
         <h2 className="!text-[20px]">Belum ada data stok</h2>
         <p className="text-soft text-[13.5px] mt-2 leading-relaxed">
-          Stok dibaca dari file Stock Semen bulanan (satu sheet per tanggal) yang diunggah admin di Kelola Data.
+          Stok dibaca langsung dari ERP oleh Nazam Auto Task (bagian Stock), atau dari file Stock Semen bulanan yang diunggah admin di Kelola Data.
         </p>
         {pageAllowed('kelola-data') && <Link to="/kelola-data?data=stock" className="btn btn-primary no-underline mt-4">Upload file stok</Link>}
       </div>
@@ -250,6 +251,156 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
           )}
         </table>
       </TableWrap>
+
+      <Kapal region={region} totalStok={v.total} scope={scope} />
+    </>
+  );
+}
+
+/* ============================================================================
+   Barang di kapal (ERP Logistic: Shipping Schedule + Voyage Current + PO For Logistic, 27_stok_erp_kapal.sql)
+   - kartu: ton di kapal (berlayar + bongkar), sedang muat, terjadwal, stok + di kapal
+   - tabel: kapal per distributor dengan tahap dan perkiraan tiba
+   - lama muat / berlayar / bongkar per distributor (3 bulan terakhir)
+============================================================================ */
+const TAHAP: Record<string, { label: string; cls: string }> = {
+  b_terjadwal: { label: 'Terjadwal', cls: 'text-soft' },
+  c_muat: { label: 'Sedang muat', cls: 'text-[#9a6b00]' },
+  d_berlayar: { label: 'Berlayar', cls: 'text-pri font-semibold' },
+  e_bongkar: { label: 'Tiba, bongkar', cls: 'text-[#1d6b4f] font-semibold' },
+  f_selesai: { label: 'Selesai bongkar', cls: 'text-faint' },
+};
+const hariIni = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+const tglPendek = (v: unknown) => (v ? new Date(String(v).slice(0, 10) + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : '–');
+
+function Kapal({ region, totalStok, scope }: { region: string; totalStok: number; scope: string }) {
+  const load = useAsync(async () => {
+    const [kapal, waktu] = await Promise.all([DataSource.kapal(), DataSource.kapalWaktu()]);
+    return { kapal, waktu };
+  }, []);
+  const [semua, setSemua] = useState(false);
+  const v = useMemo(() => {
+    if (!load.data) return null;
+    const today = hariIni();
+    const batasJadwal = new Date(Date.now() + 14 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+    const rows = load.data.kapal.filter((r: Row) => (region === 'all' || r.region === region) && r.tahap !== 'f_selesai')
+      // jadwal lama yang tidak pernah berangkat tidak ditampilkan
+      .filter((r: Row) => r.tahap !== 'b_terjadwal' || String(r.est_berangkat || r.est_muat || '').slice(0, 10) >= new Date(Date.now() - 7 * 864e5).toLocaleDateString('en-CA'))
+      .sort((a: Row, b: Row) => String(a.tahap).localeCompare(String(b.tahap)) * -1 || String(a.perkiraan_tiba || '9').localeCompare(String(b.perkiraan_tiba || '9')));
+    const n = (x: unknown) => Number(x || 0);
+    const ton = (f: (r: Row) => boolean) => rows.filter(f).reduce((a: number, r: Row) => a + n(r.ton_os), 0);
+    const ada = (f: (r: Row) => boolean) => rows.filter(f).length;
+    const laut = (r: Row) => r.tahap === 'd_berlayar' || r.tahap === 'e_bongkar';
+    const adaPo = rows.some((r: Row) => r.ton != null);
+    // lama per distributor, 3 bulan terakhir
+    const awal = new Date(); awal.setMonth(awal.getMonth() - 3);
+    const batas = awal.toLocaleDateString('en-CA');
+    const m = new Map<string, { kode: string; voyage: number; muat: number[]; layar: number[]; bongkar: number[]; maksMuat: number; maksBongkar: number }>();
+    load.data.waktu.filter((r: Row) => (region === 'all' || r.region === region) && String(r.periode).slice(0, 10) >= batas).forEach((r: Row) => {
+      const k = String(r.dist_code);
+      const x = m.get(k) || { kode: String(r.kode || k), voyage: 0, muat: [], layar: [], bongkar: [], maksMuat: 0, maksBongkar: 0 };
+      const w = n(r.voyage); x.voyage += w;
+      if (r.hari_muat != null) x.muat.push(n(r.hari_muat), w);
+      if (r.hari_layar != null) x.layar.push(n(r.hari_layar), w);
+      if (r.hari_bongkar != null) x.bongkar.push(n(r.hari_bongkar), w);
+      x.maksMuat = Math.max(x.maksMuat, n(r.maks_muat)); x.maksBongkar = Math.max(x.maksBongkar, n(r.maks_bongkar));
+      m.set(k, x);
+    });
+    const rata = (a: number[]) => { let s = 0, w = 0; for (let i = 0; i < a.length; i += 2) { s += a[i] * a[i + 1]; w += a[i + 1]; } return w ? s / w : null; };
+    const waktu = [...m.values()].map(x => ({ ...x, rMuat: rata(x.muat), rLayar: rata(x.layar), rBongkar: rata(x.bongkar) })).sort((a, b) => a.kode.localeCompare(b.kode));
+    return {
+      rows, adaPo, waktu, today,
+      tonLaut: ton(laut), kapalLaut: ada(laut),
+      tonMuat: ton(r => r.tahap === 'c_muat'), kapalMuat: ada(r => r.tahap === 'c_muat'),
+      kapalJadwal: ada(r => r.tahap === 'b_terjadwal' && String(r.est_berangkat || r.est_muat || '').slice(0, 10) <= batasJadwal),
+      tonJadwal: ton(r => r.tahap === 'b_terjadwal'),
+    };
+  }, [load.data, region]);
+
+  if (load.error) return null;   // 27_stok_erp_kapal.sql belum dijalankan: bagian ini tidak tampil
+  if (!v) return null;
+  if (!load.data!.kapal.length && !load.data!.waktu.length) return null;
+  const tampil = semua ? v.rows : v.rows.slice(0, 15);
+  const tonTeks = (x: number) => (v.adaPo ? `${fmtTon(x)} ton` : '–');
+  return (
+    <>
+      <div className="flex items-baseline justify-between flex-wrap gap-2.5 mt-[38px] mb-3.5">
+        <h2 className="section-title !m-0">Barang di kapal <span className="n">{scope} · ERP Logistic</span></h2>
+        <DataBadge source="kapal" />
+      </div>
+      <div className="grid-kpi">
+        <Kpi title="Di laut + sedang bongkar" value={v.adaPo ? fmtTon(v.tonLaut) : fmt(v.kapalLaut)} unit={v.adaPo ? 'ton' : 'kapal'}
+          delta={<span className="text-faint text-[11.5px]">{fmt(v.kapalLaut)} kapal{v.adaPo ? ', belum diterima gudang' : ''}</span>} />
+        <Kpi title="Sedang muat" value={v.adaPo ? fmtTon(v.tonMuat) : fmt(v.kapalMuat)} unit={v.adaPo ? 'ton' : 'kapal'}
+          delta={<span className="text-faint text-[11.5px]">{fmt(v.kapalMuat)} kapal di pelabuhan asal</span>} />
+        <Kpi title="Terjadwal 14 hari ke depan" value={fmt(v.kapalJadwal)} unit="kapal"
+          delta={v.adaPo && v.tonJadwal ? <span className="text-faint text-[11.5px]">{fmtTon(v.tonJadwal)} ton PO terjadwal</span> : undefined} />
+        {v.adaPo && (
+          <Kpi title="Stok + di laut" value={fmtTon(totalStok + v.tonLaut)} unit="ton"
+            delta={<span className="text-faint text-[11.5px]">stok gudang {fmtTon(totalStok)} + di kapal {fmtTon(v.tonLaut)}</span>} />
+        )}
+      </div>
+      {!v.adaPo && <p className="text-faint text-[12px] mt-2">Ton per kapal muncul setelah PO ke prinsipal ikut ditarik (Nazam Auto Task, bagian Kapal).</p>}
+
+      {v.rows.length > 0 && (
+        <TableWrap className="mt-4">
+          <table>
+            <caption className="sr-only">Kapal per distributor</caption>
+            <thead>
+              <tr>
+                <th>Distributor</th><th>Kapal</th><th>Rute</th><th>Tahap</th>
+                <th className="num">Berangkat</th><th className="num">Perkiraan tiba</th>
+                {v.adaPo && <th className="num">Ton PO</th>}{v.adaPo && <th className="num">Belum diterima</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {tampil.map((r: Row) => {
+                const t = TAHAP[String(r.tahap)] || { label: String(r.tahap), cls: '' };
+                const telat = r.tahap === 'd_berlayar' && r.perkiraan_tiba && String(r.perkiraan_tiba).slice(0, 10) < v.today;
+                return (
+                  <tr key={`${r.dist_code}|${r.schedule_code}|${r.voyage_code}`}>
+                    <td>{String(r.kode || r.dist_code)}</td>
+                    <td>{String(r.kapal || '–')}<span className="text-faint text-[11.5px]"> · {String(r.schedule_code || '')}</span></td>
+                    <td className="text-[12px] text-soft">{[r.port_asal, r.port_tujuan].filter(Boolean).map(x => String(x).replace(/^PEL\.\s*/, '')).join(' → ') || '–'}</td>
+                    <td className={cx('text-[12.5px]', t.cls)}>{t.label}</td>
+                    <td className="num font-mono">{tglPendek(r.berangkat || r.est_berangkat)}{!r.berangkat && r.est_berangkat ? <span className="text-faint"> (rencana)</span> : null}</td>
+                    <td className={cx('num font-mono', telat && 'text-[#b42318] font-semibold')} title={telat ? 'Melewati perkiraan tiba' : undefined}>
+                      {r.tiba ? tglPendek(r.tiba) : tglPendek(r.perkiraan_tiba)}{!r.tiba && r.perkiraan_tiba ? <span className="text-faint"> (perkiraan)</span> : null}
+                    </td>
+                    {v.adaPo && <td className="num font-mono">{r.ton != null ? fmtTon(Number(r.ton)) : '–'}</td>}
+                    {v.adaPo && <td className="num font-mono">{r.ton_os != null ? fmtTon(Number(r.ton_os)) : '–'}</td>}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+      {v.rows.length > 15 && <button type="button" className="btn mt-2" onClick={() => setSemua(x => !x)}>{semua ? 'Tampilkan 15 saja' : `Tampilkan semua ${fmt(v.rows.length)} kapal`}</button>}
+
+      {v.waktu.length > 0 && (
+        <Card title="Lama muat, berlayar, dan bongkar (rata-rata hari, 3 bulan terakhir)" className="mt-4">
+          <TableWrap>
+            <table>
+              <thead><tr><th>Distributor</th><th className="num">Pelayaran</th><th className="num">Muat</th><th className="num">Berlayar</th><th className="num">Bongkar</th><th className="num">Muat terlama</th><th className="num">Bongkar terlama</th></tr></thead>
+              <tbody>
+                {v.waktu.map(x => (
+                  <tr key={x.kode}>
+                    <td>{x.kode}</td>
+                    <td className="num font-mono">{fmt(x.voyage)}</td>
+                    <td className="num font-mono">{x.rMuat == null ? '–' : fmt(x.rMuat, 1)}</td>
+                    <td className="num font-mono">{x.rLayar == null ? '–' : fmt(x.rLayar, 1)}</td>
+                    <td className={cx('num font-mono', x.rBongkar != null && x.rBongkar > 7 && 'text-[#b42318] font-semibold')}>{x.rBongkar == null ? '–' : fmt(x.rBongkar, 1)}</td>
+                    <td className="num font-mono">{x.maksMuat ? fmt(x.maksMuat) : '–'}</td>
+                    <td className="num font-mono">{x.maksBongkar ? fmt(x.maksBongkar) : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+          <p className="text-faint text-[12px] mt-2">Muat = sandar s.d. berangkat, berlayar = berangkat s.d. tiba, bongkar = tiba s.d. selesai bongkar. Bongkar lebih dari 7 hari ditandai merah (risiko biaya tunggu kapal).</p>
+        </Card>
+      )}
     </>
   );
 }
