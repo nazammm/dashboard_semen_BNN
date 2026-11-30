@@ -18,7 +18,7 @@ import { MONTHS_ID } from '../lib/format';
 import type { Row } from '../lib/types';
 import { cx } from './ui';
 
-export type DataSourceId = 'transaksi' | 'sellin' | 'sellout_bulanan' | 'sellin_bulanan' | 'dofas' | 'erp' | 'j073' | 'outstanding' | 'stock' | 'ongkos' | 'harga' | 'logistik' | 'promo';
+export type DataSourceId = 'transaksi' | 'sellin' | 'sellout_bulanan' | 'sellin_bulanan' | 'dofas' | 'erp' | 'j073' | 'outstanding' | 'stock' | 'ongkos' | 'harga' | 'logistik' | 'promo' | 'kapal';
 export type FreshLevel = 'good' | 'warn' | 'bad' | 'none';
 
 export interface Freshness {
@@ -116,9 +116,10 @@ const SOURCE_PAGES: Record<string, string[]> = {
   harga: ['harga-produk', 'kelola-data'],
   logistik: ['ongkos-kirim', 'efektivitas', 'kelola-data'],
   promo: ['efektivitas', 'kelola-data'],
+  kapal: ['stock', 'kelola-data'],
   sellin_bulanan: [],   // halaman Sell In dihapus; target & 2025 di Sell In BNN tidak bergantung pada closing terbaru
 };
-const SHORT_NAME: Record<string, string> = { transaksi: 'Transaksi', sellin: 'Sell In BNN', sellout_bulanan: 'Sell Out bulanan', sellin_bulanan: 'Sell In bulanan', dofas: 'DO FAS', erp: 'Sub ERP', j073: 'J073', outstanding: 'Outstanding DO', stock: 'Stock', ongkos: 'Ongkos kirim', harga: 'Harga ERP', logistik: 'J082', promo: 'J078' };
+const SHORT_NAME: Record<string, string> = { transaksi: 'Transaksi', sellin: 'Sell In BNN', sellout_bulanan: 'Sell Out bulanan', sellin_bulanan: 'Sell In bulanan', dofas: 'DO FAS', erp: 'Sub ERP', j073: 'J073', outstanding: 'Outstanding DO', stock: 'Stock', ongkos: 'Ongkos kirim', harga: 'Harga ERP', logistik: 'J082', promo: 'J078', kapal: 'Kapal' };
 const LEVEL_LABEL: Record<FreshLevel, string> = { good: 'Terkini', warn: 'Tertinggal', bad: 'Perlu dicek', none: 'Kosong' };
 
 function Detail({ row, f }: { row: Row; f: Freshness }) {

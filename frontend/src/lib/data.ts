@@ -120,6 +120,8 @@ export const DataSource = {
   poBulanan: () => getData('po:bulanan', () => apiGetAll('v_sellin_po_bulanan', '?select=*&order=tahun.asc,bulan.asc,region.asc,distributor.asc,semen.asc')),
   /** Stock semen: info tanggal, ringkasan harian (tanggal x region x jenis), dan isi per daerah untuk tanggal tertentu. */
   stockInfo: () => getData<Row | null>('stock:info', async () => (await apiGet<Row[]>('v_stock_info?select=*'))[0] || null),
+  kapal: () => getData('stock:kapal', () => apiGetAll('v_kapal', '?select=*&order=dist_code.asc,perkiraan_tiba.asc')),
+  kapalWaktu: () => getData('stock:kapal-waktu', () => apiGetAll('v_kapal_waktu', '?select=*&order=periode.asc,dist_code.asc')),
   stockHarian: () => getData('stock:harian', () => apiGetAll('v_stock_harian', '?select=*&order=tanggal.asc,region.asc,jenis.asc')),
   stockTanggal: (tanggal: string[]) => getData(`stock:tgl:${tanggal.join(',')}`, () =>
     apiGetAll('v_stock_semen', `?select=*&tanggal=in.(${tanggal.map(enc).join(',')})&order=urutan.asc,daerah.asc,produk.asc`)),

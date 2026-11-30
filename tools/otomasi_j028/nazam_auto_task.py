@@ -29,10 +29,11 @@ BAGIAN = [("J028", "J028 + J028B", "Transaksi toko (Kelola Data → Transaksi)")
           ("SELLIN", "Sell In", "TIRO, per tanggal pengiriman"),
           ("OSDO", "OS DO", "Outstanding DO dari TIRO, per tanggal order"),
           ("DOFAS", "DO FAS", "Rekap DO harian (folder korin)"),
-          ("STOCK", "Stock", "Stock semen bulan berjalan (folder b236)"),
+          ("STOCK", "Stock", "Stok gudang langsung dari ERP (kemarin + hari ini)"),
+          ("KAPAL", "Kapal", "Jadwal & progres kapal + PO semen ke Indocement (ERP)"),
           ("ONGKOS", "Ongkos kirim", "J073 + ORDB019 + J082 + J078 semua distributor, seminggu sekali"),
           ("HARGA", "Harga ERP", "Harga Loco & tarif kirim per zona (OS DO, ongkos kirim), seminggu sekali")]
-NAMA_RIWAYAT = {"J028": "J028", "J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock", "ONGKOS": "Ongkos kirim", "HARGA": "Harga Loco"}   # nama bagian di riwayat.json (mesin)
+NAMA_RIWAYAT = {"J028": "J028", "J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock", "KAPAL": "Kapal", "ONGKOS": "Ongkos kirim", "HARGA": "Harga Loco"}   # nama bagian di riwayat.json (mesin)
 BAWAAN = {"jadwal_aktif": False, "tiap_jam": 4, "jam_mulai": "07:00", "bagian": ["J028", "J073", "SUBDIST"],
           "tampilkan_browser": False, "paksa_subdist": False}
 
@@ -83,8 +84,9 @@ def simpan_setelan(s: dict) -> None:
 def simpan_akun(nilai: dict[str, str]) -> None:
     """akun_lokal.txt: password terenkripsi Windows (hanya bisa dibuka akun Windows ini)."""
     baris = ["# Ditulis oleh Nazam Auto Task. Password terenkripsi; ubah lewat Pengaturan di aplikasi."]
-    for k in ("ERP_USER", "SEMENTRACK_URL", "SEMENTRACK_USER", "TIRO_USER", "J073_DIST", "ONGKOS_DIST", "ONGKOS_FOLDER", "HARGA_DIST", "DOFAS_FILE", "STOCK_FILE"):
-        baris.append(f"{k}={nilai.get(k, '').strip()}")
+    for k in ("ERP_USER", "SEMENTRACK_URL", "SEMENTRACK_USER", "TIRO_USER", "J073_DIST", "ONGKOS_DIST", "ONGKOS_FOLDER", "HARGA_DIST", "DOFAS_FILE", "STOCK_FILE", "STOCK_SUMBER"):
+        lama = mesin.baca_akun_file().get(k, "") if k == "STOCK_SUMBER" else ""   # tidak ada isiannya di aplikasi: pertahankan
+        baris.append(f"{k}={nilai.get(k, lama).strip()}")
     for k in ("ERP_PASS", "SEMENTRACK_PASS", "TIRO_PASS"):
         v = nilai.get(k, "")
         baris.append(f"{k}_ENC={mesin.sandi_kunci(v)}" if v else f"{k}=")
@@ -747,7 +749,7 @@ def jalankan_aplikasi() -> None:
             self.lbl_dofas.grid(row=5, column=1, columnspan=2, sticky="w")
             self.v_akun["DOFAS_FILE"].trace_add("write", lambda *_: self.cek_dofas())
             self.cek_dofas()
-            isian(f, 6, "File Stock", "STOCK_FILE", nilai=akun.get("STOCK_FILE", mesin.STOCK_FILE_BAWAAN))
+            isian(f, 6, "File Stock (cadangan)", "STOCK_FILE", nilai=akun.get("STOCK_FILE", mesin.STOCK_FILE_BAWAAN))
             pilih = tk.Label(f, text="Pilih…", bg=C["card"], fg=C["pri"], cursor="hand2")
             pilih.grid(row=6, column=2, padx=(8, 0))
             pilih.bind("<Button-1>", lambda _e: self.pilih_stok())
@@ -996,6 +998,9 @@ def jalankan_aplikasi() -> None:
             hari = date.today()
             p = mesin.cari_stok(hari.replace(day=1), self.v_akun["STOCK_FILE"].get().strip())
             bln = f"{mesin.BULAN_STOK[hari.month - 1][0]} {hari.year}"
+            if mesin.stock_sumber() == "erp":
+                self.lbl_stok.config(text="Stok dibaca langsung dari ERP; file ini hanya cadangan (STOCK_SUMBER=file).", fg=C["muted"])
+                return
             self.lbl_stok.config(text=f"✓ {p.name}" if p else f"✗ {bln} tidak ditemukan, cek jaringan ke folder bersama",
                                  fg=C["ok"] if p else C["bad"])
 

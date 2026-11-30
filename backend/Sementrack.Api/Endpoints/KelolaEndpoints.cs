@@ -213,6 +213,42 @@ internal static class KelolaEndpoints
             });
         });
 
+        // Stok gudang ERP (stok_erp_kapal.sql): isi stok per tanggal x daerah yang dipetakan diganti.
+        d.MapPost("/stock_erp", (HttpContext ctx, AuthService auth, Db db, ILogger<Db> log) =>
+        {
+            var limit = ctx.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = 2 * StageMaxBody;
+            return SellinEndpoints.Run(ctx, auth, log, "stok erp simpan", async s =>
+            {
+                var b = await Helpers.ReadBodyAsync(ctx.Request);
+                var rowsEl = b.Get("rows");
+                if (rowsEl is not { ValueKind: JsonValueKind.Array }) return Helpers.Error(400, "baris tidak valid");
+                var rows = await db.QueryAsync("select * from sementrack.stock_erp_simpan($1::json, $2, $3)",
+                    new object?[] { rowsEl.Value.GetRawText(), s.Username, b.GetString("file_name") }, timeoutSeconds: LongQuery);
+                db.ClearCache();
+                return Helpers.Json(rows[0]);
+            });
+        });
+
+        // Kapal (stok_erp_kapal.sql): voyage + jadwal + PO ke prinsipal.
+        d.MapPost("/kapal", (HttpContext ctx, AuthService auth, Db db, ILogger<Db> log) =>
+        {
+            var limit = ctx.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = 2 * StageMaxBody;
+            return SellinEndpoints.Run(ctx, auth, log, "kapal simpan", async s =>
+            {
+                var b = await Helpers.ReadBodyAsync(ctx.Request);
+                string Arr(string k) => b.Get(k) is { ValueKind: JsonValueKind.Array } e ? e.GetRawText() : "[]";
+                if (b.Get("voyage") is not { ValueKind: JsonValueKind.Array } && b.Get("jadwal") is not { ValueKind: JsonValueKind.Array }
+                    && b.Get("po") is not { ValueKind: JsonValueKind.Array }) return Helpers.Error(400, "baris tidak valid");
+                var rows = await db.QueryAsync("select * from sementrack.kapal_simpan($1::json, $2::json, $3::json, $4::date, $5::date, $6, $7)",
+                    new object?[] { Arr("voyage"), Arr("jadwal"), Arr("po"), b.GetString("po_dari"), b.GetString("po_sampai"), s.Username, b.GetString("file_name") },
+                    timeoutSeconds: LongQuery);
+                db.ClearCache();
+                return Helpers.Json(rows[0]);
+            });
+        });
+
         // Target per tahun (target_tahunan.sql): ringkasan, isi satu jenis x tahun (untuk diunduh), dan simpan tempelan.
         d.MapGet("/target-ringkas", (HttpContext ctx, AuthService auth, Db db, ILogger<Db> log) => SellinEndpoints.Run(ctx, auth, log, "target ringkas", async _ =>
             Helpers.Json(await db.QueryAsync("select * from sementrack.v_target_ringkas order by jenis, tahun desc, metrik"))));
