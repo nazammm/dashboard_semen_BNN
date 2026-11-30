@@ -32,9 +32,8 @@ export const NAV_GROUPS = [
     { id: 'rekap-harian', label: 'Rekap Harian', icon: ICONS.rekap },
     { id: 'tim-sales', label: 'Tim Sales', icon: ICONS.timsales },
   ] },
-  { label: 'Pasokan & Stok', items: [
-    { id: 'lacak', label: 'Lacak Pesanan', icon: ICONS.lacak },
-    { id: 'stock', label: 'Stok Gudang & Kapal', icon: ICONS.stock },
+  { label: 'Logistik', items: [
+    { id: 'lacak', label: 'Logistik & Lacak', icon: ICONS.lacak },
     { id: 'outstanding-do', label: 'Pesanan ke Pabrik (OS DO)', icon: ICONS.outstanding },
     { id: 'os-do-toko', label: 'Pesanan Toko (OS DO)', icon: ICONS.outstanding },
   ] },
@@ -58,4 +57,5 @@ export const PAGE_LABEL: Record<string, string> = {
   ...Object.fromEntries(NAV_GROUPS.flatMap(g => g.items).map(p => [p.id, p.label])),
   'transaksi-detail': 'Detail Transaksi',
   'toko-detail': 'Detail Toko',
+  stock: 'Stok Gudang (pindah ke Logistik)',
 };

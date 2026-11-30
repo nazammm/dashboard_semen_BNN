@@ -357,6 +357,12 @@ a.alur-simpul:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.
 .pa-telat > span{ outline:3px solid rgba(180,35,24,.55); outline-offset:1px; }
 @keyframes ayun{ 0%,100%{ transform:translateY(0) rotate(-3deg); } 50%{ transform:translateY(-3px) rotate(3deg); } }
 @media (prefers-reduced-motion: reduce){ .pa-kapal > span{ animation:none; } }
+.kartu-angka{ display:block; padding:12px 14px; border:1px solid #E3E7EC; border-radius:8px; background:#fff; }
+a.kartu-angka:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.12); }
+.tab-bar{ display:flex; gap:2px; border-bottom:1px solid #E3E7EC; overflow-x:auto; }
+.tab-bar button{ padding:9px 14px; font-size:13.5px; color:#4B5563; border-bottom:2px solid transparent; margin-bottom:-1px; white-space:nowrap; background:none; cursor:pointer; }
+.tab-bar button.on{ color:#0B5A94; border-bottom-color:#0172BD; font-weight:600; }
+.tab-bar button:hover{ color:#0B5A94; }
 .pa-seg{ display:inline-flex; flex-wrap:wrap; border:1px solid #D5DBE2; border-radius:8px; overflow:hidden; background:#fff; }
 .pa-seg button{ font-size:13px; padding:6px 12px; color:#4B5563; border-right:1px solid #E3E7EC; background:#fff; cursor:pointer; }
 .pa-seg button:last-child{ border-right:0; }

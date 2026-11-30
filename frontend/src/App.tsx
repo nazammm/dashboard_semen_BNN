@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ComponentType } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, ROLE_HOME, useAuth } from './lib/auth';
 import Layout from './components/Layout';
@@ -6,7 +6,7 @@ import { PageSkeleton, ErrorBox } from './components/ui';
 import Login from './pages/Login';
 import ErrorBoundary from './components/ErrorBoundary';
 
-const pages: Record<string, ReturnType<typeof lazy>> = {
+const pages: Record<string, ComponentType> = {
   overview: lazy(() => import('./pages/Overview')),
   beranda: lazy(() => import('./pages/Beranda')),
   'rekap-harian': lazy(() => import('./pages/RekapHarian')),
@@ -24,7 +24,7 @@ const pages: Record<string, ReturnType<typeof lazy>> = {
   'harga-produk': lazy(() => import('./pages/HargaProduk')),
   'efektivitas': lazy(() => import('./pages/Efektivitas')),
   'sell-out-bnn': lazy(() => import('./pages/SellOutBnn')),
-  stock: lazy(() => import('./pages/Stock')),
+  stock: () => <Navigate to="/lacak?tab=stok" replace />,
   'ongkos-kirim': lazy(() => import('./pages/OngkosKirim')),
   'tanya-data': lazy(() => import('./pages/TanyaData')),
   'kelola-data': lazy(() => import('./pages/KelolaData')),
