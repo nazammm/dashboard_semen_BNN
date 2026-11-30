@@ -92,7 +92,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.11.30.3"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.11.30.4"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -859,8 +859,8 @@ def tiro_login(pw, user: str, pwd: str):
                      f"TIRO mungkin menolak. Pesan di halaman: {teks or '(tidak ada)'}\nHalaman: {alamat}")
 
 
-def tiro_buka(pw, tampil: bool):
-    """Pakai sesi TIRO yang tersimpan; kalau sudah habis, minta login (captcha diketik pengguna)."""
+def tiro_buka(pw, tampil: bool, boleh_login: bool = True):
+    """Pakai sesi TIRO yang tersimpan; kalau sudah habis, minta login (captcha diketik pengguna) bila boleh_login."""
     if tiro_sesi().exists():
         browser = pw.chromium.launch(channel=KANAL, headless=not tampil)
         ctx = browser.new_context(accept_downloads=True, storage_state=str(tiro_sesi()))
@@ -872,9 +872,11 @@ def tiro_buka(pw, tampil: bool):
             return browser, ctx, page
         browser.close()
         print("  sesi TIRO sudah habis, perlu login lagi")
+    if not boleh_login:
+        raise SystemExit("sesi TIRO habis")
     if os.environ.get("NAT_TANPA_TANYA") and not os.environ.get("TIRO_USER", "").strip():
-        raise SystemExit("Sesi TIRO habis atau belum ada. Klik \"Login TIRO\" (menu Ambil data khusus) dan ketik captcha, "
-                         "atau isi Email + Password TIRO di Pengaturan.")
+        raise SystemExit("Sesi TIRO habis atau belum ada. Klik \"Buka TIRO\", login sendiri di browser biasa, lalu Generate Excel "
+                         "(Pengiriman dan Tanggal Pemesanan); file di folder unduhan dipakai otomatis.")
     user = rahasia("TIRO_USER", "Email TIRO")
     pwd = rahasia("TIRO_PASS", "Password TIRO (tidak tampil)", tersembunyi=True)
     browser, ctx, page = tiro_login(pw, user, pwd)
@@ -925,6 +927,66 @@ def tiro_unduh(page: Page, jenis: list[str], dari: date) -> dict[str, Path]:
         d.save_as(tujuan)
         hasil[kode] = tujuan
         print(f"  terunduh: {tujuan.name}")
+    return hasil
+
+
+TIRO_FILE_JAM = int(os.environ.get("TIRO_FILE_JAM", "30"))   # file TIRO unduhan manual dipakai kalau umurnya kurang dari ini
+
+
+def tiro_folder() -> Path:
+    """Folder tempat file TIRO diunduh manual (bawaan: Downloads pengguna)."""
+    return Path(os.environ.get("TIRO_FOLDER", "").strip() or (Path.home() / "Downloads"))
+
+
+def jenis_file_tiro(f: Path) -> str | None:
+    """Laporan Transaksi TIRO: 'OSDO' kalau export per tanggal pemesanan (ada order Verified / Not Verified / Reject),
+    'SELLIN' kalau per tanggal pengiriman. None kalau bukan export TIRO."""
+    import openpyxl
+    try:
+        wb = openpyxl.load_workbook(f, read_only=True, data_only=True)
+    except Exception:  # noqa: BLE001 - bukan xlsx / sedang dipakai
+        return None
+    try:
+        ws = wb.worksheets[0]
+        kolom, n = None, 0
+        for baris in ws.iter_rows(values_only=True):
+            n += 1
+            teks = [str(x or "").strip() for x in baris]
+            if kolom is None:
+                if "Status Order" in teks and "Order No" in teks and "Distributor" in teks:
+                    kolom = teks.index("Status Order")
+                elif n > 15:
+                    return None
+                continue
+            st = teks[kolom].upper() if kolom < len(teks) else ""
+            if st in ("VERIFIED", "NOT VERIFIED", "REJECT", "REJECTED", "NOT VERIFY"):
+                return "OSDO"
+            if n > 20000:
+                break
+        return "SELLIN" if kolom is not None else None
+    finally:
+        wb.close()
+
+
+def tiro_dari_folder(jenis: list[str]) -> dict[str, Path]:
+    """File Laporan Transaksi TIRO yang diunduh sendiri (login dan Generate Excel di browser biasa) dari folder unduhan:
+    yang terbaru per jenis, umur paling lama TIRO_FILE_JAM jam. Disalin ke folder unduhan aplikasi."""
+    import shutil
+    folder = tiro_folder()
+    batas = time.time() - TIRO_FILE_JAM * 3600
+    calon = sorted((f for f in folder.glob("*.xls*") if f.is_file() and not f.name.startswith("~$") and f.stat().st_mtime >= batas),
+                   key=lambda f: f.stat().st_mtime, reverse=True) if folder.exists() else []
+    hasil: dict[str, Path] = {}
+    for f in calon[:40]:
+        j = jenis_file_tiro(f)
+        if j in jenis and j not in hasil:
+            FOLDER.mkdir(exist_ok=True)
+            tujuan = FOLDER / f"TIRO_{TIRO_JENIS[j][1]}_{datetime.fromtimestamp(f.stat().st_mtime):%Y%m%d_%H%M}{f.suffix}"
+            shutil.copy2(f, tujuan)
+            hasil[j] = tujuan
+            print(f"  {TIRO_JENIS[j][1]}: pakai file unduhan {f.name} ({datetime.fromtimestamp(f.stat().st_mtime):%d %b %H:%M})")
+        if len(hasil) == len(jenis):
+            break
     return hasil
 
 
@@ -2571,15 +2633,25 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
         if jenis_tiro:
             # TIRO dulu: kalau perlu login, captcha diketik di awal, sesudah itu semuanya jalan sendiri
             print("TIRO: " + ", ".join(TIRO_JENIS[b][1] for b in jenis_tiro) + f", dari {date(a.sampai.year, 1, 1)}")
-            try:
-                browser, _, page = tiro_buka(pw, not a.tanpa_layar)
+            # TIRO menolak login dari browser otomatis: login dan Generate Excel dilakukan orang di browser biasa,
+            # aplikasi mengambil filenya dari folder unduhan. Sesi lama yang masih aktif tetap dipakai kalau ada.
+            h.tiro = tiro_dari_folder(jenis_tiro)
+            kurang = [b for b in jenis_tiro if b not in h.tiro]
+            if kurang and tiro_sesi().exists():
                 try:
-                    h.tiro = tiro_unduh(page, jenis_tiro, date(a.sampai.year, 1, 1))
-                finally:
-                    browser.close()
-            except (SystemExit, Exception) as e:  # noqa: BLE001
-                for b in jenis_tiro:
-                    h.catat_gagal(NAMA_BAGIAN[b], e)
+                    browser, _, page = tiro_buka(pw, not a.tanpa_layar, boleh_login=False)
+                    try:
+                        h.tiro.update(tiro_unduh(page, kurang, date(a.sampai.year, 1, 1)))
+                    finally:
+                        browser.close()
+                except (SystemExit, Exception) as e:  # noqa: BLE001
+                    print(f"  sesi TIRO tidak bisa dipakai: {pesan(e).splitlines()[0][:150]}")
+            for b in jenis_tiro:
+                if b not in h.tiro:
+                    radio = TIRO_JENIS[b][0]
+                    h.catat_gagal(NAMA_BAGIAN[b], SystemExit(
+                        f"File TIRO '{radio}' belum ada di {tiro_folder()} (umur < {TIRO_FILE_JAM} jam). Buka TIRO di browser biasa, "
+                        f"login, Laporan Transaksi, pilih '{radio}', Generate Excel, lalu jalankan lagi."))
             PROGRES.tuntas("tiro", "TIRO selesai")
         if "DOFAS" in bagian:
             print("DO FAS: baca rekap DO harian")
