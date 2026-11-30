@@ -187,6 +187,16 @@ BEGIN
 END
 GO
 
+/* Gudang ERP + stok bagus terakhir (Kelola Data → Stock: gudang yang dihitung dan yang belum) */
+CREATE OR ALTER VIEW sementrack.v_stock_gudang AS
+SELECT g.dist_code, g.gudang_kode, COALESCE(s.gudang, g.gudang) AS gudang, NULLIF(TRIM(g.daerah), N'') AS daerah, s.tanggal, s.zak
+FROM sementrack.stock_gudang g
+OUTER APPLY (SELECT TOP (1) e.tanggal, MAX(e.gudang) AS gudang, SUM(e.bagus) AS zak
+             FROM sementrack.stock_erp e JOIN sementrack.stock_produk_erp p ON p.product_code = e.product_code
+             WHERE e.dist_code = g.dist_code AND e.gudang_kode = g.gudang_kode
+             GROUP BY e.tanggal ORDER BY e.tanggal DESC) s;
+GO
+
 /* ---------- 2. kapal ---------- */
 IF OBJECT_ID(N'sementrack.kapal_voyage', N'U') IS NULL
 CREATE TABLE sementrack.kapal_voyage (

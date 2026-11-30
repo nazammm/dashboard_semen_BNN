@@ -20,7 +20,7 @@ import { SelloutPaste } from './kelola/SelloutPanel';
 import { J073Upload } from './kelola/J073Panel';
 import { TargetPanel } from './kelola/TargetPanel';
 import { TabelPanel } from './kelola/TabelPanel';
-import { StockUpload } from './kelola/StockPanel';
+import { StockErpInfo } from './kelola/StockPanel';
 import { BaruPanel } from './kelola/BaruPanel';
 import { OngkosUpload } from './kelola/OngkosPanel';
 import { LogistikUpload } from './kelola/LogistikPanel';
@@ -47,7 +47,7 @@ const MENUS: Record<Exclude<Tab, 'riwayat'>, { id: string; label: string }[]> = 
   transaksi: [{ id: 'upload', label: 'Upload / ganti' }, { id: 'hapus', label: 'Hapus' }, { id: 'sinkron', label: 'Waktu pembaruan' }],
   sellin: [{ id: 'upload', label: 'Upload / ganti' }, { id: 'outstanding', label: 'Outstanding DO' }, { id: 'harga', label: 'Harga ERP' }, { id: 'hapus', label: 'Hapus' }],
   sellout: [{ id: 'dofas', label: 'Tempel DO FAS' }, { id: 'erp', label: 'Tempel Sub ERP' }, { id: 'j073', label: 'Upload J073' }],
-  stock: [{ id: 'upload', label: 'Upload file stok' }],
+  stock: [{ id: 'upload', label: 'Stok dari ERP' }],
   ongkos: [{ id: 'ordb', label: 'Upload ORDB019' }, { id: 'logistik', label: 'Rekap logistik / J082' }, { id: 'promo', label: 'Promo DO (J078)' }, { id: 'j073', label: 'Upload J073' }],
 };
 
@@ -102,7 +102,7 @@ export default function KelolaData() {
           {tab === 'sellin' && menu === 'hapus' && <HapusPanel dataset="sellin" lastDate={statusRow?.data_sampai ? String(statusRow.data_sampai).slice(0, 10) : null} onChanged={changed} />}
           {tab === 'sellout' && (menu === 'dofas' || menu === 'erp') && <SelloutPaste dataset={menu} onChanged={changed} />}
           {tab === 'sellout' && menu === 'j073' && <J073Upload onChanged={changed} />}
-          {tab === 'stock' && <StockUpload onChanged={changed} />}
+          {tab === 'stock' && <StockErpInfo />}
           {tab === 'ongkos' && menu === 'ordb' && <OngkosUpload onChanged={changed} />}
           {tab === 'ongkos' && menu === 'logistik' && <LogistikUpload onChanged={changed} />}
           {tab === 'ongkos' && menu === 'promo' && <PromoUpload onChanged={changed} />}
