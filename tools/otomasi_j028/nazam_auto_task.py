@@ -84,9 +84,8 @@ def simpan_setelan(s: dict) -> None:
 def simpan_akun(nilai: dict[str, str]) -> None:
     """akun_lokal.txt: password terenkripsi Windows (hanya bisa dibuka akun Windows ini)."""
     baris = ["# Ditulis oleh Nazam Auto Task. Password terenkripsi; ubah lewat Pengaturan di aplikasi."]
-    for k in ("ERP_USER", "SEMENTRACK_URL", "SEMENTRACK_USER", "TIRO_USER", "J073_DIST", "ONGKOS_DIST", "ONGKOS_FOLDER", "HARGA_DIST", "DOFAS_FILE", "STOCK_FILE", "STOCK_SUMBER"):
-        lama = mesin.baca_akun_file().get(k, "") if k == "STOCK_SUMBER" else ""   # tidak ada isiannya di aplikasi: pertahankan
-        baris.append(f"{k}={nilai.get(k, lama).strip()}")
+    for k in ("ERP_USER", "SEMENTRACK_URL", "SEMENTRACK_USER", "TIRO_USER", "J073_DIST", "ONGKOS_DIST", "ONGKOS_FOLDER", "HARGA_DIST", "DOFAS_FILE"):
+        baris.append(f"{k}={nilai.get(k, '').strip()}")
     for k in ("ERP_PASS", "SEMENTRACK_PASS", "TIRO_PASS"):
         v = nilai.get(k, "")
         baris.append(f"{k}_ENC={mesin.sandi_kunci(v)}" if v else f"{k}=")
@@ -749,14 +748,6 @@ def jalankan_aplikasi() -> None:
             self.lbl_dofas.grid(row=5, column=1, columnspan=2, sticky="w")
             self.v_akun["DOFAS_FILE"].trace_add("write", lambda *_: self.cek_dofas())
             self.cek_dofas()
-            isian(f, 6, "File Stock (cadangan)", "STOCK_FILE", nilai=akun.get("STOCK_FILE", mesin.STOCK_FILE_BAWAAN))
-            pilih = tk.Label(f, text="Pilih…", bg=C["card"], fg=C["pri"], cursor="hand2")
-            pilih.grid(row=6, column=2, padx=(8, 0))
-            pilih.bind("<Button-1>", lambda _e: self.pilih_stok())
-            self.lbl_stok = tk.Label(f, text="", bg=C["card"], fg=C["muted"], font=self.f_kecil, justify="left", wraplength=240)
-            self.lbl_stok.grid(row=7, column=1, columnspan=2, sticky="w")
-            self.v_akun["STOCK_FILE"].trace_add("write", lambda *_: self.cek_stok())
-            self.cek_stok()
             # distributor ongkos kirim (jadwal mingguan): dicentang, bukan diketik
             tk.Label(f, text="Distributor ongkos", bg=C["card"], fg=C["muted"]).grid(row=8, column=0, sticky="nw", padx=(0, 12), pady=(8, 0))
             self.v_akun["ONGKOS_DIST"] = tk.StringVar(value=akun.get("ONGKOS_DIST", mesin.ONGKOS_DIST_BAWAAN) or mesin.ONGKOS_DIST_BAWAAN)
@@ -992,32 +983,6 @@ def jalankan_aplikasi() -> None:
             t = str(date.today().year)
             # tahun di alamat diganti {tahun} supaya tahun depan otomatis ikut berganti
             self.v_akun["DOFAS_FILE"].set(str(Path(f)).replace(t, "{tahun}"))
-            self.lbl_simpan.config(text="Klik Simpan untuk menyimpan alamat file.", fg=C["warn"])
-
-        def cek_stok(self):
-            hari = date.today()
-            p = mesin.cari_stok(hari.replace(day=1), self.v_akun["STOCK_FILE"].get().strip())
-            bln = f"{mesin.BULAN_STOK[hari.month - 1][0]} {hari.year}"
-            if mesin.stock_sumber() == "erp":
-                self.lbl_stok.config(text="Stok dibaca langsung dari ERP; file ini hanya cadangan (STOCK_SUMBER=file).", fg=C["muted"])
-                return
-            self.lbl_stok.config(text=f"✓ {p.name}" if p else f"✗ {bln} tidak ditemukan, cek jaringan ke folder bersama",
-                                 fg=C["ok"] if p else C["bad"])
-
-        def pilih_stok(self):
-            from tkinter import filedialog
-            hari = date.today()
-            awal = mesin.alamat_stok(hari.replace(day=1), self.v_akun["STOCK_FILE"].get().strip())[0].parent
-            f = filedialog.askopenfilename(title="Pilih file Stock Semen bulan ini", initialdir=str(awal) if awal.exists() else None,
-                                           filetypes=[("Excel", "*.xlsx"), ("Semua file", "*.*")])
-            if not f:
-                return
-            # bulan dan tahun di alamat diganti {bulan} / {tahun} supaya bulan depan otomatis berganti
-            t = str(hari.year)
-            alamat = str(Path(f))
-            for b in mesin.BULAN_STOK[hari.month - 1]:
-                alamat = re.sub(rf"\b{b}\b", "{bulan}", alamat, flags=re.I)
-            self.v_akun["STOCK_FILE"].set(alamat.replace(t, "{tahun}"))
             self.lbl_simpan.config(text="Klik Simpan untuk menyimpan alamat file.", fg=C["warn"])
 
         def pilih_folder(self):

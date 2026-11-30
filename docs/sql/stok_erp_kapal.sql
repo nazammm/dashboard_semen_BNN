@@ -113,6 +113,15 @@ begin
                 group by e.dist_code, e.gudang_kode having sum(e.bagus) > 0) x);
 end $$;
 
+drop view if exists sementrack.v_stock_gudang;
+create view sementrack.v_stock_gudang as
+select g.dist_code, g.gudang_kode, coalesce(s.gudang, g.gudang) as gudang, nullif(btrim(g.daerah), '') as daerah, s.tanggal, s.zak
+from sementrack.stock_gudang g
+left join lateral (select e.tanggal, max(e.gudang) as gudang, sum(e.bagus) as zak
+                   from sementrack.stock_erp e join sementrack.stock_produk_erp p on p.product_code = e.product_code
+                   where e.dist_code = g.dist_code and e.gudang_kode = g.gudang_kode
+                   group by e.tanggal order by e.tanggal desc limit 1) s on true;
+
 -- ---------- 2. kapal ----------
 create table if not exists sementrack.kapal_voyage (
   voyage_code text primary key, dist_code text not null, no_voyage text, kapal text, muatan text, port_asal text, port_tujuan text,
@@ -353,5 +362,5 @@ select 'kapal', 'Kapal & PO prinsipal (ERP Logistic)', 'harian',
        (select to_char(created_at at time zone 'Asia/Jakarta', 'YYYY-MM-DD"T"HH24:MI') from kapal_up),
        (select 'Dibaca dari ERP oleh ' || created_by from kapal_up);
 
-grant select on sementrack.v_kapal, sementrack.v_kapal_waktu, sementrack.v_data_status to public;
+grant select on sementrack.v_kapal, sementrack.v_kapal_waktu, sementrack.v_data_status, sementrack.v_stock_gudang to public;
 commit;
