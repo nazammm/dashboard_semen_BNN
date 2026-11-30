@@ -8,6 +8,7 @@ import { fmtDate } from '../lib/dates';
 import type { Row } from '../lib/types';
 import { DataBadge } from '../components/DataStatus';
 import { EmptyBox, ErrorBox, PageHeader, cx } from '../components/ui';
+import PetaAlur from '../components/PetaAlur';
 
 /* ============================================================================
    Lacak Pesanan (30_lacak.sql)
@@ -272,6 +273,12 @@ export default function Lacak() {
       <PageHeader title="Lacak Pesanan" desc="Dari pesanan ke pabrik, pengiriman, kapal, gudang, sampai terkirim ke toko">
         <DataBadge source={['outstanding', 'kapal', 'stock']} />
       </PageHeader>
+
+      <div className="card mb-4">
+        <h2 className="text-[15px] font-semibold">Peta alur barang</h2>
+        <p className="text-[12.5px] text-soft mb-3">Pabrik dan terminal Indocement, truk yang mengangkut (30 hari), pelabuhan, kapal, gudang distributor, dan toko. Nyalakan / matikan lapisan, atau saring per region dan distributor. Klik ikon untuk rincian.</p>
+        <PetaAlur />
+      </div>
 
       <div className="card mb-4">
         <h2 className="text-[15px] font-semibold">Posisi barang sekarang</h2>
