@@ -126,6 +126,14 @@ export const DataSource = {
   /** Lacak Pesanan (30_lacak.sql): posisi barang per tahap, dan semua kejadian yang tersambung ke satu dokumen. */
   alurRingkas: () => getData('lacak:alur', () => apiGetAll('v_alur_ringkas', '?select=*&order=urut.asc')),
   lacak: (q: string) => apiRpc<Row[]>('lacak_cari', { p_q: q }),
+  /** Peta alur barang (31_peta_alur.sql): titik pabrik / terminal / pelabuhan, titik gudang, arus kirim pabrik 30 hari. */
+  titikPeta: () => getData('peta:titik', () => apiGetAll('v_titik_peta', '?select=*')),
+  gudangTitik: () => getData('peta:gudang', () => apiGetAll('v_gudang_titik', '?select=*')),
+  arusKirim: () => getData('peta:arus', () => apiGetAll('v_arus_kirim', '?select=*&order=ton.desc')),
+  stockPetaTerakhir: () => getData('peta:stok', async () => {
+    const t = await apiGet<Row[]>('v_stock_peta?select=tanggal&order=tanggal.desc&limit=1');
+    return t.length ? apiGetAll('v_stock_peta', `?select=*&tanggal=eq.${enc(String(t[0].tanggal).slice(0, 10))}`) : [];
+  }),
   /** Stok per gudang ERP + titik peta (29_gudang_peta.sql). */
   stockPeta: (tanggal: string[]) => getData(`stock:peta:${tanggal.join(',')}`, () =>
     apiGetAll('v_stock_peta', `?select=*&tanggal=in.(${tanggal.map(enc).join(',')})&order=dist_code.asc,gudang_kode.asc`)),
