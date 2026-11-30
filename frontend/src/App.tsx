@@ -20,6 +20,7 @@ const pages: Record<string, ReturnType<typeof lazy>> = {
   'sell-in-bnn': lazy(() => import('./pages/SellInBnn')),
   'outstanding-do': lazy(() => import('./pages/OutstandingDo')),
   'os-do-toko': lazy(() => import('./pages/OsDoToko')),
+  lacak: lazy(() => import('./pages/Lacak')),
   'harga-produk': lazy(() => import('./pages/HargaProduk')),
   'efektivitas': lazy(() => import('./pages/Efektivitas')),
   'sell-out-bnn': lazy(() => import('./pages/SellOutBnn')),
