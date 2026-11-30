@@ -36,7 +36,7 @@ const urutProduk = (a: string, b: string) => {
 const RENTANG = [{ value: '30', label: '30 tanggal terakhir' }, { value: '90', label: '90 tanggal terakhir' }, { value: '0', label: 'Semua tanggal' }];
 
 export default function Stock() {
-  useDocTitle('Stock Semen');
+  useDocTitle('Stok Gudang & Kapal');
   const load = useAsync(async () => {
     const [info, harian] = await Promise.all([DataSource.stockInfo(), DataSource.stockHarian()]);
     return { info, harian };
@@ -51,7 +51,7 @@ function EmptyState() {
   const { pageAllowed } = useAuth();
   return (
     <>
-      <PageHeader title="Stock Semen" />
+      <PageHeader title="Stok Gudang &amp; Kapal" />
       <div className="card max-w-[620px]">
         <h2 className="!text-[20px]">Belum ada data stok</h2>
         <p className="text-soft text-[13.5px] mt-2 leading-relaxed">
@@ -157,7 +157,7 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
 
   return (
     <>
-      <PageHeader title="Stock Semen" status={<DataBadge source="stock" />}>
+      <PageHeader title="Stok Gudang &amp; Kapal" status={<DataBadge source="stock" />}>
         <p className="text-soft text-[13px] -mt-2">
           Posisi {fmtDate(tgl)}{prevLabel ? `, dibanding ${prevLabel}` : ''} · data {fmt(info.jumlah_tanggal)} tanggal
           ({fmtDate(String(info.tanggal_awal).slice(0, 10))} s.d. {fmtDate(String(info.tanggal_terakhir).slice(0, 10))})

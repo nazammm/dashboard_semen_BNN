@@ -105,7 +105,7 @@ export const notifyDataStatusChanged = () => window.dispatchEvent(new Event('dat
 /** Halaman yang memakai tiap sumber: panel sidebar hanya menampilkan sumber yang halamannya boleh dibuka. */
 const SOURCE_PAGES: Record<string, string[]> = {
   transaksi: ['overview', 'beranda', 'rekap-harian', 'tim-sales', 'daftar-toko', 'peta-toko', 'sell-out-bnn', 'kelola-data'],
-  sellin: ['overview', 'sell-in-bnn', 'kelola-data'],
+  sellin: ['overview', 'sell-in-bnn', 'sell-out-bnn', 'kelola-data'],
   outstanding: ['overview', 'outstanding-do', 'kelola-data'],
   sellout_bulanan: [],  // halaman Sell Out bulanan dihapus; tabelnya tetap jadi sumber target & tahun lalu Sell Out BNN
   dofas: ['overview', 'sell-out-bnn', 'kelola-data'],
@@ -116,7 +116,7 @@ const SOURCE_PAGES: Record<string, string[]> = {
   harga: ['harga-produk', 'kelola-data'],
   logistik: ['ongkos-kirim', 'efektivitas', 'kelola-data'],
   promo: ['efektivitas', 'kelola-data'],
-  kapal: ['stock', 'kelola-data'],
+  kapal: ['overview', 'stock', 'kelola-data'],
   sellin_bulanan: [],   // halaman Sell In dihapus; target & 2025 di Sell In BNN tidak bergantung pada closing terbaru
 };
 const SHORT_NAME: Record<string, string> = { transaksi: 'Transaksi', sellin: 'Sell In BNN', sellout_bulanan: 'Sell Out bulanan', sellin_bulanan: 'Sell In bulanan', dofas: 'DO FAS', erp: 'Sub ERP', j073: 'J073', outstanding: 'Outstanding DO', stock: 'Stock', ongkos: 'Ongkos kirim', harga: 'Harga ERP', logistik: 'J082', promo: 'J078', kapal: 'Kapal' };

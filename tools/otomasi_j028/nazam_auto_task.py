@@ -33,6 +33,14 @@ BAGIAN = [("J028", "J028 + J028B", "Transaksi toko (Kelola Data → Transaksi)")
           ("KAPAL", "Kapal", "Jadwal & progres kapal + PO semen ke Indocement (ERP)"),
           ("ONGKOS", "Ongkos kirim", "J073 + ORDB019 + J082 + J078 semua distributor, seminggu sekali"),
           ("HARGA", "Harga ERP", "Harga Loco & tarif kirim per zona (OS DO, ongkos kirim), seminggu sekali")]
+KELOMPOK = [("Penjualan", ["J028", "J073", "SUBDIST", "DOFAS"]),
+            ("Pesanan, stok & kapal", ["SELLIN", "OSDO", "STOCK", "KAPAL"]),
+            ("Biaya & harga (cukup seminggu sekali)", ["ONGKOS", "HARGA"])]
+HALAMAN_WEB = {"J028": "Penjualan per Toko, Toko aktif, Sell Out", "J073": "Sell Out (INSA, PKB)", "SUBDIST": "Sell Out (subdist ERP)",
+               "DOFAS": "Sell Out (subdist korin)", "SELLIN": "Sell In, Sell Out Belitung/JAN", "OSDO": "Pesanan ke Pabrik (OS DO)",
+               "STOCK": "Stok Gudang & Kapal, Ringkasan", "KAPAL": "Stok Gudang & Kapal", "ONGKOS": "Ongkos Kirim, Efektivitas",
+               "HARGA": "Harga Produk, nilai OS DO"}
+BATAS_HARI = {"ONGKOS": 8, "HARGA": 8}      # selain ini: dianggap tertinggal kalau berhasil terakhir lebih dari 1 hari lalu
 NAMA_RIWAYAT = {"J028": "J028", "J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock", "KAPAL": "Kapal", "ONGKOS": "Ongkos kirim", "HARGA": "Harga Loco"}   # nama bagian di riwayat.json (mesin)
 BAWAAN = {"jadwal_aktif": False, "tiap_jam": 4, "jam_mulai": "07:00", "bagian": ["J028", "J073", "SUBDIST"],
           "tampilkan_browser": False, "paksa_subdist": False}
@@ -345,41 +353,59 @@ def jalankan_aplikasi() -> None:
             self.destroy()
             self.app.jalankan_ongkos(argumen)
 
-    class Kartu(tk.Frame):
-        def __init__(self, induk, judul: str, sub: str):
-            super().__init__(induk, bg=C["card"], highlightthickness=1, highlightbackground=C["line"], padx=14, pady=14)
-            atas = tk.Frame(self, bg=C["card"])
-            atas.pack(fill="x")
-            self.titik = tk.Label(atas, text="●", bg=C["card"], fg=C["line"], font=induk.winfo_toplevel().f_teks)
-            self.titik.pack(side="left")
-            tk.Label(atas, text=judul, bg=C["card"], fg=C["txt"], font=induk.winfo_toplevel().f_bold).pack(side="left", padx=(6, 0))
-            ket = tk.Label(self, text=sub, bg=C["card"], fg=C["muted"], font=induk.winfo_toplevel().f_kecil, anchor="w", justify="left",
-                           wraplength=150)
-            ket.pack(anchor="w", fill="x", pady=(2, 8))
-            self.status = tk.Label(self, text="Belum jalan", bg=C["card"], fg=C["txt"], font=induk.winfo_toplevel().f_besar)
-            self.status.pack(anchor="w")
-            self.waktu = tk.Label(self, text="", bg=C["card"], fg=C["muted"], font=induk.winfo_toplevel().f_kecil, anchor="w")
-            self.waktu.pack(anchor="w", fill="x")
-            self.pesan = tk.Label(self, text="", bg=C["card"], fg=C["muted"], font=induk.winfo_toplevel().f_kecil,
-                                  justify="left", wraplength=180, anchor="w")
-            self.pesan.pack(anchor="w", fill="x", pady=(6, 0))
-            # teks kecil mengikuti lebar kartu (5 kartu per baris)
-            self.bind("<Configure>", lambda e: [w.config(wraplength=max(e.width - 32, 100)) for w in (ket, self.pesan)])
+    def lalu(t: datetime) -> str:
+        d = datetime.now() - t
+        if d < timedelta(minutes=1):
+            return "baru saja"
+        if d < timedelta(hours=1):
+            return f"{int(d.total_seconds() // 60)} menit lalu"
+        if d < timedelta(hours=24) and t.date() == date.today():
+            return f"hari ini {t:%H:%M}"
+        if t.date() == date.today() - timedelta(days=1):
+            return f"kemarin {t:%H:%M}"
+        return f"{tanggal_id(t.date())} {t:%H:%M}"
 
-        def isi(self, catatan: dict | None, bagian: dict | None):
-            if not catatan or not bagian:
+    class BarisStatus(tk.Frame):
+        """Satu baris per bagian: centang ikut diperbarui, status, kapan terakhir berhasil, pesan terakhir."""
+        def __init__(self, induk, app, kode: str, judul: str, sub: str, v: "tk.BooleanVar"):
+            super().__init__(induk, bg=C["card"])
+            self.app = app
+            ttk.Checkbutton(self, variable=v, command=app.simpan_pilihan).grid(row=0, column=0, sticky="w", padx=(0, 6))
+            self.titik = tk.Label(self, text="●", bg=C["card"], fg=C["line"])
+            self.titik.grid(row=0, column=1, sticky="w")
+            nama = tk.Frame(self, bg=C["card"])
+            nama.grid(row=0, column=2, sticky="w", padx=(4, 0))
+            tk.Label(nama, text=judul, bg=C["card"], fg=C["txt"], font=app.f_bold).pack(side="left")
+            tk.Label(nama, text=f"  untuk {HALAMAN_WEB.get(kode, '')}", bg=C["card"], fg=C["muted"], font=app.f_kecil).pack(side="left")
+            self.status = tk.Label(self, text="Belum pernah", bg=C["card"], fg=C["muted"], font=app.f_bold, anchor="e")
+            self.status.grid(row=0, column=3, sticky="e")
+            self.pesan = tk.Label(self, text="", bg=C["card"], fg=C["muted"], font=app.f_kecil, anchor="w", justify="left")
+            self.pesan.grid(row=1, column=2, columnspan=2, sticky="w", padx=(4, 0))
+            self.ket = sub
+            self.columnconfigure(2, weight=1)
+            self.bind("<Configure>", lambda e: self.pesan.config(wraplength=max(e.width - 80, 200)))
+            self.perlu = False
+
+        def isi(self, kode: str, catatan: dict | None, bagian: dict | None, sukses: dict | None):
+            """catatan/bagian = jalan terakhir; sukses = jalan terakhir yang berhasil (bukan pratinjau)."""
+            batas = timedelta(days=BATAS_HARI.get(kode, 1))
+            t_ok = datetime.fromisoformat(sukses["selesai"]) if sukses else None
+            basi = t_ok is None or datetime.now() - t_ok > batas
+            gagal = bool(bagian) and not bagian.get("ok")
+            self.perlu = basi or gagal
+            if gagal:
+                self.titik.config(fg=C["bad"])
+                self.status.config(text="Gagal terakhir", fg=C["bad"])
+                self.pesan.config(text=f"{lalu(datetime.fromisoformat(catatan['selesai']))}: {(bagian.get('pesan') or '')[:240]}"
+                                       + (f"  ·  berhasil terakhir {lalu(t_ok)}" if t_ok else ""), fg=C["bad"])
+            elif t_ok:
+                self.titik.config(fg=C["warn"] if basi else C["ok"])
+                self.status.config(text=("Perlu diperbarui · " if basi else "Terkini · ") + lalu(t_ok), fg=C["warn"] if basi else C["ok"])
+                self.pesan.config(text=f"{self.ket} · terakhir: {(bagian or {}).get('pesan', '')[:200]}" if bagian else self.ket, fg=C["muted"])
+            else:
                 self.titik.config(fg=C["line"])
-                self.status.config(text="Belum jalan", fg=C["txt"])
-                self.waktu.config(text="")
-                self.pesan.config(text="")
-                return
-            ok = bagian.get("ok")
-            pratinjau = catatan.get("pratinjau")
-            self.titik.config(fg=C["ok"] if ok and not pratinjau else C["warn"] if ok else C["bad"])
-            self.status.config(text=("Pratinjau saja" if pratinjau else "Berhasil") if ok else "Gagal", fg=C["txt"] if ok else C["bad"])
-            t = datetime.fromisoformat(catatan["selesai"])
-            self.waktu.config(text=f"{tanggal_id(t.date())}, {t:%H:%M}")
-            self.pesan.config(text=(bagian.get("pesan") or "")[:220])
+                self.status.config(text="Belum pernah", fg=C["muted"])
+                self.pesan.config(text=self.ket, fg=C["muted"])
 
     class App(tk.Tk):
         def __init__(self):
@@ -415,6 +441,7 @@ def jalankan_aplikasi() -> None:
             self.isi = tk.Frame(self, bg=C["bg"])
             self.isi.pack(side="left", fill="both", expand=True)
             self.bangun_beranda()
+            self.bangun_khusus()
             self.bangun_riwayat()
             self.bangun_pengaturan()
             self.tampil("beranda")
@@ -471,7 +498,7 @@ def jalankan_aplikasi() -> None:
             t.pack(side="left", padx=10)
             tk.Label(t, text="Nazam", bg=C["side"], fg="#fff", font=self.f_logo).pack(anchor="w")
             tk.Label(t, text="AUTO TASK", bg=C["side"], fg=C["gold"], font=self.f_kecil).pack(anchor="w")
-            for kunci, teks in (("beranda", "Beranda"), ("riwayat", "Riwayat"), ("pengaturan", "Pengaturan")):
+            for kunci, teks in (("beranda", "Hari ini"), ("khusus", "Ambil data khusus"), ("riwayat", "Riwayat"), ("pengaturan", "Pengaturan")):
                 b = tk.Label(s, text="   " + teks, bg=C["side"], fg=C["side_txt"], anchor="w", font=self.f_teks, padx=14, pady=11, cursor="hand2")
                 b.pack(fill="x", padx=10, pady=1)
                 b.bind("<Button-1>", lambda e, k=kunci: self.tampil(k))
@@ -506,77 +533,192 @@ def jalankan_aplikasi() -> None:
             lbl.pack(anchor="w")
             return k, lbl
 
-        # ---------- beranda ----------
+        # ---------- beranda: satu tombol untuk pembaruan rutin + status tiap data ----------
         def bangun_beranda(self):
             h = tk.Frame(self.isi, bg=C["bg"], padx=28, pady=22)
             self.halaman["beranda"] = h
-            k, self.lbl_rentang = self.kepala(h, "Beranda", "")
+            k, self.lbl_rentang = self.kepala(h, "Hari ini", "")
             kanan = tk.Frame(k, bg=C["bg"])
             kanan.place(relx=1, rely=0, anchor="ne")
             self.tombol(kanan, "Buka SEMENTRACK", self.buka_sementrack, kecil=True).pack(side="right", padx=(6, 0))
             self.tombol(kanan, "Folder unduhan", lambda: self.buka_path(FOLDER), kecil=True).pack(side="right")
 
-            baris = tk.Frame(h, bg=C["bg"])
-            baris.pack(fill="x")
-            self.kartu = {}
-            for i, (kode, judul, sub) in enumerate(BAGIAN):
-                kt = Kartu(baris, judul, sub)
-                kt.grid(row=i // 5, column=i % 5, sticky="nsew", padx=(0 if i % 5 == 0 else 10, 0), pady=(0 if i < 5 else 10, 0))
-                baris.columnconfigure(i % 5, weight=1, uniform="k")
-                self.kartu[kode] = kt
-
-            jalan = tk.Frame(h, bg=C["card"], highlightthickness=1, highlightbackground=C["line"], padx=18, pady=14)
-            jalan.pack(fill="x", pady=14)
-            kiri = tk.Frame(jalan, bg=C["card"])
+            # kartu aksi utama
+            aksi = tk.Frame(h, bg=C["card"], highlightthickness=1, highlightbackground=C["line"], padx=20, pady=16)
+            aksi.pack(fill="x")
+            kiri = tk.Frame(aksi, bg=C["card"])
             kiri.pack(side="left", fill="x", expand=True)
-            tk.Label(kiri, text="Jalankan sekarang", bg=C["card"], fg=C["txt"], font=self.f_bold).pack(anchor="w")
-            pilih = tk.Frame(kiri, bg=C["card"])
-            pilih.pack(anchor="w", pady=(6, 0))
-            self.v_bagian = {}
-            for i, (kode, judul, _) in enumerate(BAGIAN):
-                v = tk.BooleanVar(value=kode in self.setelan["bagian"])
-                ttk.Checkbutton(pilih, text=judul.replace("Outstanding DO", "OS DO"), variable=v, command=self.simpan_pilihan).grid(
-                    row=i // 5, column=i % 5, sticky="w", padx=(0, 14), pady=1)
-                self.v_bagian[kode] = v
+            self.lbl_ringkas = tk.Label(kiri, text="", bg=C["card"], fg=C["txt"], font=self.f_besar, anchor="w")
+            self.lbl_ringkas.pack(anchor="w")
+            self.lbl_ringkas2 = tk.Label(kiri, text="", bg=C["card"], fg=C["muted"], anchor="w", justify="left")
+            self.lbl_ringkas2.pack(anchor="w", pady=(2, 0))
             opsi = tk.Frame(kiri, bg=C["card"])
-            opsi.pack(anchor="w", pady=(4, 0))
+            opsi.pack(anchor="w", pady=(10, 0))
             self.v_pratinjau = tk.BooleanVar(value=False)
-            ttk.Checkbutton(opsi, text="Hanya pratinjau (tidak disimpan)", variable=self.v_pratinjau).pack(side="left", padx=(0, 16))
+            ttk.Checkbutton(opsi, text="Coba dulu (tidak disimpan)", variable=self.v_pratinjau).pack(side="left", padx=(0, 16))
             self.v_browser = tk.BooleanVar(value=self.setelan["tampilkan_browser"])
             ttk.Checkbutton(opsi, text="Tampilkan browser", variable=self.v_browser, command=self.simpan_pilihan).pack(side="left")
-            ambil = tk.Label(kiri, text="Ambil ongkos kirim: pilih distributor dan tanggal…", bg=C["card"], fg=C["pri"], cursor="hand2")
-            ambil.pack(anchor="w", pady=(6, 0))
-            ambil.bind("<Button-1>", lambda _e: self.dialog_ongkos())
-
-            tombol = tk.Frame(jalan, bg=C["card"])
+            tombol = tk.Frame(aksi, bg=C["card"])
             tombol.pack(side="right", before=kiri)
-            self.b_jalan = self.tombol(tombol, "▶  Jalankan", lambda: self.jalankan(), utama=True)
-            self.b_jalan.pack(side="left")
-            self.b_henti = self.tombol(tombol, "Hentikan", self.hentikan)
-            self.b_henti.pack(side="left", padx=(8, 0))
+            self.b_jalan = self.tombol(tombol, "▶  Perbarui yang dicentang", lambda: self.jalankan(), utama=True)
+            self.b_jalan.pack(anchor="e")
+            self.b_perlu = self.tombol(tombol, "Perbarui yang perlu saja", self.jalankan_perlu, kecil=True)
+            self.b_perlu.pack(anchor="e", pady=(8, 0))
+            self.b_henti = self.tombol(tombol, "Hentikan", self.hentikan, kecil=True)
+            self.b_henti.pack(anchor="e", pady=(8, 0))
             self.aktif(self.b_henti, False)
 
             status = tk.Frame(h, bg=C["bg"])
-            status.pack(fill="x")
+            status.pack(fill="x", pady=(10, 0))
             self.lbl_langkah = tk.Label(status, text="Siap.", bg=C["bg"], fg=C["muted"], font=self.f_teks, anchor="w")
             self.lbl_langkah.pack(side="left")
-            self.lbl_jadwal = tk.Label(status, text="", bg=C["bg"], fg=C["muted"], font=self.f_teks, cursor="hand2")
+            self.lbl_jadwal = tk.Label(status, text="", bg=C["bg"], fg=C["pri"], font=self.f_teks, cursor="hand2")
             self.lbl_jadwal.pack(side="right")
             self.lbl_jadwal.bind("<Button-1>", lambda e: self.tampil("pengaturan"))
             self.progres = ttk.Progressbar(h, mode="determinate", value=0, style="Horizontal.TProgressbar")
             self.progres.pack(fill="x", pady=(6, 10))
 
-            bingkai = tk.Frame(h, bg=C["log_bg"], padx=2, pady=2)
-            bingkai.pack(fill="both", expand=True)
-            self.log = tk.Text(bingkai, bg=C["log_bg"], fg=C["log_txt"], insertbackground=C["log_txt"], relief="flat", highlightthickness=0, bd=0,
-                               font=self.f_mono, wrap="word", padx=12, pady=10, state="disabled", height=8)
-            gulir = ttk.Scrollbar(bingkai, command=self.log.yview)
+            # daftar data: dikelompokkan, satu baris per bagian
+            self.tengah = tk.Frame(h, bg=C["bg"])
+            self.tengah.pack(fill="both", expand=True)
+            self.daftar = tk.Frame(self.tengah, bg=C["card"], highlightthickness=1, highlightbackground=C["line"])
+            self.daftar.pack(fill="both", expand=True)
+            kanvas = tk.Canvas(self.daftar, bg=C["card"], highlightthickness=0, bd=0)
+            gulir = ttk.Scrollbar(self.daftar, orient="vertical", command=kanvas.yview)
+            kanvas.configure(yscrollcommand=gulir.set)
+            gulir.pack(side="right", fill="y")
+            kanvas.pack(side="left", fill="both", expand=True)
+            daftar = tk.Frame(kanvas, bg=C["card"], padx=18, pady=10)
+            jendela = kanvas.create_window(0, 0, window=daftar, anchor="nw")
+            daftar.bind("<Configure>", lambda _e: kanvas.configure(scrollregion=kanvas.bbox("all")))
+            kanvas.bind("<Configure>", lambda e: kanvas.itemconfigure(jendela, width=e.width))
+            roda = lambda e: kanvas.yview_scroll(-1 if (e.delta > 0 or getattr(e, "num", 0) == 4) else 1, "units")
+            kanvas.bind("<Enter>", lambda _e: (kanvas.bind_all("<MouseWheel>", roda), kanvas.bind_all("<Button-4>", roda), kanvas.bind_all("<Button-5>", roda)))
+            kanvas.bind("<Leave>", lambda _e: (kanvas.unbind_all("<MouseWheel>"), kanvas.unbind_all("<Button-4>"), kanvas.unbind_all("<Button-5>")))
+            judul = dict((k, (j, s)) for k, j, s in BAGIAN)
+            self.v_bagian, self.baris = {}, {}
+            for i, (nama, kode2) in enumerate(KELOMPOK):
+                atas = tk.Frame(daftar, bg=C["card"])
+                atas.pack(fill="x", pady=(10 if i else 2, 2))
+                tk.Label(atas, text=nama.upper(), bg=C["card"], fg=C["muted"], font=self.f_kecil).pack(side="left")
+                for kode in kode2:
+                    v = tk.BooleanVar(value=kode in self.setelan["bagian"])
+                    self.v_bagian[kode] = v
+                    r = BarisStatus(daftar, self, kode, *judul[kode], v)
+                    r.pack(fill="x", pady=3)
+                    self.baris[kode] = r
+            bawah = tk.Frame(daftar, bg=C["card"])
+            bawah.pack(fill="x", pady=(8, 0))
+            tk.Label(bawah, text="Yang dicentang ikut diperbarui oleh tombol di atas dan oleh jadwal otomatis.",
+                     bg=C["card"], fg=C["muted"], font=self.f_kecil).pack(side="left")
+            self.lbl_toggle_log = tk.Label(bawah, text="Tampilkan detail proses ▾", bg=C["card"], fg=C["pri"], cursor="hand2", font=self.f_kecil)
+            self.lbl_toggle_log.pack(side="right")
+            self.lbl_toggle_log.bind("<Button-1>", lambda _e: self.tampil_log(not self.log_tampil))
+
+            self.bingkai_log = tk.Frame(self.tengah, bg=C["log_bg"], padx=2, pady=2)
+            self.log = tk.Text(self.bingkai_log, bg=C["log_bg"], fg=C["log_txt"], insertbackground=C["log_txt"], relief="flat", highlightthickness=0, bd=0,
+                               font=self.f_mono, wrap="word", padx=12, pady=10, state="disabled", height=10)
+            gulir = ttk.Scrollbar(self.bingkai_log, command=self.log.yview)
             self.log.configure(yscrollcommand=gulir.set)
             gulir.pack(side="right", fill="y")
             self.log.pack(fill="both", expand=True)
             self.log.tag_config("bad", foreground="#ff8a80")
             self.log.tag_config("ok", foreground="#7ee2b0")
             self.log.tag_config("head", foreground=C["gold"])
+            self.log_tampil = False
+            kembali = tk.Label(self.bingkai_log, text="Kembali ke daftar data ▴", bg=C["log_bg"], fg=C["gold"], cursor="hand2", font=self.f_kecil)
+            kembali.place(relx=1, rely=0, anchor="ne", x=-22, y=6)
+            kembali.bind("<Button-1>", lambda _e: self.tampil_log(False))
+
+        def tampil_log(self, nyala: bool):
+            """Detail proses menggantikan daftar data selama dibuka (layar laptop pendek)."""
+            self.log_tampil = nyala
+            if nyala:
+                self.daftar.pack_forget()
+                self.bingkai_log.pack(fill="both", expand=True)
+            else:
+                self.bingkai_log.pack_forget()
+                self.daftar.pack(fill="both", expand=True)
+
+        def jalankan_perlu(self):
+            perlu = [k for k, r in self.baris.items() if r.perlu]
+            if not perlu:
+                messagebox.showinfo(APP, "Semua data sudah terkini.")
+                return
+            self.jalankan(bagian=perlu)
+
+        # ---------- ambil data khusus: tugas yang jarang, dengan pilihan tanggal ----------
+        def bangun_khusus(self):
+            h = tk.Frame(self.isi, bg=C["bg"], padx=28, pady=22)
+            self.halaman["khusus"] = h
+            self.kepala(h, "Ambil data khusus", "Untuk mengisi data lama, mengulang periode tertentu, atau memeriksa akun.")
+            grid = tk.Frame(h, bg=C["bg"])
+            grid.pack(fill="both", expand=True)
+            grid.columnconfigure(0, weight=1, uniform="k")
+            grid.columnconfigure(1, weight=1, uniform="k")
+
+            def kartu(r, c, judul, isi):
+                f = tk.Frame(grid, bg=C["card"], highlightthickness=1, highlightbackground=C["line"], padx=18, pady=14)
+                f.grid(row=r, column=c, sticky="nsew", padx=(0 if c == 0 else 7, 7 if c == 0 else 0), pady=(0, 14))
+                tk.Label(f, text=judul, bg=C["card"], fg=C["txt"], font=self.f_bold, anchor="w").pack(anchor="w")
+                tk.Label(f, text=isi, bg=C["card"], fg=C["muted"], font=self.f_kecil, justify="left", wraplength=420, anchor="w").pack(anchor="w", pady=(4, 10))
+                return f
+
+            # 1. ulang rentang tanggal
+            f = kartu(0, 0, "Ulang data penjualan untuk rentang tanggal",
+                      "J028, J073, Sub ERP, DO FAS, Sell In, OS DO dari tanggal pilihan. Data di rentang itu diganti dengan yang terbaru di ERP/TIRO.")
+            pilih = tk.Frame(f, bg=C["card"])
+            pilih.pack(anchor="w")
+            self.v_ulang = {}
+            for i, kode in enumerate(["J028", "J073", "SUBDIST", "DOFAS", "SELLIN", "OSDO"]):
+                v = tk.BooleanVar(value=kode == "J028")
+                ttk.Checkbutton(pilih, text=dict((k, j) for k, j, _ in BAGIAN)[kode], variable=v).grid(row=i // 3, column=i % 3, sticky="w", padx=(0, 14), pady=1)
+                self.v_ulang[kode] = v
+            t = tk.Frame(f, bg=C["card"])
+            t.pack(anchor="w", pady=(10, 0))
+            a, b = rentang_bawaan()
+            hari = date.today()
+            self.ulang_dari = KolomTanggal(t, a, batas=hari)
+            self.ulang_dari.pack(side="left")
+            tk.Label(t, text="s.d.", bg=C["card"], fg=C["muted"], padx=8).pack(side="left")
+            self.ulang_sampai = KolomTanggal(t, b, batas=hari)
+            self.ulang_sampai.pack(side="left")
+            self.tombol(f, "▶  Ambil ulang", self.jalankan_ulang, utama=True, kecil=True).pack(anchor="w", pady=(12, 0))
+
+            # 2. ongkos kirim
+            f = kartu(0, 1, "Ongkos kirim (J073, ORDB019, J082, J078)",
+                      "Pilih distributor dan rentang (maks 3 bulan), atau isi data lama sejak bulan tertentu. Jadwal biasa sudah mengambil "
+                      "3 bulan terakhir seminggu sekali.")
+            self.tombol(f, "Pilih distributor & tanggal…", self.dialog_ongkos, kecil=True).pack(anchor="w")
+
+            # 3. harga
+            f = kartu(1, 0, "Harga ERP sejak awal tahun",
+                      f"Baca ulang semua masa berlaku harga Loco dan tarif kirim per zona sejak 1 Januari {date.today().year} "
+                      "untuk distributor di Pengaturan. Perlu kalau harga lama di web kosong atau salah.")
+            self.tombol(f, f"Baca ulang harga sejak 1 Januari {date.today().year}", self.harga_ulang, kecil=True).pack(anchor="w")
+
+            # 4. akun
+            f = kartu(1, 1, "Periksa akun",
+                      "Uji login ERP dan SEMENTRACK tanpa mengambil data. Login TIRO membuka jendela untuk mengetik captcha; "
+                      "sesinya disimpan supaya Sell In dan OS DO bisa jalan otomatis.")
+            bt = tk.Frame(f, bg=C["card"])
+            bt.pack(anchor="w")
+            self.tombol(bt, "Uji login ERP & SEMENTRACK", self.uji_login, kecil=True).pack(side="left")
+            self.tombol(bt, "Login TIRO", self.login_tiro, kecil=True).pack(side="left", padx=(8, 0))
+
+        def jalankan_ulang(self):
+            bagian = [k for k, v in self.v_ulang.items() if v.get()]
+            if not bagian:
+                messagebox.showinfo(APP, "Centang minimal satu data.")
+                return
+            a, b = self.ulang_dari.nilai, self.ulang_sampai.nilai
+            if a > b:
+                messagebox.showerror(APP, "Tanggal awal lewat dari tanggal akhir.")
+                return
+            if not messagebox.askyesno(APP, f"Ambil ulang {', '.join(dict((k, j) for k, j, _ in BAGIAN)[x] for x in bagian)} "
+                                            f"untuk {tanggal_id(a)} – {tanggal_id(b)}?"):
+                return
+            self.jalankan(bagian=bagian, tambahan=["--dari", f"{a}", "--sampai", f"{b}"])
 
         def tulis_log(self, teks: str):
             tag = "bad" if ("GAGAL" in teks or "Gagal" in teks or "kegagalan" in teks) else \
@@ -596,13 +738,13 @@ def jalankan_aplikasi() -> None:
             kanan.place(relx=1, rely=0, anchor="ne")
             self.tombol(kanan, "Buka log lengkap", lambda: self.buka_path(LOG), kecil=True).pack(side="right", padx=(6, 0))
             self.tombol(kanan, "Muat ulang", self.isi_riwayat, kecil=True).pack(side="right")
-            kolom = ("waktu", "durasi", "rentang", "J028", "J073", "Sub ERP")
+            kolom = ("waktu", "cara", "durasi", "hasil", "gagal", "rentang")
             bingkai = tk.Frame(h, bg=C["line"], padx=1, pady=1)
             bingkai.pack(fill="both", expand=True)
             self.tabel = ttk.Treeview(bingkai, columns=kolom, show="headings", selectmode="browse")
-            for c, judul, lebar in zip(kolom, ("Waktu", "Durasi", "Rentang", "J028", "J073", "Sub ERP"), (140, 70, 180, 140, 150, 180)):
+            for c, judul, lebar in zip(kolom, ("Waktu", "Cara", "Durasi", "Hasil", "Yang gagal", "Rentang"), (140, 80, 70, 150, 260, 170)):
                 self.tabel.heading(c, text=judul, anchor="w")
-                self.tabel.column(c, width=lebar, anchor="w", stretch=c not in ("waktu", "durasi"))
+                self.tabel.column(c, width=lebar, anchor="w", stretch=c in ("gagal", "rentang"))
             gulir = ttk.Scrollbar(bingkai, command=self.tabel.yview)
             self.tabel.configure(yscrollcommand=gulir.set)
             gulir.pack(side="right", fill="y")
@@ -621,15 +763,13 @@ def jalankan_aplikasi() -> None:
             for i, r in enumerate(self._riwayat):
                 m, s = datetime.fromisoformat(r["mulai"]), datetime.fromisoformat(r["selesai"])
                 detik = int((s - m).total_seconds())
-                sel = []
-                for nama in ("J028", "J073", "Sub ERP"):
-                    b = r["bagian"].get(nama)
-                    sel.append("—" if not b else ("✓ " if b["ok"] else "✗ ") + (b.get("pesan") or "").replace(" (pratinjau)", "")[:40])
-                gagal = any(not b["ok"] for b in r["bagian"].values())
+                ok = [k for k, b in r["bagian"].items() if b["ok"]]
+                gagal = [k for k, b in r["bagian"].items() if not b["ok"]]
                 tag = "bad" if gagal else "pre" if r.get("pratinjau") else ""
+                hasil = f"{len(ok)} berhasil" + (f" · {len(gagal)} gagal" if gagal else "") + (" (coba)" if r.get("pratinjau") else "")
                 self.tabel.insert("", "end", iid=str(i), tags=(tag,),
-                                  values=(f"{tanggal_id(m.date())} {m:%H:%M}", f"{detik // 60}m {detik % 60:02d}s",
-                                          rentang_teks(r.get("rentang", "")) + ("  · pratinjau" if r.get("pratinjau") else ""), *sel))
+                                  values=(f"{tanggal_id(m.date())} {m:%H:%M}", {True: "Jadwal", False: "Manual"}.get(r.get("jadwal"), "–"),
+                                          f"{detik // 60}m {detik % 60:02d}s", hasil, ", ".join(gagal) or "—", rentang_teks(r.get("rentang", ""))))
 
         def detail_riwayat(self, _e=None):
             pilih = self.tabel.selection()
@@ -717,7 +857,7 @@ def jalankan_aplikasi() -> None:
             tk.Label(baris, text="jam, mulai pukul", bg=C["card"], fg=C["muted"]).pack(side="left")
             self.v_mulai = tk.StringVar(value=self.setelan["jam_mulai"])
             ttk.Entry(baris, textvariable=self.v_mulai, width=7).pack(side="left", padx=6)
-            tk.Label(f, text="Yang dijalankan: bagian yang dicentang di Beranda. Kalau Sell In / OS DO dicentang dan sesi TIRO "
+            tk.Label(f, text="Yang dijalankan: data yang dicentang di Hari ini. Kalau Sell In / OS DO dicentang dan sesi TIRO "
                              "sudah habis, jendela login TIRO terbuka dan menunggu captcha 10 menit; bagian lain tetap jalan.",
                      bg=C["card"], fg=C["muted"], font=self.f_kecil, justify="left", wraplength=370).grid(row=3, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
@@ -763,7 +903,6 @@ def jalankan_aplikasi() -> None:
             pilih.bind("<Button-1>", lambda _e: self.pilih_folder())
             tk.Label(f, text="J073, ORDB019, J082, J078 yang sudah diunduh disimpan di sini; yang sudah ada tidak diunduh lagi.",
                      bg=C["card"], fg=C["muted"], font=self.f_kecil, wraplength=240, justify="left").grid(row=11, column=1, columnspan=2, sticky="w")
-            self.tombol(f, "Ambil ongkos kirim…", self.dialog_ongkos, kecil=True).grid(row=12, column=0, columnspan=3, sticky="w", pady=(10, 0))
 
             f = bagian(kiri, "Harga ERP (nilai OS DO, tarif ongkos kirim)")
             tk.Label(f, text="Distributor harga", bg=C["card"], fg=C["muted"]).grid(row=1, column=0, sticky="nw", padx=(0, 12))
@@ -775,7 +914,6 @@ def jalankan_aplikasi() -> None:
                              "FRANCO per zona (Transport, Subsidi, Handling). Dibaca per masa berlaku (lompat ke Expired Date), bukan "
                              "per hari. Dari jadwal paling sering seminggu sekali.",
                      bg=C["card"], fg=C["muted"], font=self.f_kecil, wraplength=240, justify="left").grid(row=2, column=1, columnspan=2, sticky="w", pady=(4, 0))
-            self.tombol(f, f"Baca ulang harga sejak 1 Januari {date.today().year}", self.harga_ulang, kecil=True).grid(row=3, column=0, columnspan=3, sticky="w", pady=(10, 0))
 
             f = bagian(kiri, "Lainnya")
             self.v_startup = tk.BooleanVar(value=self.startup_path().exists())
@@ -823,15 +961,16 @@ def jalankan_aplikasi() -> None:
             env.update({k: v.get().strip() for k, v in self.v_akun.items() if v.get().strip()})   # isian layar
             return env
 
-        def jalankan(self, terjadwal=False, argumen: list[str] | None = None):
+        def jalankan(self, terjadwal=False, argumen: list[str] | None = None, bagian: list[str] | None = None, tambahan: list[str] | None = None):
             if self.proses:
+                messagebox.showinfo(APP, "Masih ada proses yang berjalan. Tunggu selesai atau Hentikan dulu.") if not terjadwal else None
                 return
             if argumen is None:
-                bagian = [k for k, v in self.v_bagian.items() if v.get()]
+                bagian = bagian or [k for k, v in self.v_bagian.items() if v.get()]
                 if not bagian:
-                    messagebox.showinfo(APP, "Centang minimal satu: J028, J073, atau Sub ERP.")
+                    messagebox.showinfo(APP, "Centang minimal satu data di daftar.")
                     return
-                argumen = ["--bagian", ",".join(bagian)]
+                argumen = ["--bagian", ",".join(bagian)] + (tambahan or [])
                 if self.v_pratinjau.get() and not terjadwal:
                     argumen.append("--tanpa-simpan")
                 if self.setelan.get("paksa_subdist"):
@@ -862,7 +1001,9 @@ def jalankan_aplikasi() -> None:
             self.baris_uji: list[str] = []
             threading.Thread(target=self.baca_keluaran, args=(self.proses, awal), daemon=True).start()
             self.aktif(self.b_jalan, False)
+            self.aktif(self.b_perlu, False)
             self.aktif(self.b_henti, True)
+            self.tampil_log(True)
             self.progres.config(mode="indeterminate")
             self.progres.start(12)
             self.lbl_langkah.config(text="Memulai…", fg=C["txt"])
@@ -914,6 +1055,7 @@ def jalankan_aplikasi() -> None:
             self.progres.stop()
             self.progres.config(mode="determinate", value=0)
             self.aktif(self.b_jalan, True)
+            self.aktif(self.b_perlu, True)
             self.aktif(self.b_henti, False)
             if getattr(self, "mode_tiro", False):
                 self.mode_tiro = False
@@ -935,14 +1077,15 @@ def jalankan_aplikasi() -> None:
             if terakhir:
                 gagal = [k for k, v in terakhir["bagian"].items() if not v["ok"]]
                 if gagal:
-                    self.lbl_langkah.config(text=f"Selesai dengan kegagalan: {', '.join(gagal)}. Lihat log di bawah.", fg=C["bad"])
+                    self.lbl_langkah.config(text=f"Selesai dengan kegagalan: {', '.join(gagal)}. Sebabnya ada di detail proses.", fg=C["bad"])
                     Toast(self, "Ada yang gagal", f"{', '.join(gagal)} gagal. Buka aplikasi untuk melihat sebabnya.", C["bad"])
                 else:
                     ket = " · ".join(f"{k} {v.get('pesan', '')}" for k, v in terakhir["bagian"].items())
-                    self.lbl_langkah.config(text=f"Selesai {datetime.now():%H:%M}. {ket}", fg=C["ok"])
+                    self.lbl_langkah.config(text=f"Selesai {datetime.now():%H:%M}, semua berhasil.", fg=C["ok"])
+                    self.tampil_log(False)
                     Toast(self, "Data diperbarui" if not terakhir.get("pratinjau") else "Pratinjau selesai", ket, C["ok"])
             else:
-                self.lbl_langkah.config(text=f"Berhenti (kode {kode}). Lihat log di bawah.", fg=C["bad" if kode else "muted"])
+                self.lbl_langkah.config(text=f"Berhenti (kode {kode}). Lihat detail proses.", fg=C["bad" if kode else "muted"])
 
         def login_tiro(self):
             if self.proses:
@@ -1073,15 +1216,23 @@ def jalankan_aplikasi() -> None:
 
         def segarkan(self):
             a, b = rentang_bawaan()
-            self.lbl_rentang.config(text=f"Data ERP ke SEMENTRACK · rentang {tanggal_id(a)} – {tanggal_id(b)}")
+            self.lbl_rentang.config(text=f"Data ERP & TIRO ke SEMENTRACK · penjualan {tanggal_id(a)} – {tanggal_id(b)}")
             r = baca_riwayat()
             for kode, nama in NAMA_RIWAYAT.items():
-                terakhir = next((c for c in reversed(r) if nama in c["bagian"]), None)
-                self.kartu[kode].isi(terakhir, terakhir["bagian"][nama] if terakhir else None)
+                terakhir = next((c for c in reversed(r) if nama in c["bagian"] and not c.get("ongkos_pilihan")), None)
+                sukses = next((c for c in reversed(r) if c["bagian"].get(nama, {}).get("ok") and not c.get("pratinjau")), None)
+                self.baris[kode].isi(kode, terakhir, terakhir["bagian"][nama] if terakhir else None, sukses)
+            perlu = [dict((k, j) for k, j, _ in BAGIAN)[k] for k, x in self.baris.items() if x.perlu]
+            gagal = [dict((k, j) for k, j, _ in BAGIAN)[k] for k, x in self.baris.items() if x.status.cget("fg") == C["bad"]]
+            if not perlu:
+                self.lbl_ringkas.config(text="Semua data terkini", fg=C["ok"])
+                self.lbl_ringkas2.config(text="Tidak ada yang perlu dikerjakan sekarang.")
+            else:
+                self.lbl_ringkas.config(text=f"{len(perlu)} data perlu diperbarui", fg=C["bad"] if gagal else C["warn"])
+                self.lbl_ringkas2.config(text=(f"Gagal terakhir: {', '.join(gagal)}. " if gagal else "") + f"Perlu: {', '.join(perlu)}.")
             self.segarkan_jadwal()
             self.cek_tugas()
             self.status_sesi()
-
 
         # ---------- Windows ----------
         def perintah_tugas(self) -> str:

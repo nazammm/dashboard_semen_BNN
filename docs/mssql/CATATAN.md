@@ -32,6 +32,7 @@ Urutan skrip (jalankan di SSMS, database MARKETING_ANALIS):
 | 25_efektivitas.sql | Halaman Efektivitas Ongkos & Promo: tabel promo_do + promo_simpan (job J078), view v_promo_bulanan, v_promo_efek, v_ongkos_zona, v_isi_truk. Jalankan setelah 22 (22 sekarang juga menyimpan kolom J082: tipe & kapasitas truk). Kalau 22 dijalankan ulang, jalankan 25 lagi | `SELECT kelompok, SUM(trip) FROM sementrack.v_isi_truk GROUP BY kelompok` |
 | 26_status_data.sql | Status data (badge & sidebar) ditambah Harga ERP, J082 dan J078. Jalankan setelah 25 | `SELECT * FROM sementrack.v_data_status` |
 | 27_stok_erp_kapal.sql | Stok gudang langsung dari ERP (stock_erp, stock_gudang = gudang ERP → daerah, bisa diedit di Kelola Data → Tabel → Gudang ERP stok; stock_erp_simpan) dan barang di kapal (kapal_voyage, kapal_jadwal, kapal_po, kapal_simpan, v_kapal, v_kapal_waktu), status data + Kapal. Jalankan setelah 26 | `SELECT * FROM sementrack.v_kapal` |
+| 28_sellout_tiro.sql | Sell out Belitung (TIRO 7392+7393) dan JAN (TIRO 7395) langsung dari Sell In BNN per tanggal order, tidak lagi dari tempelan DO FAS korin (kolom baru sellout_bnn_peta.tiro_kode, sumber "TIRO"). Jalankan setelah 27 | `SELECT nama, sumber FROM sementrack.v_sellout_bnn_peta WHERE sumber LIKE N'%TIRO%'` |
 
 ## Untuk tahap 5 (backend)
 

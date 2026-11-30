@@ -5,7 +5,7 @@ import { useAsync, useDocTitle } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { MONTHS_ID, fmt } from '../lib/format';
 import { fmtDate, fmtRange, toISO, daysInMonth } from '../lib/dates';
-import { DataBadge, todayWIB, type DataSourceId } from '../components/DataStatus';
+import { DataBadge, freshnessOf, todayWIB, type DataSourceId } from '../components/DataStatus';
 import { DaerahHero } from '../components/DaerahHero';
 import type { Row } from '../lib/types';
 import { Badge, Capaian, Card, Chip, ErrorBox, PageHeader, PageSkeleton, TableWrap, cx } from '../components/ui';
@@ -30,15 +30,16 @@ interface SellInData { s: SellInRingkasan }
 interface SellOutData { s: SellOutRingkasan }
 
 export default function Overview() {
-  useDocTitle('Overview');
+  useDocTitle('Ringkasan');
   const { pageAllowed } = useAuth();
   const load = useAsync(async () => {
-    const [siRows, siInfo, siTarget, peta, soMonthly, soTarget, status, soTa, outRows, outInfo, fresh, stockRows] = await Promise.all([
+    const [siRows, siInfo, siTarget, peta, soMonthly, soTarget, status, soTa, outRows, outInfo, , stockRows] = await Promise.all([
       opt(DataSource.sellinDaily()), opt(DataSource.sellinInfo()), opt(DataSource.targetSellIn()),
       opt(DataSource.selloutPeta()), opt(DataSource.selloutMonthly()), opt(DataSource.targetSellOut()), opt(DataSource.dataStatus()), opt(DataSource.selloutTa()),
       opt(DataSource.outstandingRingkas()), opt(DataSource.outstandingInfo()), opt(DataSource.dataFreshness()),
       opt(DataSource.stockHarian()),
     ]);
+    const kapal = await opt(DataSource.kapal());
     const last = String(siInfo?.data_sampai ?? '').slice(0, 10);
     const sellIn: SellInData | null = siRows && siRows.length && last
       ? { s: sellInRingkasan(siRows, siTarget ? sellInTargetsFor(siTarget, Number(last.slice(0, 4))) : null, last) } : null;
@@ -50,7 +51,7 @@ export default function Overview() {
     }
     const outstanding = outRows && outInfo?.posisi ? { recs: outRecs(outRows), posisi: String(outInfo.posisi).slice(0, 10) } : null;
     const stock = stockRows && stockRows.length ? stokRingkas(stockRows) : null;
-    return { sellIn, sellOut, outstanding, stock, };
+    return { sellIn, sellOut, outstanding, stock, kapal: kapal || null, status: status || null };
   }, []);
   if (load.error) return <ErrorBox error={load.error} />;
   if (!load.data) return <PageSkeleton />;
@@ -59,6 +60,7 @@ export default function Overview() {
     ...(load.data.sellOut ? ['transaksi' as const, 'dofas' as const, 'erp' as const] : []),
     ...(load.data.outstanding ? ['outstanding' as const] : []),
     ...(load.data.stock ? ['stock' as const] : []),
+    ...(load.data.kapal ? ['kapal' as const] : []),
   ];
   return <Body {...load.data} sources={sources} />;
 }
@@ -106,8 +108,9 @@ const baris = (b: Bulanan, per: Periode, lastMonth: number, cutDay: number, Y: n
 /** Selisih capaian terhadap laju, dalam poin persen dari target. Negatif = tertinggal. */
 const selisihLaju = (r: Baris) => (r.target > 0 ? (r.cur - r.laju) / r.target * 100 : null);
 
-function Body({ sellIn, sellOut, outstanding, stock, sources }: {
-  sellIn: SellInData | null; sellOut: SellOutData | null; outstanding: { recs: OutRec[]; posisi: string } | null; stock: StokRingkas | null; sources: DataSourceId[];
+function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
+  sellIn: SellInData | null; sellOut: SellOutData | null; outstanding: { recs: OutRec[]; posisi: string } | null; stock: StokRingkas | null;
+  kapal: Row[] | null; status: Row[] | null; sources: DataSourceId[];
 }) {
   const [kind, setKind] = useState<'ytd' | 'bulan'>('bulan');
   const si = sellIn?.s, so = sellOut?.s;
@@ -152,6 +155,64 @@ function Body({ sellIn, sellOut, outstanding, stock, sources }: {
     })).filter(r => (r.si && (r.si.target || r.si.cur)) || (r.so && (r.so.target || r.so.cur)) || (r.os && r.os.ton > 0));
   }, [si, so, out, perSi.kind, perSo.kind]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  /* ---------- stok cukup berapa hari: stok daerah / rata-rata sell out harian bulan penuh terakhir ---------- */
+  const hariStok = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!stock || !so) return m;
+    const bulan = so.cutDay < daysInMonth(so.Y, so.lastMonth) && so.lastMonth > 1 ? so.lastMonth - 1 : so.lastMonth;
+    const hari = bulan === so.lastMonth ? so.cutDay : daysInMonth(so.Y, bulan);
+    so.byRegion.forEach((b, n) => {
+      const d = SO_KE_DAERAH[n] || n, perHari = (b.cur[bulan] || 0) / Math.max(1, hari), st = stock.byDaerah.get(d);
+      if (st && perHari > 0) m.set(d, st.ton / perHari);
+    });
+    return m;
+  }, [stock, so]);
+  const totalHariStok = useMemo(() => {
+    if (!stock || !so) return null;
+    const bulan = so.cutDay < daysInMonth(so.Y, so.lastMonth) && so.lastMonth > 1 ? so.lastMonth - 1 : so.lastMonth;
+    const hari = bulan === so.lastMonth ? so.cutDay : daysInMonth(so.Y, bulan);
+    const perHari = (so.total.cur[bulan] || 0) / Math.max(1, hari);
+    return perHari > 0 ? stock.ton / perHari : null;
+  }, [stock, so]);
+
+  /* ---------- barang di kapal ---------- */
+  const laut = useMemo(() => {
+    if (!kapal) return null;
+    const today = todayWIB();
+    const aktif = kapal.filter(r => r.tahap === 'd_berlayar' || r.tahap === 'e_bongkar');
+    const telat = kapal.filter(r => r.tahap === 'd_berlayar' && r.perkiraan_tiba && String(r.perkiraan_tiba).slice(0, 10) < today);
+    const bongkarLama = kapal.filter(r => r.tahap === 'e_bongkar' && r.tiba && (Date.parse(today) - Date.parse(String(r.tiba).slice(0, 10))) / 864e5 > 7);
+    const ton = aktif.reduce((a, r) => a + Number(r.ton_os || 0), 0);
+    return { kapal: aktif.length, ton, adaTon: kapal.some(r => r.ton != null), telat, bongkarLama };
+  }, [kapal]);
+
+  /* ---------- perlu perhatian: hal yang butuh tindakan, paling penting dulu ---------- */
+  const perhatian = useMemo(() => {
+    const out2: { teks: string; ke: string; nada: 'red' | 'amber' }[] = [];
+    // laju tidak dinilai kalau datanya sendiri tertinggal: yang perlu dikejar datanya dulu
+    const basi = (src: string) => freshnessOf((status || []).find(r => r.sumber === src)).level === 'bad';
+    const siBasi = !!status && basi('sellin'), soBasi = !!status && basi('transaksi');
+    daerah.forEach(d => {
+      const a = d.si ? selisihLaju(d.si) : null, b = d.so ? selisihLaju(d.so) : null;
+      const teks = (jenis: string, r: Baris) => `${d.nama}: ${jenis} baru ${fmt(r.cur / r.target * 100, 0)}% target, seharusnya ±${fmt(r.laju / r.target * 100, 0)}% s.d. hari data`;
+      if (!siBasi && d.si && a != null && a < -TOL * 2) out2.push({ teks: teks('sell in', d.si), ke: 'sell-in-bnn', nada: a < -20 ? 'red' : 'amber' });
+      if (!soBasi && d.so && b != null && b < -TOL * 2) out2.push({ teks: teks('sell out', d.so), ke: 'sell-out-bnn', nada: b < -20 ? 'red' : 'amber' });
+      const h = hariStok.get(d.nama);
+      if (h != null && h < 7) out2.push({ teks: `${d.nama}: stok hanya cukup ±${fmt(h, 0)} hari`, ke: 'stock', nada: h < 3 ? 'red' : 'amber' });
+      if (d.os && d.os.lewat > 0) out2.push({ teks: `${d.nama}: ${fmtTon(d.os.lewat)} ton pesanan ke pabrik lewat estimasi kirim`, ke: 'outstanding-do', nada: 'amber' });
+    });
+    laut?.telat.forEach(r => out2.push({ teks: `${String(r.kode)}: kapal ${String(r.kapal || r.schedule_code)} melewati perkiraan tiba ${fmtDate(String(r.perkiraan_tiba).slice(0, 10))}`, ke: 'stock', nada: 'amber' }));
+    laut?.bongkarLama.forEach(r => out2.push({ teks: `${String(r.kode)}: kapal ${String(r.kapal || r.schedule_code)} bongkar lebih dari 7 hari (tiba ${fmtDate(String(r.tiba).slice(0, 10))})`, ke: 'stock', nada: 'amber' }));
+    (status || []).forEach(r => {
+      const f = freshnessOf(r);
+      if (f.level === 'bad') out2.push({
+        teks: `Data ${String(r.nama)} ${f.keadaan.toLowerCase()} (s.d. ${f.sampai || '–'})${r.sumber === 'transaksi' ? ' — laju sell out belum bisa dinilai' : r.sumber === 'sellin' ? ' — laju sell in belum bisa dinilai' : ''}`,
+        ke: 'kelola-data', nada: r.sumber === 'transaksi' || r.sumber === 'sellin' ? 'red' : 'amber',
+      });
+    });
+    return out2.sort((x, y) => (x.nada === y.nada ? 0 : x.nada === 'red' ? -1 : 1));
+  }, [daerah, hariStok, laut, status]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   // toko aktif bulan terakhir sell out (baris distributor, tanpa subdist)
   const ta = so?.ta ? { m: so.taMonth, day: so.taDay, cur: so.ta.cur[so.taMonth], target: so.ta.target[so.taMonth], prev: so.ta.prevSame[so.taMonth] } : null;
 
@@ -160,11 +221,13 @@ function Body({ sellIn, sellOut, outstanding, stock, sources }: {
 
   return (
     <>
-      <PageHeader title="Overview" status={sources.length ? <DataBadge source={sources} /> : undefined} />
+      <PageHeader title="Ringkasan" status={sources.length ? <DataBadge source={sources} /> : undefined} />
       <div className="pill-row mb-4" role="group" aria-label="Periode">
         <Chip active={kind === 'bulan'} onClick={() => setKind('bulan')}>Bulan berjalan</Chip>
         <Chip active={kind === 'ytd'} onClick={() => setKind('ytd')}>Tahun berjalan</Chip>
       </div>
+
+      <Perhatian items={perhatian} />
 
       {so && <DaerahHero rows={soRegions.map(r => ({ key: r.name, name: r.name, target: r.target, cur: r.cur, prev: r.prev }))} P={so.P} period={soLabel} kind={kind} />}
 
@@ -212,6 +275,8 @@ function Body({ sellIn, sellOut, outstanding, stock, sources }: {
                 <span className={cx('font-medium', stock.ton - stock.tonPrev > 0 ? 'text-green' : stock.ton - stock.tonPrev < 0 ? 'text-red' : '')}>{fmtSelisih(stock.ton - stock.tonPrev)} ton</span> vs {fmtDate(stock.prev!)}
               </div>
             )}
+            {totalHariStok != null && <div className="ov-sub" title="Stok dibagi rata-rata sell out harian bulan penuh terakhir"><span className="text-soft">Cukup untuk</span><span className={cx('font-medium', totalHariStok < 7 ? 'text-red' : '')}>±{fmt(totalHariStok, 0)} hari jual</span></div>}
+            {laut && laut.kapal > 0 && <div className="ov-sub"><span className="text-soft">Di kapal / bongkar</span><span className="font-medium">{laut.adaTon ? `${fmtTon(laut.ton)} ton · ` : ''}{fmt(laut.kapal)} kapal</span></div>}
             <Porsi items={JENIS_STOK.map(([j, l], i) => ({ label: l, nilai: stock.jenis[j] || 0, warna: ['#2E7D4F', '#7FB894', '#B9C1CC'][i] }))} />
           </Panel>
         )}
@@ -227,11 +292,13 @@ function Body({ sellIn, sellOut, outstanding, stock, sources }: {
                   <th colSpan={4} className="!text-center otb-sep">Sell in (ton){siLabel ? ` · ${siLabel}` : ''}</th>
                   <th colSpan={4} className="!text-center otb-sep">Sell out (ton){soLabel ? ` · ${soLabel}` : ''}</th>
                   <th colSpan={2} className="!text-center otb-sep">Outstanding DO (ton)</th>
+                  {stock && <th colSpan={2} className="!text-center otb-sep">Stok gudang</th>}
                 </tr>
                 <tr>
                   <th className="num otb-sep">Target</th><th className="num">Realisasi</th><th className="num">Capaian</th><th className="num">vs {si?.P ?? so?.P ?? ''}</th>
                   <th className="num otb-sep">Target</th><th className="num">Realisasi</th><th className="num">Capaian</th><th className="num">vs {so?.P ?? si?.P ?? ''}</th>
                   <th className="num otb-sep">Belum terkirim</th><th className="num">Lewat estimasi</th>
+                  {stock && <><th className="num otb-sep">Ton</th><th className="num" title="Stok dibagi rata-rata sell out harian bulan penuh terakhir">Cukup (hari)</th></>}
                 </tr>
               </thead>
               <tbody>
@@ -242,6 +309,7 @@ function Body({ sellIn, sellOut, outstanding, stock, sources }: {
                     <SelRingkas r={d.so} />
                     <td className="num font-mono otb-sep">{d.os && d.os.ton > 0 ? fmtTon(d.os.ton) : '–'}</td>
                     <td className={cx('num font-mono', d.os && d.os.lewat > 0 && 'text-red')}>{d.os && d.os.lewat > 0 ? fmtTon(d.os.lewat) : '–'}</td>
+                    {stock && <StokSel ton={stock.byDaerah.get(d.nama)?.ton} hari={hariStok.get(d.nama)} />}
                   </tr>
                 ))}
               </tbody>
@@ -253,6 +321,7 @@ function Body({ sellIn, sellOut, outstanding, stock, sources }: {
                     <SelRingkas r={soTot} />
                     <td className="num font-mono otb-sep">{out ? fmtTon(out.all.ton) : '–'}</td>
                     <td className={cx('num font-mono', out && out.all.lewat > 0 && 'text-red')}>{out && out.all.lewat > 0 ? fmtTon(out.all.lewat) : '–'}</td>
+                    {stock && <StokSel ton={stock.ton} hari={totalHariStok ?? undefined} />}
                   </tr>
                 </tfoot>
               )}
@@ -265,6 +334,38 @@ function Body({ sellIn, sellOut, outstanding, stock, sources }: {
         </Card>
       )}
     </>
+  );
+}
+
+/** Stok daerah dan perkiraan cukup berapa hari jual. */
+function StokSel({ ton, hari }: { ton?: number; hari?: number }) {
+  return (
+    <>
+      <td className="num font-mono otb-sep">{ton ? fmtTon(ton) : '–'}</td>
+      <td className={cx('num font-mono', hari != null && hari < 7 && 'text-red font-semibold')}>{hari != null ? fmt(hari, 0) : '–'}</td>
+    </>
+  );
+}
+
+/** Daftar hal yang butuh tindakan; kosong = semua aman. */
+function Perhatian({ items }: { items: { teks: string; ke: string; nada: 'red' | 'amber' }[] }) {
+  const { pageAllowed } = useAuth();
+  const [semua, setSemua] = useState(false);
+  if (!items.length) return <div className="card mb-4 text-[13.5px] flex items-center gap-2"><span aria-hidden="true" className="w-2 h-2 rounded-full bg-green" />Tidak ada yang perlu perhatian: semua daerah sesuai laju target, stok cukup, data terkini.</div>;
+  const tampil = semua ? items : items.slice(0, 6);
+  return (
+    <div className="card mb-4">
+      <h2 className="text-[15px] font-semibold">Perlu perhatian <span className="text-faint font-normal text-[12.5px]">· {fmt(items.length)} hal</span></h2>
+      <ul className="mt-2 grid gap-1.5 grid-cols-2 max-[900px]:grid-cols-1">
+        {tampil.map((it, i) => (
+          <li key={i} className="flex items-start gap-2 text-[13px]">
+            <span aria-hidden="true" className={cx('mt-1.5 w-2 h-2 rounded-full shrink-0', it.nada === 'red' ? 'bg-red' : 'bg-amber')} />
+            {pageAllowed(it.ke) ? <Link to={`/${it.ke}`} className="no-underline text-ink hover:text-accent-ink">{it.teks}</Link> : <span>{it.teks}</span>}
+          </li>
+        ))}
+      </ul>
+      {items.length > 6 && <button type="button" className="btn btn-sm mt-2" onClick={() => setSemua(x => !x)}>{semua ? 'Tampilkan 6 saja' : `Tampilkan semua ${fmt(items.length)}`}</button>}
+    </div>
   );
 }
 
