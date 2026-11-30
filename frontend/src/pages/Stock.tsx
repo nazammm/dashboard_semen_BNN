@@ -34,8 +34,9 @@ const urutProduk = (a: string, b: string) => {
   return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
 };
 
-export default function Stock() {
-  useDocTitle('Stok Gudang & Kapal');
+/** tertanam: tampil sebagai tab di halaman Logistik (tanpa judul halaman dan tanpa bagian kapal, yang punya tab sendiri). */
+export default function Stock({ tertanam = false }: { tertanam?: boolean }) {
+  useDocTitle(tertanam ? 'Logistik · Stok gudang' : 'Stok Gudang & Kapal');
   const load = useAsync(async () => {
     const [info, harian] = await Promise.all([DataSource.stockInfo(), DataSource.stockHarian()]);
     return { info, harian };
@@ -43,7 +44,7 @@ export default function Stock() {
   if (load.error) return <ErrorBox error={load.error} />;
   if (!load.data) return <PageSkeleton />;
   if (!load.data.info?.tanggal_terakhir) return <EmptyState />;
-  return <Body info={load.data.info} harian={load.data.harian} />;
+  return <Body info={load.data.info} harian={load.data.harian} tertanam={tertanam} />;
 }
 
 function EmptyState() {
@@ -62,7 +63,7 @@ function EmptyState() {
   );
 }
 
-function Body({ info, harian }: { info: Row; harian: Row[] }) {
+function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: boolean }) {
   const { canDownload } = useAuth();
   const dates = useMemo(() => [...new Set(harian.map(r => String(r.tanggal).slice(0, 10)))].sort().reverse(), [harian]);
   const [tgl, setTgl] = useState(() => String(info.tanggal_terakhir).slice(0, 10));
@@ -136,12 +137,19 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
 
   return (
     <>
+      {tertanam ? (
+        <p className="text-soft text-[13px] mb-3">
+          Stok gudang distributor dari ERP. Posisi {fmtDate(tgl)}{prevLabel ? `, dibanding ${prevLabel}` : ''} · data {fmt(info.jumlah_tanggal)} tanggal
+          ({fmtDate(String(info.tanggal_awal).slice(0, 10))} s.d. {fmtDate(String(info.tanggal_terakhir).slice(0, 10))})
+        </p>
+      ) : (
       <PageHeader title="Stok Gudang &amp; Kapal" status={<DataBadge source="stock" />}>
         <p className="text-soft text-[13px] -mt-2">
           Posisi {fmtDate(tgl)}{prevLabel ? `, dibanding ${prevLabel}` : ''} · data {fmt(info.jumlah_tanggal)} tanggal
           ({fmtDate(String(info.tanggal_awal).slice(0, 10))} s.d. {fmtDate(String(info.tanggal_terakhir).slice(0, 10))})
         </p>
       </PageHeader>
+      )}
 
       <FilterBar label="Filter stok" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0">
         <Select label="Tanggal" value={tgl} onChange={e => setTgl(e.target.value)} style={{ minWidth: 140 }}
@@ -166,8 +174,8 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
         ))}
       </div>
 
-      <Card title={`Peta gudang, kapal, dan pengiriman · ${fmtDate(tgl)} · ${scope}`} className="mt-4">
-        <PetaAlur awal={['pelabuhan', 'kapal', 'gudang']} tanggal={tgl} jenisSemen={jenis} regionAwal={region} tinggi={480} />
+      <Card title={`Peta gudang · ${fmtDate(tgl)} · ${scope}`} className="mt-4">
+        <PetaAlur awal={tertanam ? ['gudang'] : ['pelabuhan', 'kapal', 'gudang']} tanggal={tgl} jenisSemen={jenis} regionAwal={region} tinggi={440} />
       </Card>
 
       <div className="flex items-baseline justify-between flex-wrap gap-2.5 mt-[38px] mb-3.5">
@@ -210,7 +218,7 @@ function Body({ info, harian }: { info: Row; harian: Row[] }) {
         </table>
       </TableWrap>
 
-      <Kapal region={region} totalStok={v.total} scope={scope} />
+      {!tertanam && <KapalBagian region={region} totalStok={v.total} scope={scope} />}
     </>
   );
 }
@@ -231,7 +239,7 @@ const TAHAP: Record<string, { label: string; cls: string }> = {
 const hariIni = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 const tglPendek = (v: unknown) => (v ? new Date(String(v).slice(0, 10) + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : '–');
 
-function Kapal({ region, totalStok, scope }: { region: string; totalStok: number; scope: string }) {
+export function KapalBagian({ region, totalStok, scope }: { region: string; totalStok: number; scope: string }) {
   const load = useAsync(async () => {
     const [kapal, waktu] = await Promise.all([DataSource.kapal(), DataSource.kapalWaktu()]);
     return { kapal, waktu };

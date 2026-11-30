@@ -98,7 +98,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthCtx>(() => ({
     session, login, logout,
-    pageAllowed: id => !!session && session.pages.includes(id),
+    // Stok Gudang & Kapal sudah digabung ke Logistik (lacak): hak salah satunya membuka keduanya
+    pageAllowed: id => !!session && (session.pages.includes(id) || ((id === 'lacak' || id === 'stock') && (session.pages.includes('lacak') || session.pages.includes('stock')))),
     canViewDetail: id => { const p = session?.pagePermissions[id]; return p ? !!p.can_view_detail : true; },
     canDownload: id => { const p = session?.pagePermissions[id]; return p ? !!p.can_download : true; },
   }), [session, login, logout]);

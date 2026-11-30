@@ -198,11 +198,11 @@ function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
       if (!siBasi && d.si && a != null && a < -TOL * 2) out2.push({ teks: teks('sell in', d.si), ke: 'sell-in-bnn', nada: a < -20 ? 'red' : 'amber' });
       if (!soBasi && d.so && b != null && b < -TOL * 2) out2.push({ teks: teks('sell out', d.so), ke: 'sell-out-bnn', nada: b < -20 ? 'red' : 'amber' });
       const h = hariStok.get(d.nama);
-      if (h != null && h < 7) out2.push({ teks: `${d.nama}: stok hanya cukup ±${fmt(h, 0)} hari`, ke: 'stock', nada: h < 3 ? 'red' : 'amber' });
+      if (h != null && h < 7) out2.push({ teks: `${d.nama}: stok hanya cukup ±${fmt(h, 0)} hari`, ke: 'lacak?tab=stok', nada: h < 3 ? 'red' : 'amber' });
       if (d.os && d.os.lewat > 0) out2.push({ teks: `${d.nama}: ${fmtTon(d.os.lewat)} ton pesanan ke pabrik lewat estimasi kirim`, ke: 'outstanding-do', nada: 'amber' });
     });
-    laut?.telat.forEach(r => out2.push({ teks: `${String(r.kode)}: kapal ${String(r.kapal || r.schedule_code)} melewati perkiraan tiba ${fmtDate(String(r.perkiraan_tiba).slice(0, 10))}`, ke: 'stock', nada: 'amber' }));
-    laut?.bongkarLama.forEach(r => out2.push({ teks: `${String(r.kode)}: kapal ${String(r.kapal || r.schedule_code)} bongkar lebih dari 7 hari (tiba ${fmtDate(String(r.tiba).slice(0, 10))})`, ke: 'stock', nada: 'amber' }));
+    laut?.telat.forEach(r => out2.push({ teks: `${String(r.kode)}: kapal ${String(r.kapal || r.schedule_code)} melewati perkiraan tiba ${fmtDate(String(r.perkiraan_tiba).slice(0, 10))}`, ke: 'lacak?tab=kapal', nada: 'amber' }));
+    laut?.bongkarLama.forEach(r => out2.push({ teks: `${String(r.kode)}: kapal ${String(r.kapal || r.schedule_code)} bongkar lebih dari 7 hari (tiba ${fmtDate(String(r.tiba).slice(0, 10))})`, ke: 'lacak?tab=kapal', nada: 'amber' }));
     (status || []).forEach(r => {
       const f = freshnessOf(r);
       if (f.level === 'bad') out2.push({
@@ -360,7 +360,7 @@ function Perhatian({ items }: { items: { teks: string; ke: string; nada: 'red' |
         {tampil.map((it, i) => (
           <li key={i} className="flex items-start gap-2 text-[13px]">
             <span aria-hidden="true" className={cx('mt-1.5 w-2 h-2 rounded-full shrink-0', it.nada === 'red' ? 'bg-red' : 'bg-amber')} />
-            {pageAllowed(it.ke) ? <Link to={`/${it.ke}`} className="no-underline text-ink hover:text-accent-ink">{it.teks}</Link> : <span>{it.teks}</span>}
+            {pageAllowed(it.ke.split('?')[0]) ? <Link to={`/${it.ke}`} className="no-underline text-ink hover:text-accent-ink">{it.teks}</Link> : <span>{it.teks}</span>}
           </li>
         ))}
       </ul>

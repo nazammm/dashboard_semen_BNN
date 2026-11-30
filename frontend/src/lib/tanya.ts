@@ -306,7 +306,7 @@ export async function jawab(tanya: string, ctx: TanyaCtx): Promise<Jawaban> {
     const baris = [...map.entries()].map(([label, nilai], i) => ({ label, nilai, urutan: i }));
     const konteks = `${p.jenis ? JENIS_LABEL[p.jenis] + ' ' : ''}${p.regions.length ? p.regions.join(', ') + ' ' : ''}per ${kapan}`;
     const paham = ['Stok semen', ...(p.regions.length ? [p.regions.join(', ')] : ['Semua region']), ...(p.jenis ? [JENIS_LABEL[p.jenis]] : []), `Posisi ${kapan}`, ...(p2.dimensi ? [`Per ${p2.dimensi === 'jenis' ? 'jenis' : 'region'}`] : [])];
-    return susun(p2, baris, konteks, catatan, paham, { to: '/stock', label: 'Buka Stock Semen' });
+    return susun(p2, baris, konteks, catatan, paham, { to: '/lacak?tab=stok', label: 'Buka stok gudang' });
   }
 
   /* ---------- sell in ---------- */
