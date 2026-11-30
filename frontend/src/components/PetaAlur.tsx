@@ -1,0 +1,359 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import L from 'leaflet';
+import { DataSource, latestPeriod } from '../lib/data';
+import { useAsync } from '../lib/hooks';
+import { useAuth } from '../lib/auth';
+import { addBasemap } from '../lib/basemap';
+import { fmt } from '../lib/format';
+import { fmtDate } from '../lib/dates';
+import { todayWIB } from './DataStatus';
+import type { Row } from '../lib/types';
+import { ErrorBox, cx } from './ui';
+
+/* ============================================================================
+   Peta alur barang: pabrik / terminal Indocement → truk → pelabuhan / gudang distributor → kapal → gudang → toko.
+   - Titik pabrik, terminal, gudang Indocement, pelabuhan: sementrack.titik_peta (31_peta_alur.sql), dicocokkan dengan
+     kata kunci terpanjang yang ada di nama (asal / tujuan TIRO, pelabuhan kapal ERP).
+   - Gudang distributor + stok: v_stock_peta (titik dari gudang_lokasi). Arus truk: v_arus_kirim (TIRO 30 hari).
+   - Kapal: v_kapal; posisi berlayar = perkiraan menurut waktu (berangkat → perkiraan tiba), bukan GPS.
+   - Toko: dashboard_toko_monthly_v2 bulan terakhir, dimuat hanya saat lapisan Toko dinyalakan.
+============================================================================ */
+
+/** Kode distributor dashboard (transaksi J028) → kode ERP. */
+const KODE_ERP: Record<string, string> = {
+  BMM: '6984', PM: '6981', PTK: '1001P', KTP: '1001K', CBS: '4708', NSA: '6987', PKB: '9575', INSA: '4094', 'INSA-E': '4094E',
+  JMB: '9757', BKP: '6980', GMD: '6983', NC: '4403', NCB: '4403B',
+};
+const n = (v: unknown) => (v == null || v === '' ? 0 : Number(v) || 0);
+const fmtTon = (t: number) => fmt(t, Math.abs(t) < 10 && t % 1 ? 1 : 0);
+const norm = (s: unknown) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const esc = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+type LL = [number, number];
+
+const IKON: Record<string, { warna: string; svg: string; label: string }> = {
+  pabrik: { warna: '#6B4FA0', label: 'Pabrik / terminal Indocement',
+    svg: '<path d="M3 20V10l5 3V10l5 3V6h3v14z"/><path d="M17 20V4h3v16"/><path d="M2 20h20"/>' },
+  pelabuhan: { warna: '#2E6FA0', label: 'Pelabuhan',
+    svg: '<circle cx="12" cy="5" r="2"/><path d="M12 7v13"/><path d="M5 13a7 7 0 0 0 14 0"/><path d="M8 10h8"/>' },
+  gudang: { warna: '#2E7D4F', label: 'Gudang distributor',
+    svg: '<path d="M3 10 12 5l9 5v10H3z"/><path d="M7 20v-6h10v6M7 17h10"/>' },
+  kapal: { warna: '#1D5F8A', label: 'Kapal',
+    svg: '<path d="M3 15h18l-2.5 4.5h-13z"/><path d="M6 15V9h9l3 6"/><path d="M9 9V5h3v4"/>' },
+  laut: { warna: '#3A8FB7', label: 'Kiriman laut pabrik (30 hari)',
+    svg: '<path d="M3 15h18l-2.5 4.5h-13z"/><path d="M6 15V9h9l3 6"/><path d="M9 9V5h3v4"/>' },
+  truk: { warna: '#C07A12', label: 'Truk dari pabrik (30 hari)',
+    svg: '<path d="M2 7h11v9H2z"/><path d="M13 10h4l3 3v3h-7"/><circle cx="6" cy="17.5" r="1.6"/><circle cx="16.5" cy="17.5" r="1.6"/>' },
+  toko: { warna: '#B23A48', label: 'Toko (bulan terakhir)',
+    svg: '<path d="M4 9h16l-1-4H5z"/><path d="M5 9v11h14V9"/><path d="M9 20v-5h6v5"/>' },
+};
+
+function ikon(jenis: keyof typeof IKON, ukuran = 26, kelas = '', redup = false) {
+  const k = IKON[jenis];
+  return L.divIcon({
+    className: cx('pa-ikon', kelas, redup && 'pa-redup'),
+    iconSize: [ukuran, ukuran], iconAnchor: [ukuran / 2, ukuran / 2],
+    html: `<span style="background:${k.warna};width:${ukuran}px;height:${ukuran}px"><svg viewBox="0 0 24 24" width="${Math.round(ukuran * 0.62)}" height="${Math.round(ukuran * 0.62)}" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${k.svg}</svg></span>`,
+  });
+}
+
+/** Titik dengan kata kunci terpanjang yang ada di nama. */
+function cocokTitik(nama: unknown, titik: Row[], jenis?: string[]): Row | null {
+  const t = norm(nama);
+  if (!t) return null;
+  let best: Row | null = null, panjang = 0;
+  titik.forEach(p => {
+    if (jenis && !jenis.includes(String(p.jenis))) return;
+    const k = norm(p.kata_kunci);
+    if (k && t.includes(k) && k.length > panjang) { best = p; panjang = k.length; }
+  });
+  return best;
+}
+const ll = (r: Row | null | undefined): LL | null => (r && r.lat != null && r.lng != null ? [Number(r.lat), Number(r.lng)] : null);
+
+type Lapisan = 'pabrik' | 'pelabuhan' | 'gudang' | 'kapal' | 'laut' | 'truk' | 'toko';
+const SEMUA: Lapisan[] = ['pabrik', 'truk', 'laut', 'pelabuhan', 'kapal', 'gudang', 'toko'];
+
+interface Gudang { kunci: string; nama: string; dist: string; daerah: string | null; region: string | null; ton: number; jenis: Record<string, number>; pos: LL | null }
+
+export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan', 'kapal', 'gudang'], tanggal, jenisSemen = 'all', regionAwal = 'all', tinggi = 520 }: {
+  awal?: Lapisan[]; tanggal?: string; jenisSemen?: string; regionAwal?: string; tinggi?: number;
+}) {
+  const { pageAllowed } = useAuth();
+  const dasar = useAsync(async () => {
+    const [titik, gudangTitik, arus, kapal, stok] = await Promise.all([
+      DataSource.titikPeta(), DataSource.gudangTitik(), DataSource.arusKirim(), DataSource.kapal(),
+      tanggal ? DataSource.stockPeta([tanggal]) : DataSource.stockPetaTerakhir(),
+    ]);
+    return { titik, gudangTitik, arus, kapal, stok };
+  }, [tanggal]);
+  const [lapisan, setLapisan] = useState<Set<Lapisan>>(new Set(awal));
+  const [region, setRegion] = useState(regionAwal);
+  const [dist, setDist] = useState('all');
+  useEffect(() => setRegion(regionAwal), [regionAwal]);
+  const tokoOn = lapisan.has('toko');
+  const toko = useAsync(async () => {
+    if (!tokoOn) return null;
+    const { year, month } = latestPeriod(await DataSource.monthlyTotals());
+    return { rows: await DataSource.tokoMonthly(year, month), year, month };
+  }, [tokoOn]);
+
+  /* ---------- susun objek peta ---------- */
+  const isi = useMemo(() => {
+    if (!dasar.data) return null;
+    const { titik, gudangTitik, arus, kapal, stok } = dasar.data;
+    const today = todayWIB();
+    const cocokDist = (d: unknown) => dist === 'all' || String(d ?? '').toUpperCase().startsWith(dist);
+    // gudang + stok
+    const per = new Map<string, Gudang>();
+    stok.forEach(r => {
+      if (jenisSemen !== 'all' && r.jenis !== jenisSemen) return;
+      const k = `${r.dist_code}|${r.gudang_kode}`;
+      const g = per.get(k) || { kunci: k, nama: String(r.gudang), dist: String(r.dist_code), daerah: r.daerah ? String(r.daerah) : null,
+        region: r.region ? String(r.region) : null, ton: 0, jenis: {}, pos: r.lat != null && r.lng != null ? [Number(r.lat), Number(r.lng)] as LL : null };
+      g.ton += n(r.ton); g.jenis[String(r.jenis)] = (g.jenis[String(r.jenis)] || 0) + n(r.ton);
+      per.set(k, g);
+    });
+    const semuaGudang = [...per.values()].filter(g => g.ton > 0.05);
+    const regionDist = new Map<string, string>();
+    semuaGudang.forEach(g => { if (g.region) regionDist.set(g.dist.replace(/[A-Z]$/, ''), g.region); });
+    const cocokRegion = (reg: unknown, d: unknown) => region === 'all' || reg === region || (!reg && regionDist.get(String(d ?? '').replace(/[A-Z]$/, '')) === region);
+    const gudang = semuaGudang.filter(g => cocokDist(g.dist) && cocokRegion(g.region, g.dist));
+    // gudang utama per distributor (dihitung, stok terbanyak) = tujuan cadangan
+    const utama = new Map<string, LL>();
+    [...semuaGudang].sort((a, b) => b.ton - a.ton).forEach(g => {
+      const d = g.dist.replace(/[A-Z]$/, '');
+      if (g.pos && g.daerah && !utama.has(d)) utama.set(d, g.pos);
+    });
+    gudangTitik.forEach(g => {
+      const d = String(g.dist_code).replace(/[A-Z]$/, '');
+      if (!utama.has(d) && !/VIRTUAL|TRANSIT/i.test(String(g.gudang))) utama.set(d, [Number(g.lat), Number(g.lng)]);
+    });
+    // arus truk
+    const rute = new Map<string, { dari: LL; ke: LL; asal: string; tujuan: string; ton: number; truk: number; kirim: number; dist: Set<string>; kePelabuhan: boolean }>();
+    let tonTanpaTitik = 0;
+    arus.filter(a => cocokDist(a.dist_code) && cocokRegion(null, a.dist_code)).forEach(a => {
+      const asal = cocokTitik(a.asal, titik, ['pabrik', 'terminal', 'gudang_itp']);
+      const tujuanTeks = String(a.tujuan ?? '');
+      if (/LOCO/i.test(tujuanTeks) && asal?.jenis === 'terminal') return;     // diambil sendiri di terminal
+      let ke: LL | null = null, kePelabuhan = false;
+      if (/PELABUHAN/i.test(tujuanTeks)) { ke = ll(cocokTitik(tujuanTeks, titik, ['pelabuhan'])); kePelabuhan = !!ke; }
+      if (!ke) {
+        const t = norm(tujuanTeks), d = String(a.dist_code ?? '');
+        const g = gudangTitik.filter(x => String(x.dist_code).startsWith(d) && norm(x.gudang).length >= 3 && t.includes(norm(x.gudang)))
+          .sort((x, y) => norm(y.gudang).length - norm(x.gudang).length)[0];
+        ke = g ? [Number(g.lat), Number(g.lng)] : utama.get(d) || null;
+      }
+      const dari = ll(asal);
+      if (!dari || !ke) { tonTanpaTitik += n(a.ton); return; }
+      if (Math.abs(dari[0] - ke[0]) + Math.abs(dari[1] - ke[1]) < 0.02) return;
+      const k = `${dari.join()}>${ke.join()}`;
+      const r = rute.get(k) || { dari, ke, asal: String(asal?.nama ?? a.asal), tujuan: tujuanTeks, ton: 0, truk: 0, kirim: 0, dist: new Set<string>(), kePelabuhan };
+      r.ton += n(a.ton); r.truk += n(a.truk); r.kirim += n(a.pengiriman); r.dist.add(String(a.dist_code));
+      rute.set(k, r);
+    });
+    // kapal
+    const kapalAktif = kapal.filter(k => ['b_terjadwal', 'c_muat', 'd_berlayar', 'e_bongkar'].includes(String(k.tahap)) && cocokDist(k.dist_code) && cocokRegion(k.region, k.dist_code))
+      .map(k => {
+        const dari = ll(cocokTitik(k.port_asal, titik, ['pelabuhan'])) || ll(cocokTitik('PRIOK', titik, ['pelabuhan']));
+        const ke = ll(cocokTitik(k.port_tujuan, titik, ['pelabuhan'])) || utama.get(String(k.dist_code).replace(/[A-Z]$/, '')) || null;
+        let f = 0;
+        if (k.tahap === 'e_bongkar') f = 1;
+        else if (k.tahap === 'd_berlayar') {
+          const a = Date.parse(String(k.berangkat || k.sandar || '').slice(0, 10)), b = Date.parse(String(k.perkiraan_tiba || '').slice(0, 10)), t = Date.parse(today);
+          f = a && b && b > a ? Math.min(0.92, Math.max(0.08, (t - a) / (b - a))) : 0.5;
+        }
+        const telat = k.tahap === 'd_berlayar' && k.perkiraan_tiba && String(k.perkiraan_tiba).slice(0, 10) < today;
+        return { k, dari, ke, f, telat };
+      }).filter(x => x.dari && x.ke);
+    const regions = [...new Set([...semuaGudang.map(g => g.region), ...kapal.map(k => k.region)].filter(Boolean) as string[])].sort();
+    const dists = [...new Set([...semuaGudang.map(g => g.dist.replace(/[A-Z]$/, '')), ...arus.map(a => String(a.dist_code)), ...kapal.map(k => String(k.dist_code))].filter(Boolean))].sort();
+    const ruteArr = [...rute.values()].sort((a, b) => b.ton - a.ton);
+    const pelabuhanDipakai = new Set<string>();
+    ruteArr.forEach(r => r.kePelabuhan && pelabuhanDipakai.add(r.ke.join()));
+    kapalAktif.forEach(x => { pelabuhanDipakai.add(x.dari!.join()); pelabuhanDipakai.add(x.ke!.join()); });
+    return {
+      titik, gudang, rute: ruteArr, kapal: kapalAktif, regions, dists, tonTanpaTitik, pelabuhanDipakai, cocokDist, cocokRegion,
+      tanpaTitik: gudang.filter(g => !g.pos && g.daerah),
+      tanggalStok: stok[0] ? String(stok[0].tanggal).slice(0, 10) : null,
+    };
+  }, [dasar.data, region, dist, jenisSemen]);
+
+  /* ---------- peta ---------- */
+  const el = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const grup = useRef<Record<string, L.LayerGroup>>({});
+  const truk = useRef<{ m: L.Marker; dari: LL; ke: LL; dur: number; off: number }[]>([]);
+  const sudahPas = useRef('');
+
+  useEffect(() => {
+    if (!el.current || mapRef.current) return;
+    const map = L.map(el.current, { scrollWheelZoom: false, preferCanvas: true, zoomControl: false, zoomSnap: 0.25 }).setView([-2.5, 104.5], 5);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    addBasemap(map);
+    map.on('focus click', () => map.scrollWheelZoom.enable());
+    map.on('blur mouseout', () => map.scrollWheelZoom.disable());
+    SEMUA.forEach(k => { grup.current[k] = L.layerGroup().addTo(map); });
+    mapRef.current = map;
+    return () => { map.remove(); mapRef.current = null; grup.current = {}; sudahPas.current = ''; };
+  }, [isi === null]);
+
+  // gambar ulang saat data / filter berubah
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !isi) return;
+    Object.values(grup.current).forEach(g => g.clearLayers());
+    truk.current = [];
+    const G = grup.current;
+    // pabrik / terminal / gudang Indocement
+    isi.titik.filter(t => t.jenis !== 'pelabuhan').forEach(t => {
+      L.marker([Number(t.lat), Number(t.lng)], { icon: ikon('pabrik', t.jenis === 'pabrik' ? 32 : 24), zIndexOffset: 500 })
+        .bindTooltip(esc(t.nama), { direction: 'top', offset: [0, -14] }).addTo(G.pabrik);
+    });
+    // pelabuhan yang dipakai (kirim pabrik / kapal)
+    isi.titik.filter(t => t.jenis === 'pelabuhan' && isi.pelabuhanDipakai.has(`${Number(t.lat)},${Number(t.lng)}`)).forEach(t => {
+      L.marker([Number(t.lat), Number(t.lng)], { icon: ikon('pelabuhan', 22), zIndexOffset: 300 })
+        .bindTooltip(`${esc(t.nama)}${Number(t.perkiraan) ? ' <span style="color:#8a94a3">(titik perkiraan)</span>' : ''}`, { direction: 'top', offset: [0, -12] }).addTo(G.pelabuhan);
+    });
+    // arus dari pabrik: ke pelabuhan tujuan = kiriman laut (FAS, diangkut Indocement); selain itu truk lewat darat
+    const maks = Math.max(1, ...isi.rute.map(r => r.ton));
+    const bergerak = { truk: 0, laut: 0 };
+    isi.rute.forEach(r => {
+      const jenis: 'truk' | 'laut' = r.kePelabuhan ? 'laut' : 'truk';
+      L.polyline([r.dari, r.ke], { color: IKON[jenis].warna, weight: 1.5 + 6 * Math.sqrt(r.ton / maks), opacity: jenis === 'laut' ? 0.35 : 0.45,
+        lineCap: 'round', dashArray: jenis === 'laut' ? '2 8' : undefined })
+        .bindTooltip(`<b>${esc(r.asal)}</b> → ${esc(r.tujuan)}<br>${fmtTon(r.ton)} ton · ${fmt(r.kirim)} pengiriman${jenis === 'truk' ? ` · ${fmt(r.truk)} truk` : ''} (30 hari)<br>distributor ${esc([...r.dist].join(', '))}`, { sticky: true })
+        .addTo(G[jenis]);
+      // ikon bergerak hanya untuk rute terbesar, supaya peta tidak penuh
+      if (bergerak[jenis] >= (jenis === 'truk' ? 10 : 8) || r.ton < maks * 0.03) return;
+      bergerak[jenis]++;
+      const km = map.distance(r.dari, r.ke) / 1000;
+      const m = L.marker(r.dari, { icon: ikon(jenis, jenis === 'truk' ? 20 : 18, 'pa-gerak'), interactive: false, keyboard: false }).addTo(G[jenis]);
+      truk.current.push({ m, dari: r.dari, ke: r.ke, dur: Math.min(30, Math.max(8, km / (jenis === 'truk' ? 40 : 60))) * 1000, off: Math.random() });
+    });
+    // kapal
+    isi.kapal.forEach(({ k, dari, ke, f, telat }) => {
+      L.polyline([dari!, ke!], { color: IKON.kapal.warna, weight: 2, opacity: 0.55, dashArray: '6 6' }).addTo(G.kapal);
+      const pos: LL = [dari![0] + (ke![0] - dari![0]) * f, dari![1] + (ke![1] - dari![1]) * f];
+      const tahap = { b_terjadwal: 'Terjadwal', c_muat: 'Sedang muat', d_berlayar: 'Berlayar', e_bongkar: 'Bongkar' }[String(k.tahap)] || '';
+      L.marker(pos, { icon: ikon('kapal', 28, cx('pa-kapal', telat && 'pa-telat'), k.tahap === 'b_terjadwal'), zIndexOffset: 800 })
+        .bindPopup(`<b>${esc(k.kapal || k.schedule_code)}</b><br>${esc(k.kode)} · ${esc(tahap)}${telat ? ' <span style="color:#b42318">· lewat perkiraan tiba</span>' : ''}<br>${esc(k.port_asal)} → ${esc(k.port_tujuan)}<br>`
+          + `${k.ton_os != null ? `${fmtTon(n(k.ton_os))} ton belum diterima gudang<br>` : ''}`
+          + `${k.berangkat ? `berangkat ${fmtDate(String(k.berangkat).slice(0, 10))} · ` : k.est_muat ? `rencana muat ${fmtDate(String(k.est_muat).slice(0, 10))} · ` : ''}${k.perkiraan_tiba ? `perkiraan tiba ${fmtDate(String(k.perkiraan_tiba).slice(0, 10))}` : ''}`
+          + (k.tahap === 'd_berlayar' ? '<br><i style="color:#8a94a3">posisi diperkirakan dari waktu, bukan GPS</i>' : ''))
+        .bindTooltip(`${esc(k.kapal || k.schedule_code)} · ${esc(tahap)}`, { direction: 'top', offset: [0, -14] })
+        .addTo(G.kapal);
+    });
+    // gudang
+    isi.gudang.filter(g => g.pos).forEach(g => {
+      const rinci = Object.entries(g.jenis).filter(([, t]) => t > 0.05).map(([j, t]) => `${esc(j)}: ${fmtTon(t)} ton`).join('<br>');
+      L.marker(g.pos!, { icon: ikon('gudang', g.daerah ? 24 : 18, '', !g.daerah), zIndexOffset: 400 })
+        .bindPopup(`<b>${esc(g.nama)}</b> <span style="color:#6b7280">· ${esc(g.dist)}</span><br>${g.daerah ? `Daerah ${esc(g.daerah)}` : '<i>Tidak dihitung ke stok daerah (transit / virtual)</i>'}<br><b>${fmtTon(g.ton)}</b> ton<br>${rinci}`)
+        .addTo(G.gudang);
+      if (g.daerah) L.marker(g.pos!, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'peta-label', iconSize: [0, 0], iconAnchor: [-16, 9], html: `<span>${esc(g.daerah)}</span><b>${fmtTon(g.ton)} t</b>` }) }).addTo(G.gudang);
+    });
+    // toko
+    if (toko.data) {
+      const rows = toko.data.rows.filter(t => {
+        if (!Number(t.latitude) || !Number(t.longitude) || n(t.total_qty) <= 0) return false;
+        const erp = KODE_ERP[String(t.dist_code).toUpperCase()] || String(t.dist_code);
+        return isi.cocokDist(erp) && isi.cocokRegion(null, erp);
+      });
+      rows.forEach(t => {
+        L.circleMarker([Number(t.latitude), Number(t.longitude)], { radius: 3, weight: 0, fillColor: IKON.toko.warna, fillOpacity: 0.55 })
+          .bindTooltip(`${esc(t.cust_name)} · ${esc(t.dist_name || t.dist_code)}`, { direction: 'top' }).addTo(G.toko);
+      });
+    }
+    SEMUA.forEach(k => { if (lapisan.has(k)) G[k].addTo(map); else G[k].remove(); });
+    const kunciPas = `${region}|${dist}`;
+    const perluPas = sudahPas.current !== kunciPas;
+    sudahPas.current = kunciPas;
+    // ukuran peta dihitung ulang dulu, baru pas ke tujuan barang (gudang, kapal, ujung rute) setiap saringan berubah
+    setTimeout(() => {
+      map.invalidateSize();
+      if (!perluPas) return;
+      const titik: LL[] = [...isi.gudang.filter(g => g.pos && g.daerah).map(g => g.pos!), ...isi.kapal.map(x => x.ke!), ...isi.rute.map(r => r.ke)];
+      if (titik.length) map.fitBounds(L.latLngBounds(titik), { padding: [40, 40], maxZoom: 9 });
+    }, 60);
+  }, [isi, toko.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // nyala / matikan lapisan tanpa menggambar ulang
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    SEMUA.forEach(k => { const g = grup.current[k]; if (!g) return; if (lapisan.has(k)) g.addTo(map); else g.remove(); });
+  }, [lapisan]);
+
+  // truk bergerak (berhenti kalau tab tidak terlihat atau pengguna minta gerak dikurangi)
+  useEffect(() => {
+    if (!lapisan.has('truk') && !lapisan.has('laut')) return;
+    const diam = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let id = 0;
+    const jalan = (t: number) => {
+      truk.current.forEach(x => {
+        const p = diam ? 0.5 : ((t / x.dur) + x.off) % 1;
+        x.m.setLatLng([x.dari[0] + (x.ke[0] - x.dari[0]) * p, x.dari[1] + (x.ke[1] - x.dari[1]) * p]);
+      });
+      if (!diam && !document.hidden) id = requestAnimationFrame(jalan);
+      else if (!diam) id = window.setTimeout(() => (id = requestAnimationFrame(jalan)), 1000) as unknown as number;
+    };
+    id = requestAnimationFrame(jalan);
+    return () => { cancelAnimationFrame(id); clearTimeout(id); };
+  }, [isi, lapisan]);
+
+  const ubahLapisan = (k: Lapisan) => setLapisan(s => { const b = new Set(s); if (b.has(k)) b.delete(k); else b.add(k); return b; });
+  const ringkas = isi && {
+    berlayar: isi.kapal.filter(x => x.k.tahap === 'd_berlayar').length,
+    telat: isi.kapal.filter(x => x.telat).length,
+    tonTruk: isi.rute.filter(r => !r.kePelabuhan).reduce((a, r) => a + r.ton, 0),
+    tonLaut: isi.rute.filter(r => r.kePelabuhan).reduce((a, r) => a + r.ton, 0),
+    stok: isi.gudang.filter(g => g.daerah).reduce((a, g) => a + g.ton, 0),
+  };
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-2">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lapisan peta">
+          {SEMUA.map(k => (
+            <button key={k} type="button" onClick={() => ubahLapisan(k)} aria-pressed={lapisan.has(k)}
+              className={cx('pa-chip', lapisan.has(k) && 'pa-chip-on')} style={{ ['--c' as string]: IKON[k].warna }}>
+              <span className="pa-chip-titik" aria-hidden="true" />{IKON[k].label}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2 ml-auto">
+          {isi && isi.regions.length > 1 && (
+            <select aria-label="Region" value={region} onChange={e => setRegion(e.target.value)} className="!min-w-0">
+              <option value="all">Semua region</option>
+              {isi.regions.map(r => <option key={r} value={r}>{r}</option>)}
+            </select>
+          )}
+          {isi && isi.dists.length > 1 && (
+            <select aria-label="Distributor" value={dist} onChange={e => setDist(e.target.value)} className="!min-w-0">
+              <option value="all">Semua distributor</option>
+              {isi.dists.map(d => <option key={d} value={d}>{d}</option>)}
+            </select>
+          )}
+        </div>
+      </div>
+      {ringkas && (
+        <div className="text-[12.5px] text-soft mb-2">
+          Stok gudang {fmtTon(ringkas.stok)} ton{isi?.tanggalStok ? ` (${fmtDate(isi.tanggalStok)})` : ''} · dari pabrik 30 hari: truk {fmtTon(ringkas.tonTruk)} ton, laut {fmtTon(ringkas.tonLaut)} ton
+          · {fmt(ringkas.berlayar)} kapal berlayar{ringkas.telat ? <span className="text-red"> ({fmt(ringkas.telat)} lewat perkiraan tiba)</span> : ''}
+          {tokoOn && toko.data && <> · {fmt(toko.data.rows.filter(t => n(t.total_qty) > 0).length)} toko bertransaksi</>}
+          {tokoOn && toko.loading && <> · memuat toko…</>}
+        </div>
+      )}
+      {dasar.error && <ErrorBox error={dasar.error} />}
+      {!isi && !dasar.error && <div className="skel rounded-md" style={{ height: tinggi }} />}
+      {isi && <div ref={el} className="rounded-md overflow-hidden border border-line max-[700px]:!h-[380px]" style={{ height: tinggi }} role="region" aria-label="Peta alur barang" />}
+      {isi && (isi.tanpaTitik.length > 0 || isi.tonTanpaTitik > 1) && (
+        <p className="text-[12px] text-faint mt-2">
+          {isi.tanpaTitik.length > 0 && <>Gudang tanpa titik: {isi.tanpaTitik.map(g => `${g.nama} (${g.dist})`).join('; ')}. </>}
+          {isi.tonTanpaTitik > 1 && <>{fmtTon(isi.tonTanpaTitik)} ton kiriman pabrik belum tergambar karena asal / tujuannya belum punya titik. </>}
+          {pageAllowed('kelola-data') && <>Lengkapi di <Link to="/kelola-data?data=tabel">Kelola Data → Tabel</Link> (Lokasi gudang, Titik peta).</>}
+        </p>
+      )}
+    </div>
+  );
+}

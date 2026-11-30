@@ -349,6 +349,18 @@ a.alur-simpul:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.
 .tahapan li.selesai .tahapan-label{ color:#151A21; }
 .tahapan-tgl{ color:#4B5563; }
 .tahapan-ket{ color:#8A94A3; line-height:1.3; }
+.pa-ikon{ background:none; border:0; }
+.pa-ikon > span{ display:grid; place-items:center; border-radius:50%; border:2px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.28); }
+.pa-redup{ opacity:.55; }
+.pa-gerak > span{ box-shadow:0 1px 3px rgba(0,0,0,.25); }
+.pa-kapal > span{ animation:ayun 2.6s ease-in-out infinite; }
+.pa-telat > span{ outline:3px solid rgba(180,35,24,.55); outline-offset:1px; }
+@keyframes ayun{ 0%,100%{ transform:translateY(0) rotate(-3deg); } 50%{ transform:translateY(-3px) rotate(3deg); } }
+@media (prefers-reduced-motion: reduce){ .pa-kapal > span{ animation:none; } }
+.pa-chip{ display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid #D5DBE2; background:#fff; color:#6B7280; cursor:pointer; }
+.pa-chip-titik{ width:9px; height:9px; border-radius:50%; background:#CBD2DA; }
+.pa-chip-on{ color:#151A21; border-color:var(--c); background:color-mix(in srgb, var(--c) 8%, #fff); }
+.pa-chip-on .pa-chip-titik{ background:var(--c); }
 .peta-label{ white-space:nowrap; font-family:'IBM Plex Sans',sans-serif; font-size:11px; line-height:1.15; color:#1f2a33; text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff; pointer-events:none; }
 .peta-label span{ display:block; color:#4b5563; }
 .peta-label b{ font-size:12.5px; font-weight:600; }
