@@ -93,7 +93,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.01.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.01.3"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -1112,18 +1112,19 @@ JS_INQUIRY = r"""async (arg) => {
     if (/name="(txt)?username"|id="password"/i.test(t)) throw new Error('Sesi ERP habis (halaman login)');
     return P(t);
   }
-  const grid = (dd, uji) => {
+  // cid: kolom terakhir tambahan = nomor detail (?cmd=edit&cid=) dari tautan di baris, untuk membuka detail voyage
+  const grid = (dd, uji, cid) => {
     const t = [...dd.querySelectorAll('table')].filter(t => !t.querySelector('table') && [...t.rows].some(r => uji(r)))
       .sort((a, b) => b.rows.length - a.rows.length)[0];
-    return t ? [...t.rows].filter(uji).map(r => [...r.cells].map(parts)) : [];
+    return t ? [...t.rows].filter(uji).map(r => { const c = [...r.cells].map(parts); if (cid) c.push([(/cid=(\d+)/i.exec(r.innerHTML) || [])[1] || '']); return c; }) : [];
   };
-  async function semuaHalaman(url, dd, ubah, uji, catatan) {
-    let rows = grid(dd, uji);
+  async function semuaHalaman(url, dd, ubah, uji, catatan, cid) {
+    let rows = grid(dd, uji, cid);
     const n = el(dd, 'ddlPages')?.options.length || 1;
     for (let p = 1; p < n; p++) {
       const pg = el(dd, 'ddlPages');
       dd = await kirim(url, dd, { ...ubah, ddlPages: pg.options[p].value }, 'ddlPages', null);
-      rows = rows.concat(grid(dd, uji));
+      rows = rows.concat(grid(dd, uji, cid));
     }
     catatan.push(`${n} halaman`);
     return rows;
@@ -1176,11 +1177,35 @@ JS_INQUIRY = r"""async (arg) => {
         const ubah = { txtStartDate: bln };
         const dd = await kirim(url, base, ubah, null, 'btnSearch');
         const catatan = [];
-        for (const r of await semuaHalaman(url, dd, ubah, uji, catatan)) {
+        for (const r of await semuaHalaman(url, dd, ubah, uji, catatan, true)) {
           const [dist, vy] = [r[0][0] || '', r[0][1] || ''];
-          hasil.push([vy, dist.split(' - ')[0].trim(), (r[1] || []).join(' '), r[2][0] || '', r[2][1] || '', r[3][0] || '', r[3][1] || '',
+          const baris = [vy, dist.split(' - ')[0].trim(), (r[1] || []).join(' '), r[2][0] || '', r[2][1] || '', r[3][0] || '', r[3][1] || '',
                       r[4][0] || '', tgl(r[4][1]), tgl((r[5] || [])[0]), tgl((r[7] || [])[0]), tgl((r[8] || [])[0]), tgl((r[10] || [])[0]),
-                      tgl((r[11] || [])[0]), tgl((r[12] || [])[0])]);
+                      tgl((r[11] || [])[0]), tgl((r[12] || [])[0])];
+          // muatan voyage (semen / bukan): dari halaman Voyage Detail, hanya untuk voyage yang belum dikenal atau belum tiba
+          const cid = (r[r.length - 1] || [])[0];
+          const kenal = (arg.kenal || {})[vy.trim().toUpperCase()];
+          if (kenal && baris[11]) { baris.push(kenal[0], kenal[1]); }
+          else if (cid) {
+            try {
+              const det = await buka(`${url}?cmd=edit&cid=${cid}`);
+              const head = (t) => (t.rows[0]?.textContent || '').replace(/\s+/g, ' ');
+              let produk = [];
+              const tp = [...det.querySelectorAll('table')].find(t => !t.querySelector('table') && /Product Name/i.test(head(t)) && /Forwarding|PBM/i.test(head(t)));
+              if (tp) {
+                const i = [...tp.rows[0].cells].findIndex(c => /Product Name/i.test(c.textContent));
+                produk = [...tp.rows].slice(1).map(x => (x.cells[i]?.textContent || '').replace(/\s+/g, ' ').trim()).filter(x => x && !/Total/i.test(x));
+              }
+              if (!produk.length) {   // cadangan: tabel mutasi (kolom Product, ada kodenya)
+                const tm = [...det.querySelectorAll('table')].find(t => !t.querySelector('table') && /Product/i.test(head(t)) && /Warehouse/i.test(head(t)));
+                if (tm) produk = [...tm.rows].slice(1).map(x => (x.cells[0]?.textContent || '').replace(/\s+/g, ' ').trim()).filter(x => x && !/^TOTAL/i.test(x));
+              }
+              produk = [...new Set(produk)];
+              const semen = (x) => !/MORTAR|GRC|BOARD|PANEL|BATA/i.test(x) && /\b(PCC|OPC|PPC|SEMEN|CEMENT|RAJAWALI|TIGA ?RODA)\b|\bWC ?[@\d]|\((CMT|RJW|CWC)\d/i.test(x);
+              baris.push(produk.join('; '), produk.length ? (produk.some(semen) ? '1' : '0') : '');
+            } catch (e) { baris.push('', ''); }
+          } else baris.push('', '');
+          hasil.push(baris);
         }
         log.push(`voyage ${bln}: ${catatan.join(', ')}`);
       } catch (e) { log.push(`voyage ${bln} gagal: ${e.message}`); }
@@ -1237,6 +1262,23 @@ JS_INQUIRY = r"""async (arg) => {
 }"""
 
 
+KAPAL_PRODUK = DASAR / "kapal_produk.json"     # muatan per voyage (dari Voyage Detail), supaya detail tidak dibuka ulang
+
+
+def baca_kapal_produk() -> dict[str, list[str]]:
+    try:
+        return json.loads(KAPAL_PRODUK.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def simpan_kapal_produk(d: dict[str, list[str]]) -> None:
+    try:
+        KAPAL_PRODUK.write_text(json.dumps(d, ensure_ascii=False, indent=0), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def bulan_erp(d: date) -> str:
     return f"{BULAN_ERP[d.month - 1]} {d.year}"
 
@@ -1272,7 +1314,15 @@ def ambil_inquiry(pw, tampil: bool, hari: date, stok: bool, kapal: bool, kapal_b
                 bulan_v.insert(0, (bulan_v[0] - timedelta(days=1)).replace(day=1))
             if kapal_bulan > 2:
                 print(f"  Kapal: riwayat {len(bulan_v)} bulan sejak {bulan_v[0]:%m/%Y}")
-            v = page.evaluate(JS_INQUIRY, {"jenis": "voyage", "bulan": [bulan_erp(b) for b in bulan_v]})
+            kenal = baca_kapal_produk()
+            v = page.evaluate(JS_INQUIRY, {"jenis": "voyage", "bulan": [bulan_erp(b) for b in bulan_v], "kenal": kenal})
+            for x in v["rows"]:
+                if len(x) > 16 and x[0] and x[15]:
+                    kenal[x[0].strip().upper()] = [x[15], x[16]]
+            simpan_kapal_produk(kenal)
+            bukan = sum(1 for x in v["rows"] if len(x) > 16 and x[16] == "0")
+            if bukan:
+                print(f"  Kapal: {bukan} voyage bukan muatan semen (mis. GRC), tidak ditampilkan di web")
             j = page.evaluate(JS_INQUIRY, {"jenis": "jadwal", "bulan": [bulan_erp(b) for b in (bulan_v[1:] if kapal_bulan <= 2 else bulan_v)] + [bulan_erp(depan)]})
             rentang = [(tanggal_erp_inq(awal), tanggal_erp_inq(hari))]
             if hari.day <= 10:
