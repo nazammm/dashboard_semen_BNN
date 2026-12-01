@@ -107,7 +107,6 @@ const TAMPILAN: { id: string; label: string; ket: string; lapisan: Lapisan[] }[]
   { id: 'langsung', label: 'Pabrik → Toko', ket: 'Kiriman langsung dari pabrik / terminal / pelabuhan ke toko 30 hari: pesanan TIRO tipe Toko / Project dan DO dari gudang virtual (gudang virtual dilewati, tidak digambar). Titik = toko penerima', lapisan: ['pabrik', 'langsung'] },
   { id: 'kapal', label: 'Kapal', ket: 'Kapal terjadwal, muat, berlayar, dan bongkar menuju gudang distributor', lapisan: ['pelabuhan', 'kapal', 'gudang'] },
   { id: 'toko', label: 'Gudang → Toko', ket: 'Kiriman gudang distributor ke toko 30 hari (J073) dan toko yang bertransaksi', lapisan: ['gudang', 'antar', 'toko'] },
-  { id: 'semua', label: 'Semua', ket: 'Seluruh alur dari pabrik sampai toko', lapisan: ['pabrik', 'truk', 'laut', 'pelabuhan', 'kapal', 'gudang', 'langsung', 'antar'] },
 ];
 
 interface Gudang { kunci: string; nama: string; dist: string; daerah: string | null; region: string | null; ton: number; jenis: Record<string, number>; pos: LL | null }

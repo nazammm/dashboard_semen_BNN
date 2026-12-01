@@ -19,32 +19,28 @@ const ICONS = {
   truk: '<path d="M2.5 6.5h11v9h-11z"/><path d="M13.5 9.5h4l3 3.2v2.8h-7"/><circle cx="6.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/>',
 };
 
-// Dikelompokkan menurut pertanyaan stakeholder: berapa terjual → apakah barang cukup → berapa biayanya → siapa tokonya.
+/** Semua halaman yang aksesnya diatur per akun (Kelola Akses), dikelompokkan seperti menu. id = id izin di server. */
 export const NAV_GROUPS = [
   { label: '', items: [
     { id: 'overview', label: 'Ringkasan', icon: ICONS.beranda },
     { id: 'tanya-data', label: 'Tanya Data', icon: ICONS.tanya },
   ] },
   { label: 'Penjualan', items: [
-    { id: 'sell-in-bnn', label: 'Sell In (ke distributor)', icon: ICONS.sellin },
-    { id: 'sell-out-bnn', label: 'Sell Out (ke toko)', icon: ICONS.sellout },
-    { id: 'beranda', label: 'Penjualan per Toko', icon: ICONS.daftar },
+    { id: 'sell-in-bnn', label: 'Sell In', icon: ICONS.sellin },
+    { id: 'sell-out-bnn', label: 'Sell Out', icon: ICONS.sellout },
     { id: 'rekap-harian', label: 'Rekap Harian', icon: ICONS.rekap },
+    { id: 'beranda', label: 'Penjualan per Toko', icon: ICONS.daftar },
+    { id: 'daftar-toko', label: 'Daftar Toko', icon: ICONS.daftar },
+    { id: 'peta-toko', label: 'Peta Toko', icon: ICONS.peta },
     { id: 'tim-sales', label: 'Tim Sales', icon: ICONS.timsales },
   ] },
-  { label: 'Logistik', items: [
-    { id: 'lacak', label: 'Logistik & Lacak', icon: ICONS.lacak },
+  { label: 'Operasional', items: [
+    { id: 'lacak', label: 'Logistik', icon: ICONS.lacak },
     { id: 'outstanding-do', label: 'Pesanan ke Pabrik (OS DO)', icon: ICONS.outstanding },
     { id: 'os-do-toko', label: 'Pesanan Toko (OS DO)', icon: ICONS.outstanding },
-  ] },
-  { label: 'Biaya & Harga', items: [
     { id: 'ongkos-kirim', label: 'Ongkos Kirim', icon: ICONS.truk },
     { id: 'efektivitas', label: 'Efektivitas Ongkos', icon: ICONS.efek },
     { id: 'harga-produk', label: 'Harga Produk', icon: ICONS.harga },
-  ] },
-  { label: 'Toko', items: [
-    { id: 'daftar-toko', label: 'Daftar Toko', icon: ICONS.daftar },
-    { id: 'peta-toko', label: 'Peta Toko', icon: ICONS.peta },
   ] },
   { label: 'Administrasi', items: [
     { id: 'kelola-data', label: 'Kelola Data', icon: ICONS.database },
@@ -52,6 +48,34 @@ export const NAV_GROUPS = [
     { id: 'interaksi-web', label: 'Interaksi Web', icon: ICONS.interaksi },
   ] },
 ];
+
+/**
+ * Menu: satu baris per pertanyaan, halaman sejenis jadi tab di dalamnya (hemat menu).
+ * tabs[].id = id halaman (izin). dalam = tab diatur halaman itu sendiri lewat ?tab= (Logistik), bukan rute terpisah.
+ */
+export interface MenuItem { key: string; label: string; icon: string; tabs: { id: string; label: string; to?: string }[]; dalam?: boolean }
+export const MENU: { label: string; items: MenuItem[] }[] = [
+  { label: '', items: [
+    { key: 'ringkasan', label: 'Ringkasan', icon: ICONS.beranda, tabs: [{ id: 'overview', label: 'Ringkasan' }] },
+    { key: 'tanya', label: 'Tanya Data', icon: ICONS.tanya, tabs: [{ id: 'tanya-data', label: 'Tanya Data' }] },
+  ] },
+  { label: 'Penjualan', items: [
+    { key: 'sellin', label: 'Sell In', icon: ICONS.sellin, tabs: [{ id: 'sell-in-bnn', label: 'Sell In' }] },
+    { key: 'sellout', label: 'Sell Out', icon: ICONS.sellout, tabs: [{ id: 'sell-out-bnn', label: 'Bulanan' }, { id: 'rekap-harian', label: 'Rekap harian' }] },
+    { key: 'toko', label: 'Toko', icon: ICONS.daftar, tabs: [{ id: 'beranda', label: 'Penjualan per toko' }, { id: 'daftar-toko', label: 'Daftar toko' }, { id: 'peta-toko', label: 'Peta toko' }] },
+    { key: 'sales', label: 'Tim Sales', icon: ICONS.timsales, tabs: [{ id: 'tim-sales', label: 'Tim Sales' }] },
+  ] },
+  { label: 'Operasional', items: [
+    { key: 'logistik', label: 'Logistik', icon: ICONS.lacak, dalam: true, tabs: [
+      { id: 'lacak', label: 'Logistik' }, { id: 'outstanding-do', label: 'Pesanan ke pabrik', to: '/lacak?tab=pabrik' }, { id: 'os-do-toko', label: 'Pesanan toko', to: '/lacak?tab=toko' }] },
+    { key: 'biaya', label: 'Biaya & Harga', icon: ICONS.truk, tabs: [{ id: 'ongkos-kirim', label: 'Ongkos kirim' }, { id: 'efektivitas', label: 'Efektivitas' }, { id: 'harga-produk', label: 'Harga produk' }] },
+  ] },
+  { label: '', items: [
+    { key: 'pengaturan', label: 'Pengaturan', icon: ICONS.kelola, tabs: [{ id: 'kelola-data', label: 'Kelola data' }, { id: 'kelola-akses', label: 'Akses akun' }, { id: 'interaksi-web', label: 'Interaksi web' }] },
+  ] },
+];
+/** Menu tempat sebuah halaman berada. */
+export const menuDari = (id: string) => MENU.flatMap(g => g.items).find(m => m.tabs.some(t => t.id === id));
 
 export const PAGE_LABEL: Record<string, string> = {
   ...Object.fromEntries(NAV_GROUPS.flatMap(g => g.items).map(p => [p.id, p.label])),

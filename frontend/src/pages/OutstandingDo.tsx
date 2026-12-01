@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChartConfiguration } from 'chart.js';
 import { DataSource, sellInTargetsFor } from '../lib/data';
-import { useAsync, useDocTitle } from '../lib/hooks';
+import { useAsync, useDocTitle, useBersama } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { COLORS, MONTHS_ID, chartSRSummary, fmt, fmtCompact, fmtIDR, fmtIDRCompact } from '../lib/format';
 import { addDays, addMonths, endOfMonth, fmtDate, fmtRange, isISO, startOfMonth, startOfYear, type DateRange } from '../lib/dates';
@@ -100,7 +100,7 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
   /* ---------- filter ---------- */
   const [region, setRegion] = useState('all');
   const [dist, setDist] = useState('all');
-  const [semen, setSemen] = useState('all');
+  const [semen, setSemen] = useBersama('semen', 'all');
   const [status, setStatus] = useState('open');
   /* rentang tanggal order: kosong = semua order */
   const { first, last } = useMemo(() => {
@@ -201,16 +201,17 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
         </p>
       </PageHeader>
 
-      <FilterBar label="Filter Outstanding DO" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0">
+      <FilterBar label="Filter Outstanding DO" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0"
+        lainAktif={status !== 'open' ? 1 : 0}
+        lain={<Select label="Status" value={status} onChange={e => setStatus(e.target.value)} style={{ minWidth: 150 }} options={STATUS_OPTS} />}>
+        <div className="min-w-[230px] max-[880px]:col-span-2 max-[880px]:min-w-0">
+          <DateRangePicker label="Periode order" value={range} onChange={setRange} min={first} max={last} presets={presets} allowClear placeholder="Semua tanggal order" />
+        </div>
         <Select label="Region" value={region} onChange={e => changeRegion(e.target.value)} style={{ minWidth: 130 }}
           options={[{ value: 'all', label: 'Semua Region' }, ...opts.regions.map(r => ({ value: r, label: r }))]} />
         <Select label="Distributor" value={dist} onChange={e => setDist(e.target.value)} className="min-w-[200px] max-[880px]:min-w-0"
           options={[{ value: 'all', label: 'Semua Distributor' }, ...opts.dists]} />
-        <Select label="Tipe Semen" value={semen} onChange={e => setSemen(e.target.value)} style={{ minWidth: 120 }} options={SEMEN_OPTS} />
-        <Select label="Status" value={status} onChange={e => setStatus(e.target.value)} style={{ minWidth: 150 }} options={STATUS_OPTS} />
-        <div className="min-w-[230px] max-[880px]:col-span-2 max-[880px]:min-w-0">
-          <DateRangePicker label="Tanggal order" value={range} onChange={setRange} min={first} max={last} presets={presets} allowClear placeholder="Semua tanggal order" />
-        </div>
+        <Select label="Tipe semen" value={semen} onChange={e => setSemen(e.target.value)} style={{ minWidth: 120 }} options={SEMEN_OPTS} />
         {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={resetFilter}>Reset filter</button>}
       </FilterBar>
 
