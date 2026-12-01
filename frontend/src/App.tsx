@@ -18,8 +18,9 @@ const pages: Record<string, ComponentType> = {
   'interaksi-web': lazy(() => import('./pages/InteraksiWeb')),
   'kelola-akses': lazy(() => import('./pages/KelolaAkses')),
   'sell-in-bnn': lazy(() => import('./pages/SellInBnn')),
-  'outstanding-do': lazy(() => import('./pages/OutstandingDo')),
-  'os-do-toko': lazy(() => import('./pages/OsDoToko')),
+  // Pesanan ke pabrik / toko sekarang tab di Logistik (izin halamannya tetap sendiri-sendiri)
+  'outstanding-do': () => <Navigate to="/lacak?tab=pabrik" replace />,
+  'os-do-toko': () => <Navigate to="/lacak?tab=toko" replace />,
   lacak: lazy(() => import('./pages/Lacak')),
   'harga-produk': lazy(() => import('./pages/HargaProduk')),
   'efektivitas': lazy(() => import('./pages/Efektivitas')),
@@ -31,7 +32,7 @@ const pages: Record<string, ComponentType> = {
 };
 
 function Guard() {
-  const { session, pageAllowed } = useAuth();
+  const { session } = useAuth();
   const loc = useLocation();
   if (!session) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   return <Layout />;
@@ -41,7 +42,8 @@ function Guard() {
 function PageGate({ id }: { id: string }) {
   const { session, pageAllowed } = useAuth();
   if (!session) return null;
-  if (!pageAllowed(id)) {
+  const boleh = id === 'lacak' ? ['lacak', 'outstanding-do', 'os-do-toko'].some(pageAllowed) : pageAllowed(id);
+  if (!boleh) {
     const home = ROLE_HOME[session.role].slice(1);
     const target = pageAllowed(home) ? home : ['overview', 'beranda'].find(p => pageAllowed(p)) ?? null;
     return target ? <Navigate to={'/' + target} replace /> : <ErrorBox error="Akun ini belum diberi akses ke halaman manapun. Hubungi admin." />;

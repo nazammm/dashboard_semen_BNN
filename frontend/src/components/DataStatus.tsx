@@ -194,8 +194,8 @@ export function DataStatusPanel() {
   const { pageAllowed } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
   // terlipat = satu baris titik warna (hemat tempat menu); pilihan diingat per browser
-  const [shown, setShown] = useState(() => { try { return localStorage.getItem('ds-side-open') !== '0'; } catch { return true; } });
-  const toggle = () => setShown(v => { try { localStorage.setItem('ds-side-open', v ? '0' : '1'); } catch { /* abaikan */ } return !v; });
+  const [shown, setShown] = useState(() => { try { return localStorage.getItem('ds-side-open2') === '1'; } catch { return false; } });
+  const toggle = () => setShown(v => { try { localStorage.setItem('ds-side-open2', v ? '0' : '1'); } catch { /* abaikan */ } return !v; });
   const rows = all?.filter(r => (SOURCE_PAGES[String(r.sumber)] || []).some(pageAllowed));
   if (!rows?.length) return null;
   const levels = rows.map(r => freshnessOf(r).level);
@@ -204,7 +204,10 @@ export function DataStatusPanel() {
     <div className="ds-side" aria-label="Status data">
       <button type="button" className="ds-side-title" aria-expanded={shown} onClick={toggle} title={shown ? 'Lipat' : 'Tampilkan status semua sumber data'}>
         <span>Status data</span>
-        {!shown && <span className="ds-side-dots" aria-label={LEVEL_LABEL[worst]}>{levels.map((l, i) => <i key={i} className={cx('ds-dot', `is-${l}`)} />)}</span>}
+        {!shown && (() => {
+          const telat = levels.filter(l => l !== 'good').length;
+          return <span className="ds-side-dots items-center" aria-label={LEVEL_LABEL[worst]}><i className={cx('ds-dot', `is-${worst}`)} />{telat ? `${telat} perlu dicek` : 'semua terkini'}</span>;
+        })()}
         <svg viewBox="0 0 24 24" aria-hidden="true" className={cx('w-3 h-3 ml-auto transition-transform', shown && 'rotate-180')}><path d="m6 15 6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
       </button>
       {shown && <ul>

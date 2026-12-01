@@ -55,7 +55,8 @@ Harga Loco (perkiraan nilai Outstanding DO): ERP Order Process -> Other Inquiry 
 (SLS_Price_Promo_Simulation.aspx), per PT (HARGA_DIST, bawaan 13 distributor) x produk CMT / RJW / CWC (HARGA_PRODUK).
 Semua baris tabel Basic and Additional Price disimpan dengan tipe kirim dan zonanya: LOCO GUDANG = harga ambil sendiri
 (perkiraan nilai OS DO), FRANCO ... = tarif ongkir per zona (Transport, Subsidi, Handling; dipakai halaman Ongkos Kirim).
-Berlaku Effective Date s.d. Expired Date. Tidak dicek per hari: dari tanggal awal (HARGA_DARI, bawaan 1 Januari) harga dibaca,
+Berlaku Effective Date s.d. Expired Date. Tidak dicek per hari: dari masa berlaku terakhir yang sudah terunggah per PT x produk harga dibaca
+(yang belum pernah: HARGA_MUNDUR hari ke belakang, bawaan 90),
 lalu lompat ke Expired Date terdekat + 1 hari, sampai tidak ada lagi baris yang berakhir (= semua masih berlaku). Jalan berikutnya mulai dari masa berlaku terakhir yang sudah terunggah (harga_loco.json), jadi biasanya
 satu kali Next per PT x produk. Hasil: HARGA_LOCO_<waktu>.csv di folder salinan, diupload ke Kelola Data -> Sell In BNN ->
 Harga Loco. Dari jadwal: paling sering sekali seminggu (HARGA_HARI).
@@ -92,7 +93,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.11.30.4"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.01.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -132,6 +133,7 @@ KONFIRMASI_JOB_DETIK = int(os.environ.get("KONFIRMASI_JOB_DETIK", "180"))
 COBA_MUNCUL = int(os.environ.get("COBA_MUNCUL", "2"))          # paling banyak 2 kali submit untuk yang tidak pernah muncul   # isi ulang: sekian job/laporan per putaran unduh-upload
 HARGA_HALAMAN = "SLS_Price_Promo_Simulation.aspx"
 HARGA_HARI = int(os.environ.get("HARGA_HARI", "7"))            # dari jadwal: harga Loco dibaca paling sering sekali seminggu
+HARGA_MUNDUR = int(os.environ.get("HARGA_MUNDUR", "90"))       # PT x produk yang belum pernah terbaca: mulai sekian hari ke belakang
 HARGA_MAKS_LOMPAT = 60                                          # pengaman: paling banyak sekian Next per PT x produk
 POLA_STATUS = re.compile(r"FINISH|PROCESS|QUEUE|WAIT|PENDING|RUNNING|ERROR|FAIL|CANCEL|DONE|SUCCESS", re.I)
 POLA_KODE = re.compile(r"^(J028B?|J073|J078|J082|ORDB\d+)$", re.I)
@@ -1243,7 +1245,7 @@ def tanggal_erp_inq(d: date) -> str:
     return f"{d.day:02d} {BULAN_ERP[d.month - 1]} {d.year}"
 
 
-def ambil_inquiry(pw, tampil: bool, hari: date, stok: bool, kapal: bool) -> tuple[list, dict, list[str]]:
+def ambil_inquiry(pw, tampil: bool, hari: date, stok: bool, kapal: bool, kapal_bulan: int = 2) -> tuple[list, dict, list[str]]:
     """Login ERP sekali, baca stok (kemarin + hari ini) dan/atau kapal. Kembali: (baris stok, data kapal, catatan)."""
     user = rahasia("ERP_USER", "User ERP")
     pwd = rahasia("ERP_PASS", "Password ERP (tidak tampil)", tersembunyi=True)
@@ -1264,8 +1266,14 @@ def ambil_inquiry(pw, tampil: bool, hari: date, stok: bool, kapal: bool) -> tupl
             awal = hari.replace(day=1)
             lalu = (awal - timedelta(days=1)).replace(day=1)
             depan = (awal + timedelta(days=32)).replace(day=1)
-            v = page.evaluate(JS_INQUIRY, {"jenis": "voyage", "bulan": [bulan_erp(lalu), bulan_erp(awal)]})
-            j = page.evaluate(JS_INQUIRY, {"jenis": "jadwal", "bulan": [bulan_erp(awal), bulan_erp(depan)]})
+            # biasanya 2 bulan (bulan lalu + bulan ini); --kapal-bulan 12 untuk mengisi riwayat pelayaran lama (sekali saja)
+            bulan_v = [awal]
+            while len(bulan_v) < max(2, kapal_bulan):
+                bulan_v.insert(0, (bulan_v[0] - timedelta(days=1)).replace(day=1))
+            if kapal_bulan > 2:
+                print(f"  Kapal: riwayat {len(bulan_v)} bulan sejak {bulan_v[0]:%m/%Y}")
+            v = page.evaluate(JS_INQUIRY, {"jenis": "voyage", "bulan": [bulan_erp(b) for b in bulan_v]})
+            j = page.evaluate(JS_INQUIRY, {"jenis": "jadwal", "bulan": [bulan_erp(b) for b in (bulan_v[1:] if kapal_bulan <= 2 else bulan_v)] + [bulan_erp(depan)]})
             rentang = [(tanggal_erp_inq(awal), tanggal_erp_inq(hari))]
             if hari.day <= 10:
                 rentang.insert(0, (tanggal_erp_inq(lalu), tanggal_erp_inq(awal - timedelta(days=1))))
@@ -2024,19 +2032,22 @@ def baca_harga_status() -> dict[str, str]:
         return {}
 
 
-def harga_kirim_siap() -> bool:
-    """Sudah pernah membaca ulang harga sejak 1 Januari dengan versi yang menyimpan tarif kirim (FRANCO) per zona."""
+def baca_harga_kirim() -> set[str]:
+    """PT|produk yang sudah terbaca dengan versi yang menyimpan tarif kirim (FRANCO) per zona.
+    Status lama (sebelum 2026.12.01) menyimpan satu tanda "kirim" untuk semua."""
     try:
-        return bool(json.loads(HARGA_STATUS.read_text(encoding="utf-8")).get("kirim"))
+        d = json.loads(HARGA_STATUS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
+        return set()
+    return set(d.get("terakhir", {})) if d.get("kirim") is True else set(d.get("kirim_ok", []))
 
 
 def simpan_harga_status(baru: dict[str, str], kirim: bool = False) -> None:
     st = baca_harga_status()
     st.update(baru)
+    ok = baca_harga_kirim() | set(baru)
     HARGA_STATUS.write_text(json.dumps({"diperbarui": datetime.now().isoformat(timespec="seconds"), "terakhir": st,
-                                        "kirim": kirim or harga_kirim_siap()}, ensure_ascii=False, indent=1), encoding="utf-8")
+                                        "kirim_ok": sorted(ok)}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def harga_terakhir() -> datetime | None:
@@ -2275,8 +2286,11 @@ def lompat_harga(page: Page, dist: str, kode: str, nama: str, mulai: date, sampa
 def ambil_harga(pw, tampil: bool, dists: list[str], dari: date | None) -> tuple[Path | None, dict[str, str], str, list[str]]:
     """Baca harga Loco semua PT x produk, tulis CSV. Kembali: (file, masa berlaku terakhir per PT|produk, ringkasan,
     PT / produk yang gagal dibaca). Satu PT / produk gagal tidak menghentikan yang lain."""
+    # Tiap PT x produk lanjut dari masa berlaku terakhir yang sudah terunggah; yang belum pernah terbaca (atau belum punya
+    # tarif kirim per zona) mulai HARGA_MUNDUR hari ke belakang. Baca ulang lebih jauh hanya kalau diminta (--harga-dari).
     status = {} if dari else baca_harga_status()
-    awal = dari or date(date.today().year, 1, 1)
+    siap = set() if dari else baca_harga_kirim()
+    awal = dari or date.today() - timedelta(days=HARGA_MUNDUR)
     user = rahasia("ERP_USER", "User ERP")
     pwd = rahasia("ERP_PASS", "Password ERP (tidak tampil)", tersembunyi=True)
     browser, ctx, page = buka_browser(pw, tampil)
@@ -2294,7 +2308,7 @@ def ambil_harga(pw, tampil: bool, dists: list[str], dari: date | None) -> tuple[
                 continue
             for kode, nama in produk:
                 k = f"{dist}|{kode}"
-                mulai = date.fromisoformat(status[k]) if k in status else awal
+                mulai = date.fromisoformat(status[k]) if k in status and k in siap else awal
                 try:
                     baris, catatan = lompat_harga(page, dist, kode, nama, mulai, date.today())
                 except (SystemExit, PWTimeout, PWError) as e:
@@ -2308,6 +2322,7 @@ def ambil_harga(pw, tampil: bool, dists: list[str], dari: date | None) -> tuple[
                 kunci_segarkan()
                 if not baris:
                     print(f"  {dist} {kode} {nama}: tidak ada harga LOCO sejak {mulai} ({catatan})")
+                    terakhir[k] = status.get(k) or date.today().isoformat()   # sudah dicek: jalan berikutnya tidak mengulang dari awal
                     continue
                 semua += baris
                 akhir = max(b["effective_date"] for b in baris)
@@ -2503,6 +2518,7 @@ def main() -> None:
     ap.add_argument("--ongkos-sampai", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Ongkos kirim rentang pilihan: akhir (bawaan: akhir bulan ketiga / hari ini)")
     ap.add_argument("--ongkos-dist", metavar="KODE,KODE", help="Ongkos kirim rentang pilihan: distributor tertentu saja (bawaan: ONGKOS_DIST)")
     ap.add_argument("--harga-dari", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Harga Loco: baca ulang semua masa berlaku sejak tanggal ini")
+    ap.add_argument("--kapal-bulan", type=int, default=2, metavar="N", help="Kapal: ambil voyage & jadwal N bulan ke belakang (riwayat; bawaan 2)")
     ap.add_argument("--harga-dist", metavar="KODE,KODE", help="Harga Loco: PT tertentu saja (bawaan: HARGA_DIST)")
     ap.add_argument("--unggah-ulang-j073", action="store_true", help="Ongkos kirim: upload ulang semua salinan J073 lokal 2026 ke atas (tanpa ERP)")
     ap.add_argument("--isi-ulang", metavar="YYYY-MM", help="Ongkos kirim: isi data lama sejak bulan ini (J073 per 3 bulan, ORDB019 per bulan); bisa dilanjutkan")
@@ -2563,10 +2579,6 @@ def main() -> None:
                 return
     if a.harga_dari or a.harga_dist:
         bagian.add("HARGA")
-    if "HARGA" in bagian and not a.harga_dari and not harga_kirim_siap():
-        # versi sebelum 2026.11.23 hanya menyimpan LOCO: baca ulang sekali sejak 1 Januari supaya tarif kirim per zona lengkap
-        a.harga_dari = date(date.today().year, 1, 1)
-        print(f"Harga ERP: tarif kirim per zona belum pernah dibaca, baca ulang sejak {a.harga_dari} (sekali saja).")
     if "HARGA" in bagian and a.jadwal and not a.harga_dari:
         t = harga_terakhir()
         if t and datetime.now() - t < timedelta(days=HARGA_HARI) - timedelta(hours=2):
@@ -2709,7 +2721,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
         if stok_erp or "KAPAL" in bagian:
             print("ERP Inquiry: " + " + ".join(x for x, y in (("stok gudang", stok_erp), ("kapal", "KAPAL" in bagian)) if y))
             try:
-                h.stok_erp, h.kapal, _ = ambil_inquiry(pw, not a.tanpa_layar, date.today(), stok_erp, "KAPAL" in bagian)
+                h.stok_erp, h.kapal, _ = ambil_inquiry(pw, not a.tanpa_layar, date.today(), stok_erp, "KAPAL" in bagian, a.kapal_bulan)
                 if stok_erp and not h.stok_erp:
                     h.gagal["Stock"] = "Stok ERP kosong (tidak ada baris yang terbaca)"
                 if "KAPAL" in bagian and not h.kapal:

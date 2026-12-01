@@ -215,23 +215,26 @@ function Body({ info }: { info: Row[] }) {
     <>
       <PageHeader title="Ongkos Kirim" status={<DataBadge source="ongkos" />}>
         <p className="text-soft text-[13px] -mt-2 max-w-[760px] leading-relaxed">
-          Ongkos kirim dari gudang distributor ke toko: yang benar-benar dibayar ke transporter (ORDB019) dibandingkan dengan ongkos yang ditagih ke toko di DO (J073).
+          Yang dibayar ke transporter (ORDB019) dibandingkan ongkir yang ditagih ke toko (J073).
           {j073Sampai && <> J073 s.d. {fmtDate(j073Sampai)}.</>}
         </p>
         <CaraBaca />
       </PageHeader>
 
-      <FilterBar label="Filter ongkos kirim" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0">
+      <FilterBar label="Filter ongkos kirim" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0"
+        lainAktif={[tipeOk !== 'all', transOk !== 'all', segmen !== 'all', adaRekap && jalurOk !== 'all'].filter(Boolean).length}
+        lain={<>
+          <Select label="Tipe kirim" value={tipeOk} onChange={e => setTipe(e.target.value)} style={{ minWidth: 170 }}
+            options={[{ value: 'all', label: 'Semua tipe kirim' }, ...tipes.map(t => ({ value: t, label: tipeLabel(t) }))]} />
+          <Select label="Transporter" value={transOk} onChange={e => setTrans(e.target.value)} style={{ minWidth: 170 }}
+            options={[{ value: 'all', label: 'Semua transporter' }, ...transporters.map(t => ({ value: t, label: t }))]} />
+          <Select label="Segmen" value={segmen} onChange={e => setSegmen(e.target.value)} style={{ minWidth: 140 }} options={SEGMEN_OPTS} />
+          {adaRekap && <Select label="Jalur" value={jalurOk} onChange={e => setJalur(e.target.value)} style={{ minWidth: 160 }} options={JALUR_OPTS} />}
+        </>}>
+        <Select label="Periode kirim" value={bulanOk} onChange={e => setBulan(e.target.value)} style={{ minWidth: 160 }}
+          options={[...periodes.map(p => ({ value: p, label: bulanLabel(p) })), ...(periodes.length >= 3 ? [{ value: '3', label: '3 bulan terakhir' }] : [])]} />
         <Select label="Distributor" value={dist} onChange={e => { setDist(e.target.value); setTrans('all'); }} style={{ minWidth: 170 }}
           options={[...(dists.length > 1 ? [{ value: 'all', label: 'Semua distributor' }] : []), ...dists.map(d => ({ value: d.code, label: `${d.kode} · ${d.code}` }))]} />
-        <Select label="Bulan kirim" value={bulanOk} onChange={e => setBulan(e.target.value)} style={{ minWidth: 160 }}
-          options={[...periodes.map(p => ({ value: p, label: bulanLabel(p) })), ...(periodes.length >= 3 ? [{ value: '3', label: '3 bulan terakhir' }] : [])]} />
-        <Select label="Tipe kirim" value={tipeOk} onChange={e => setTipe(e.target.value)} style={{ minWidth: 170 }}
-          options={[{ value: 'all', label: 'Semua tipe kirim' }, ...tipes.map(t => ({ value: t, label: tipeLabel(t) }))]} />
-        <Select label="Transporter" value={transOk} onChange={e => setTrans(e.target.value)} style={{ minWidth: 170 }}
-          options={[{ value: 'all', label: 'Semua transporter' }, ...transporters.map(t => ({ value: t, label: t }))]} />
-        <Select label="Segmen" value={segmen} onChange={e => setSegmen(e.target.value)} style={{ minWidth: 140 }} options={SEGMEN_OPTS} />
-        {adaRekap && <Select label="Jalur" value={jalurOk} onChange={e => setJalur(e.target.value)} style={{ minWidth: 160 }} options={JALUR_OPTS} />}
         <Select label="Satuan" value={satuan} onChange={e => setSatuan(e.target.value)} style={{ minWidth: 150 }} options={SATUAN_OPTS} />
         {filterAktif && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={() => { setTipe('all'); setTrans('all'); setSegmen('all'); setJalur('all'); }}>Reset filter</button>}
       </FilterBar>
@@ -240,12 +243,14 @@ function Body({ info }: { info: Row[] }) {
       {!v && !load.error && <PageSkeleton />}
       {v && (
         <div className={cx(load.loading && 'opacity-60 transition-opacity')}>
-          <Kelengkapan v={v} periodeLabel={periodeLabel} namaDist={c => dists.find(x => x.code === c)?.kode || c} />
-          <BelumHitung v={v} />
-          <SumberRekap v={v} />
-          <SatuZak v={v} S={S} />
+          <details className="catatan-data mb-4">
+            <summary>Catatan kelengkapan data</summary>
+            <Kelengkapan v={v} periodeLabel={periodeLabel} namaDist={c => dists.find(x => x.code === c)?.kode || c} />
+            <BelumHitung v={v} />
+            <SumberRekap v={v} />
+          </details>
 
-          <div className="grid-kpi mt-4">
+          <div className="grid-kpi">
             <Kpi title="Bayar truk" value={v.tonLengkap ? fmtIDRCompact(v.real) : '–'}
               delta={v.tonLengkap ? <>{fmtIDR((v.realTon ?? 0) * S.f)} {S.kata} · {fmt(v.tripBerbiaya)} perjalanan</> : 'belum ada biaya di ORDB019'} />
             <Kpi title="Ongkos terhadap omzet" value={fmtPct(v.pctOmzet)}
@@ -256,6 +261,8 @@ function Body({ info }: { info: Row[] }) {
             <Kpi title="Margin ongkos" value={v.doTagih ? <Margin v={v.tanggung} compact /> : '–'}
               delta={v.doTagih ? <>{fmtIDR((v.tanggungTon ?? 0) * S.f)} {S.kata} · {v.tanggung > 0 ? 'untung' : v.tanggung < 0 ? 'rugi, ditanggung distributor' : 'impas'} · {fmt(v.doTagih)} DO</> : v.tonLengkap ? 'butuh J073 dengan kolom pengiriman' : 'belum ada biaya di ORDB019'} />
           </div>
+
+          <div className="mt-4"><SatuZak v={v} S={S} /></div>
 
           <Tren info={infoScope} S={S} />
           <WaktuKirim v={v} />

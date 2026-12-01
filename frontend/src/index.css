@@ -155,8 +155,8 @@
   .ds-state.is-good{ @apply text-green; } .ds-state.is-warn{ @apply text-amber; } .ds-state.is-bad{ @apply text-red; } .ds-state.is-none{ @apply text-faint; }
   .ds-note{ @apply text-faint text-[11.5px] mt-1.5 pt-2 border-t border-line leading-snug; }
   .ds-side{ @apply px-3 pt-3 pb-2 border-t border-line; }
-  .ds-side-title{ @apply w-full flex items-center gap-2.5 bg-transparent border-0 cursor-pointer text-[12px] text-faint px-3 py-1 mb-0.5 font-medium rounded-sm hover:text-ink; }
-  .ds-side-dots{ @apply inline-flex gap-1.5; }
+  .ds-side-title{ @apply w-full flex items-center gap-2.5 bg-transparent border-0 cursor-pointer text-[12px] text-faint whitespace-nowrap px-3 py-1 mb-0.5 font-medium rounded-sm hover:text-ink; }
+  .ds-side-dots{ @apply inline-flex gap-1.5 font-normal; }
   .ds-side-dots .ds-dot{ @apply w-1.5 h-1.5; }
   .ds-side ul{ @apply list-none m-0 p-0; }
   .ds-side-row{ @apply w-full flex items-center gap-2.5 px-3 py-[5px] bg-transparent border-0 rounded-sm cursor-pointer text-left text-[12px] text-soft hover:bg-surface2; }
@@ -196,6 +196,7 @@
   .capaian.good .capaian-label{ @apply text-green; } .capaian.warn .capaian-label{ @apply text-amber; } .capaian.bad .capaian-label{ @apply text-red; }
 
   .controls{ @apply flex gap-2.5 flex-wrap items-end mb-5; }
+  .btn-aktif{ @apply border-accent text-accent-ink bg-accent-soft; }
   .control{ @apply flex flex-col gap-1; }
   .control > label, .control-group-label{ @apply text-[12px] text-soft font-medium; }
   .search-input{ min-width:220px; }
@@ -360,9 +361,9 @@ a.alur-simpul:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.
 .kartu-angka{ display:block; padding:12px 14px; border:1px solid #E3E7EC; border-radius:8px; background:#fff; }
 a.kartu-angka:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.12); }
 .tab-bar{ display:flex; gap:2px; border-bottom:1px solid #E3E7EC; overflow-x:auto; }
-.tab-bar button{ padding:9px 14px; font-size:13.5px; color:#4B5563; border-bottom:2px solid transparent; margin-bottom:-1px; white-space:nowrap; background:none; cursor:pointer; }
-.tab-bar button.on{ color:#0B5A94; border-bottom-color:#0172BD; font-weight:600; }
-.tab-bar button:hover{ color:#0B5A94; }
+.tab-bar button, .tab-bar a{ padding:9px 14px; font-size:13.5px; color:#4B5563; border-bottom:2px solid transparent; margin-bottom:-1px; white-space:nowrap; background:none; cursor:pointer; text-decoration:none; }
+.tab-bar button.on, .tab-bar a.on{ color:#0B5A94; border-bottom-color:#0172BD; font-weight:600; }
+.tab-bar button:hover, .tab-bar a:hover{ color:#0B5A94; }
 .pa-seg{ display:inline-flex; flex-wrap:wrap; border:1px solid #D5DBE2; border-radius:8px; overflow:hidden; background:#fff; }
 .pa-seg button{ font-size:13px; padding:6px 12px; color:#4B5563; border-right:1px solid #E3E7EC; background:#fff; cursor:pointer; }
 .pa-seg button:last-child{ border-right:0; }
@@ -376,3 +377,12 @@ a.kartu-angka:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.
 .peta-label span{ display:block; color:#4b5563; }
 .peta-label b{ font-size:12.5px; font-weight:600; }
 .leaflet-popup-content b{ font-size:14px; font-weight:600; }
+
+/* catatan kelengkapan data: dilipat; hilang kalau tidak ada catatan */
+.catatan-data{ font-size:13px; }
+.catatan-data > summary{ cursor:pointer; color:#9A6700; font-weight:500; padding:6px 0; list-style:none; }
+.catatan-data > summary::before{ content:'⚠ '; }
+.catatan-data > summary::after{ content:' ▾'; color:#8a94a3; }
+.catatan-data[open] > summary::after{ content:' ▴'; }
+.catatan-data:not(:has(.upl-note)){ display:none; }
+.catatan-data .upl-note{ margin-top:8px; }

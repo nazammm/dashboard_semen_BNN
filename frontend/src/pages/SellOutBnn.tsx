@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DataSource, sellOutTargetsFor } from '../lib/data';
-import { useAsync, useDocTitle } from '../lib/hooks';
+import { useAsync, useDocTitle, useBersama } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { COLORS, MONTHS_ID, chartSRSummary, fmt, fmtCompact } from '../lib/format';
 import { daysInMonth } from '../lib/dates';
@@ -83,7 +83,7 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
   const [mTo, setMTo] = useState(lastMonth);
   const [region, setRegion] = useState('all');
   const [baris, setBaris] = useState('all');   // id peta
-  const [tipe, setTipe] = useState('all');
+  const [tipe, setTipe] = useBersama('semen', 'all');
   const [jenis, setJenis] = useState<'all' | 'dist' | 'subdist'>('all');   // semua / distributor / subdist
   const jenisOk = (p: Peta) => jenis === 'all' || (jenis === 'subdist') === isSubdist(p);
   const regions = useMemo(() => [...new Set(peta.filter(jenisOk).map(p => p.region))], [peta, jenis]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -249,24 +249,23 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
     <>
       <PageHeader title="Sell Out BNN" status={<DataBadge source={['transaksi', 'sellin', 'dofas', 'erp', 'j073']} />} />
 
-      <FilterBar label="Filter Sell Out BNN" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0 max-[880px]:[&_select]:text-[12px]">
-        <Select label="Dari" value={mFrom} onChange={e => { const x = +e.target.value; setMFrom(x); if (x > mTo) setMTo(x); }} options={monthOpts} />
-        <Select label="Sampai" value={mTo} onChange={e => { const x = +e.target.value; setMTo(x); if (x < mFrom) setMFrom(x); }} options={monthOpts} />
+      <FilterBar label="Filter Sell Out BNN" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0 max-[880px]:[&_select]:text-[12px]"
+        lainAktif={jenis !== 'all' ? 1 : 0}
+        lain={<Select label="Jenis" value={jenis} onChange={e => changeJenis(e.target.value as 'all' | 'dist' | 'subdist')} style={{ minWidth: 130 }} options={JENIS_OPTS} />}
+        kanan={canDownload('sell-out-bnn') && (
+          <button type="button" className="btn max-[880px]:w-full max-[880px]:justify-center" onClick={downloadExcel}
+            title="Unduh Excel per distributor/subdist, bulan, dan tipe semen (mengikuti filter)">
+            <FileIcon />Download Excel
+          </button>
+        )}>
+        <Select label="Periode dari" value={mFrom} onChange={e => { const x = +e.target.value; setMFrom(x); if (x > mTo) setMTo(x); }} options={monthOpts} />
+        <Select label="sampai" value={mTo} onChange={e => { const x = +e.target.value; setMTo(x); if (x < mFrom) setMFrom(x); }} options={monthOpts} />
         <Select label="Region" value={region} onChange={e => changeRegion(e.target.value)} style={{ minWidth: 130 }}
           options={[{ value: 'all', label: 'Semua Region' }, ...regions.map(r => ({ value: r, label: r }))]} />
         <Select label="Distributor" value={baris} onChange={e => setBaris(e.target.value)} style={{ minWidth: 150 }}
           options={[{ value: 'all', label: 'Semua Distributor' }, ...barisOpts.map(p => ({ value: String(p.id), label: region === 'all' && peta.filter(x => x.nama === p.nama).length > 1 ? `${p.nama} (${p.region})` : p.nama }))]} />
-        <Select label="Jenis" value={jenis} onChange={e => changeJenis(e.target.value as 'all' | 'dist' | 'subdist')} style={{ minWidth: 130 }} options={JENIS_OPTS} />
-        <Select label="Tipe Semen" value={tipe} onChange={e => setTipe(e.target.value)} style={{ minWidth: 120 }} options={TIPE_OPTS} />
+        <Select label="Tipe semen" value={tipe} onChange={e => setTipe(e.target.value)} style={{ minWidth: 120 }} options={TIPE_OPTS} />
         {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={resetFilter}>Reset filter</button>}
-        {canDownload('sell-out-bnn') && (
-          <div className="ml-auto self-end max-[880px]:col-span-2 max-[880px]:ml-0">
-            <button type="button" className="btn max-[880px]:w-full max-[880px]:justify-center" onClick={downloadExcel}
-              title="Unduh Excel per distributor/subdist, bulan, dan tipe semen (mengikuti filter)">
-              <FileIcon />Download Excel
-            </button>
-          </div>
-        )}
       </FilterBar>
 
       {v.kosong.map(k => (
