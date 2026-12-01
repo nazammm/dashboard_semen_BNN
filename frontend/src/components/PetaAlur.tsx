@@ -303,7 +303,7 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
       L.marker(pos, { icon: ikon('kapal', 28, cx('pa-kapal', telat && 'pa-telat'), k.tahap === 'b_terjadwal'), zIndexOffset: 800 })
         .bindPopup(`<b>${esc(k.kapal || k.schedule_code)}</b><br>${esc(k.kode)} · ${esc(tahap)}${telat ? ' <span style="color:#b42318">· lewat perkiraan tiba</span>' : ''}<br>${esc(k.port_asal)} → ${esc(k.port_tujuan)}<br>`
           + `${k.ton_os != null ? `${fmtTon(n(k.ton_os))} ton belum diterima gudang<br>` : ''}`
-          + `${k.berangkat ? `berangkat ${fmtDate(String(k.berangkat).slice(0, 10))} · ` : k.est_muat ? `rencana muat ${fmtDate(String(k.est_muat).slice(0, 10))} · ` : ''}${k.perkiraan_tiba ? `perkiraan tiba ${fmtDate(String(k.perkiraan_tiba).slice(0, 10))}` : ''}`
+          + `${k.berangkat ? `berangkat ${fmtDate(String(k.berangkat).slice(0, 10))} · ` : k.est_muat ? `rencana muat ${fmtDate(String(k.est_muat).slice(0, 10))} · ` : ''}${k.tiba ? `tiba ${fmtDate(String(k.tiba).slice(0, 10))}, belum selesai bongkar` : k.perkiraan_tiba ? `perkiraan tiba ${fmtDate(String(k.perkiraan_tiba).slice(0, 10))}` : ''}`
           + (k.tahap === 'd_berlayar' ? '<br><i style="color:#8a94a3">posisi diperkirakan dari waktu, bukan GPS</i>' : ''))
         .bindTooltip(`${esc(k.kapal || k.schedule_code)} · ${esc(tahap)}`, { direction: 'top', offset: [0, -14] })
         .addTo(G.kapal);
