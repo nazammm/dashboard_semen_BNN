@@ -129,6 +129,7 @@ create table if not exists sementrack.kapal_voyage (
   diambil timestamptz not null default now()
 );
 create index if not exists kapal_voyage_schedule_idx on sementrack.kapal_voyage (schedule_code);
+create table if not exists sementrack.kapal_voyage_produk (voyage_code text primary key, produk text, semen boolean, diambil timestamptz not null default now());
 create table if not exists sementrack.kapal_jadwal (
   schedule_code text primary key, dist_code text not null, kapal text, no_voyage text, port_asal text, port_tujuan text,
   est_muat date, est_berangkat date, est_tiba date, status text, diambil timestamptz not null default now()
@@ -159,7 +160,8 @@ begin
          nullif(btrim(r.v ->> 5), '') as port_asal, nullif(btrim(r.v ->> 6), '') as port_tujuan, nullif(upper(btrim(r.v ->> 7)), '') as schedule_code,
          nullif(r.v ->> 8, '')::date as schedule_date, nullif(r.v ->> 9, '')::date as sandar, nullif(r.v ->> 10, '')::date as berangkat,
          nullif(r.v ->> 11, '')::date as tiba, nullif(r.v ->> 12, '')::date as selesai_bongkar, nullif(r.v ->> 13, '')::date as ba,
-         nullif(r.v ->> 14, '')::date as selesai
+         nullif(r.v ->> 14, '')::date as selesai, nullif(btrim(r.v ->> 15), '') as produk,
+         case nullif(r.v ->> 16, '') when '1' then true when '0' then false end as semen
   from json_array_elements(coalesce(p_voyage, '[]')) r(v) where coalesce(r.v ->> 0, '') <> '' and coalesce(r.v ->> 1, '') <> '';
   create temp table _j on commit drop as
   select distinct on (upper(btrim(r.v ->> 0))) upper(btrim(r.v ->> 0)) as schedule_code, upper(btrim(r.v ->> 1)) as dist_code,
@@ -184,6 +186,8 @@ begin
     sandar = excluded.sandar, berangkat = excluded.berangkat, tiba = excluded.tiba, selesai_bongkar = excluded.selesai_bongkar, ba = excluded.ba,
     selesai = excluded.selesai, diambil = now();
   get diagnostics v_v = row_count;
+  insert into sementrack.kapal_voyage_produk (voyage_code, produk, semen) select voyage_code, produk, semen from _v where produk is not null
+  on conflict (voyage_code) do update set produk = excluded.produk, semen = excluded.semen, diambil = now();
   insert into sementrack.kapal_jadwal (schedule_code, dist_code, kapal, no_voyage, port_asal, port_tujuan, est_muat, est_berangkat, est_tiba, status, diambil)
   select schedule_code, dist_code, kapal, no_voyage, port_asal, port_tujuan, est_muat, est_berangkat, est_tiba, status, now() from _j
   on conflict (schedule_code) do update set dist_code = excluded.dist_code, kapal = excluded.kapal, no_voyage = excluded.no_voyage, port_asal = excluded.port_asal,
@@ -212,8 +216,8 @@ begin
     (select count(*)::int from _v where berangkat is not null and tiba is null);
 end $$;
 
-drop view if exists sementrack.v_kapal;
-create view sementrack.v_kapal as
+-- create or replace: view lain (v_alur_ringkas, v_kapal_riwayat) bergantung pada v_kapal
+create or replace view sementrack.v_kapal as
 with po as (
   select p.dist_code, p.schedule_code, max(p.kapal) as kapal_po, max(p.etd) as etd,
          sum(p.ton) as ton, sum(p.ton_grr) as ton_grr, sum(p.ton_os) as ton_os, count(distinct p.po_code)::int as jumlah_po
@@ -232,11 +236,12 @@ with po as (
   select k.schedule_code, coalesce(vy.dist_code, j.dist_code, po.dist_code) as dist_code, vy.voyage_code, coalesce(vy.kapal, j.kapal, po.kapal_po) as kapal, vy.muatan,
          coalesce(vy.port_asal, j.port_asal) as port_asal, coalesce(vy.port_tujuan, j.port_tujuan) as port_tujuan,
          j.est_muat, coalesce(j.est_berangkat, po.etd) as est_berangkat, j.est_tiba, j.status as status_jadwal,
-         vy.sandar, vy.berangkat, vy.tiba, vy.selesai_bongkar, po.ton, po.ton_grr, po.ton_os, po.jumlah_po
+         vy.sandar, vy.berangkat, vy.tiba, vy.selesai_bongkar, po.ton, po.ton_grr, po.ton_os, po.jumlah_po, vp.semen
   from kode k
   left join sementrack.kapal_jadwal j on j.schedule_code = k.schedule_code
   left join vy on vy.schedule_code = k.schedule_code and vy.n = 1
   left join po on po.schedule_code = k.schedule_code
+  left join sementrack.kapal_voyage_produk vp on vp.voyage_code = vy.voyage_code
 )
 select x.dist_code, coalesce(dn.dist_code, x.dist_code) as kode, coalesce(dn.dist_name, x.dist_code) as nama, coalesce(rg.region, 'Tanpa region') as region,
        x.schedule_code, x.voyage_code, x.kapal, x.muatan, x.port_asal, x.port_tujuan,
@@ -256,11 +261,12 @@ left join lateral (select d.dist_code, d.dist_name from public.distributor d whe
 left join lateral (select sd.region from sementrack.stock_gudang g join sementrack.stock_daerah sd on sd.daerah = g.daerah
                    where g.dist_code = x.dist_code order by sd.urutan limit 1) rg on true
 where x.dist_code is not null
+  and (x.semen or (x.semen is null and coalesce(x.jumlah_po, 0) > 0))
   and (coalesce(x.ton_os, 0) > 0 or (x.selesai_bongkar is null and coalesce(x.status_jadwal, '') not ilike '%selesai%'
        and coalesce(x.tiba, x.est_tiba) >= (now() at time zone 'Asia/Jakarta')::date - 45));
 
-drop view if exists sementrack.v_kapal_waktu;
-create view sementrack.v_kapal_waktu as
+-- (create or replace)
+create or replace view sementrack.v_kapal_waktu as
 select v.dist_code, max(coalesce(dn.dist_code, v.dist_code)) as kode, max(coalesce(rg.region, 'Tanpa region')) as region,
        date_trunc('month', coalesce(v.berangkat, v.sandar))::date as periode, count(*)::int as voyage,
        avg(case when v.berangkat >= v.sandar then v.berangkat - v.sandar end)::numeric as hari_muat,
@@ -272,7 +278,8 @@ from sementrack.kapal_voyage v
 left join lateral (select d.dist_code from public.distributor d where d.kode_erp = v.dist_code order by d.dist_code limit 1) dn on true
 left join lateral (select sd.region from sementrack.stock_gudang g join sementrack.stock_daerah sd on sd.daerah = g.daerah
                    where g.dist_code = v.dist_code order by sd.urutan limit 1) rg on true
-where v.sandar is not null or v.berangkat is not null
+where (v.sandar is not null or v.berangkat is not null)
+  and not exists (select 1 from sementrack.kapal_voyage_produk vp where vp.voyage_code = v.voyage_code and vp.semen = false)
 group by v.dist_code, date_trunc('month', coalesce(v.berangkat, v.sandar));
 
 -- status data + baris kapal (salinan efektivitas.sql)
