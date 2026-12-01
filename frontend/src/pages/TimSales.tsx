@@ -80,10 +80,10 @@ function TimSalesBody({ rows: allRows, freshnessData, targets }: { rows: Row[]; 
       <PageHeader title="Tim Sales" status={<DataBadge source="transaksi" />} />
 
       <FilterBar label="Filter Tim Sales">
+        <Select label="Periode" value={period} onChange={e => setPeriod(+e.target.value)}
+          options={(periods.length ? [...periods].reverse() : [period]).map(p => ({ value: p, label: `${MONTHS_ID[p % 100]} ${Math.floor(p / 100)}` }))} />
         <Select label="Distributor" value={dist} onChange={e => setDist(e.target.value)}
           options={[{ value: 'all', label: 'Semua Distributor' }, ...dists.map(d => ({ value: d, label: d }))]} />
-        <Select label="Bulan" value={period} onChange={e => setPeriod(+e.target.value)}
-          options={(periods.length ? [...periods].reverse() : [period]).map(p => ({ value: p, label: `${MONTHS_ID[p % 100]} ${Math.floor(p / 100)}` }))} />
       </FilterBar>
 
       <div className="grid-kpi">

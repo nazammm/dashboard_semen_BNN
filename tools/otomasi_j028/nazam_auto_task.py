@@ -36,10 +36,10 @@ BAGIAN = [("J028", "J028 + J028B", "Transaksi toko (Kelola Data → Transaksi)")
 KELOMPOK = [("Penjualan", ["J028", "J073", "SUBDIST", "DOFAS"]),
             ("Pesanan, stok & kapal", ["SELLIN", "OSDO", "STOCK", "KAPAL"]),
             ("Biaya & harga (cukup seminggu sekali)", ["ONGKOS", "HARGA"])]
-HALAMAN_WEB = {"J028": "Penjualan per Toko, Toko aktif, Sell Out", "J073": "Sell Out (INSA, PKB)", "SUBDIST": "Sell Out (subdist ERP)",
-               "DOFAS": "Sell Out (subdist korin)", "SELLIN": "Sell In, Sell Out Belitung/JAN", "OSDO": "Pesanan ke Pabrik (OS DO)",
-               "STOCK": "Stok Gudang & Kapal, Ringkasan", "KAPAL": "Stok Gudang & Kapal", "ONGKOS": "Ongkos Kirim, Efektivitas",
-               "HARGA": "Harga Produk, nilai OS DO"}
+HALAMAN_WEB = {"J028": "Toko, Sell Out, Tim Sales", "J073": "Sell Out (INSA, PKB), Logistik", "SUBDIST": "Sell Out (subdist ERP)",
+               "DOFAS": "Sell Out (subdist korin)", "SELLIN": "Sell In, Logistik", "OSDO": "Logistik → Pesanan ke pabrik",
+               "STOCK": "Logistik → Stok gudang, Ringkasan", "KAPAL": "Logistik → Kapal", "ONGKOS": "Biaya & Harga",
+               "HARGA": "Biaya & Harga, nilai OS DO"}
 BATAS_HARI = {"ONGKOS": 8, "HARGA": 8}      # selain ini: dianggap tertinggal kalau berhasil terakhir lebih dari 1 hari lalu
 NAMA_RIWAYAT = {"J028": "J028", "J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock", "KAPAL": "Kapal", "ONGKOS": "Ongkos kirim", "HARGA": "Harga Loco"}   # nama bagian di riwayat.json (mesin)
 BAWAAN = {"jadwal_aktif": False, "tiap_jam": 4, "jam_mulai": "07:00", "bagian": ["J028", "J073", "SUBDIST"],
@@ -697,6 +697,12 @@ def jalankan_aplikasi() -> None:
                       "untuk distributor di Pengaturan. Perlu kalau harga lama di web kosong atau salah.")
             self.tombol(f, f"Baca ulang harga sejak 1 Januari {date.today().year}", self.harga_ulang, kecil=True).pack(anchor="w")
 
+            # 5. riwayat kapal
+            f = kartu(2, 0, "Riwayat kapal 12 bulan",
+                      "Ambil pelayaran (Voyage Current) dan jadwal kapal 12 bulan ke belakang untuk Riwayat pelayaran di Logistik → Kapal. "
+                      "Cukup sekali; jalan biasa sudah menambah 2 bulan terakhir setiap hari.")
+            self.tombol(f, "Ambil riwayat kapal 12 bulan", self.kapal_riwayat, kecil=True).pack(anchor="w")
+
             # 4. akun
             f = kartu(1, 1, "Periksa akun",
                       "Uji login ERP dan SEMENTRACK tanpa mengambil data. Buka TIRO membuka TIRO di browser biasa: login dan "
@@ -1231,6 +1237,14 @@ def jalankan_aplikasi() -> None:
                                             "lalu upload? Perlu dijalankan sekali setelah versi ini (tarif kirim per zona belum ada sebelumnya)."):
                 return
             self.jalankan_ongkos(["--bagian", "HARGA", "--harga-dari", f"{date.today().year}-01-01"])
+
+        def kapal_riwayat(self):
+            if self.proses:
+                messagebox.showinfo(APP, "Masih ada proses yang berjalan. Tunggu selesai atau Hentikan dulu.")
+                return
+            if not messagebox.askyesno(APP, "Ambil riwayat kapal (voyage dan jadwal) 12 bulan ke belakang dari ERP lalu upload ke SEMENTRACK?"):
+                return
+            self.jalankan(bagian=["KAPAL"], tambahan=["--kapal-bulan", "12"])
 
         def uji_login(self):
             if self.proses:

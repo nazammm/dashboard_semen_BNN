@@ -7,9 +7,11 @@ import { fmt } from '../lib/format';
 import { fmtDate } from '../lib/dates';
 import type { Row } from '../lib/types';
 import { DataBadge } from '../components/DataStatus';
-import { EmptyBox, ErrorBox, PageHeader, cx } from '../components/ui';
+import { EmptyBox, ErrorBox, PageHeader, Tertanam, cx } from '../components/ui';
 import PetaAlur from '../components/PetaAlur';
 import Stock, { KapalBagian } from './Stock';
+import OutstandingDo from './OutstandingDo';
+import OsDoToko from './OsDoToko';
 
 /* ============================================================================
    Lacak Pesanan (30_lacak.sql)
@@ -241,16 +243,17 @@ const CONTOH: [string, string][] = [
 ];
 
 /* ============================================================================
-   Halaman Logistik: satu tempat untuk alur barang. Tab: Ringkasan, Pabrik → Gudang, Kapal, Stok gudang,
-   Gudang → Toko, Vendor angkutan. Kolom cari dokumen selalu di atas; hasilnya menggantikan isi tab sampai ditutup.
+   Halaman Logistik: satu tempat untuk alur barang. Tab: Ringkasan, Pesanan ke pabrik (OS DO), Kapal, Stok gudang,
+   Pesanan toko (OS DO toko), Vendor angkutan. Tiap tab tampil kalau akun punya izin halaman asalnya.
+   Kolom lacak dokumen di kepala halaman; hasilnya menggantikan isi tab sampai ditutup.
 ============================================================================ */
 const TAB = [
-  { id: 'ringkasan', label: 'Ringkasan' },
-  { id: 'pabrik', label: 'Pabrik → Gudang' },
-  { id: 'kapal', label: 'Kapal' },
-  { id: 'stok', label: 'Stok gudang' },
-  { id: 'toko', label: 'Gudang → Toko' },
-  { id: 'vendor', label: 'Vendor angkutan' },
+  { id: 'ringkasan', label: 'Ringkasan', izin: 'lacak' },
+  { id: 'pabrik', label: 'Pesanan ke pabrik', izin: 'outstanding-do' },
+  { id: 'kapal', label: 'Kapal', izin: 'lacak' },
+  { id: 'stok', label: 'Stok gudang', izin: 'lacak' },
+  { id: 'toko', label: 'Pesanan toko', izin: 'os-do-toko' },
+  { id: 'vendor', label: 'Vendor angkutan', izin: 'lacak' },
 ] as const;
 type TabId = typeof TAB[number]['id'];
 const kode = (s: unknown) => String(s ?? '').split(' - ')[0].trim();
@@ -284,11 +287,11 @@ function KartuHari() {
   const kapan = (r?: Row) => (r ? (tgl(r.tanggal) === today ? 'hari ini' : fmtDate(tgl(r.tanggal))) : 'belum ada data');
   const ton = (r?: Row) => (r ? fmtTon(n(r.ton)) : '–');
   return (
-    <div className="grid gap-3 mb-4 grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">
-      <KartuAngka judul="Kapal sandar / muat" nilai={fmt(muat.length)} unit="kapal" sub={`${fmt(jadwal7)} terjadwal muat 7 hari`} ke="/lacak?tab=kapal" />
-      <KartuAngka judul="Kapal berlayar" nilai={fmt(layar.length)} unit="kapal" nada={telat ? 'red' : undefined}
-        sub={<>{fmt(berangkatHari)} berangkat hari ini{telat ? <span className="text-red"> · {fmt(telat)} lewat perkiraan tiba</span> : ''}</>} ke="/lacak?tab=kapal" />
-      <KartuAngka judul="Tiba / bongkar" nilai={fmt(bongkar.length)} unit="kapal" sub={`${fmt(tibaHari)} tiba hari ini`} ke="/lacak?tab=kapal" />
+    <div className="grid gap-3 mb-4 grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
+      <KartuAngka judul="Kapal aktif" nilai={fmt(muat.length + layar.length + bongkar.length)} unit="kapal" nada={telat ? 'red' : undefined}
+        sub={<>{fmt(muat.length)} muat · {fmt(layar.length)} berlayar · {fmt(bongkar.length)} bongkar
+          {berangkatHari || tibaHari ? ` · hari ini ${fmt(berangkatHari)} berangkat, ${fmt(tibaHari)} tiba` : ''}
+          {jadwal7 ? ` · ${fmt(jadwal7)} terjadwal 7 hari` : ''}{telat ? <span className="text-red"> · {fmt(telat)} lewat perkiraan tiba</span> : ''}</>} ke="/lacak?tab=kapal" />
       <KartuAngka judul={`Kirim dari pabrik · ${kapan(pk)}`} nilai={ton(pk)} unit="ton" sub={pk ? `${fmt(n(pk.jumlah))} pengiriman · ${fmt(n(pk.armada))} truk · ${fmt(n(pk.pihak))} distributor` : 'TIRO belum diunggah'} ke="/lacak?tab=pabrik" />
       <KartuAngka judul={`DO ke toko · ${kapan(dt)}`} nilai={ton(dt)} unit="ton" sub={dt ? `${fmt(n(dt.jumlah))} DO · ${fmt(n(dt.pihak))} toko` : 'J073 belum ada'} ke="/lacak?tab=toko" />
       <KartuAngka judul={`Kirim ke toko · ${kapan(kt)}`} nilai={ton(kt)} unit="ton" sub={kt ? `${fmt(n(kt.jumlah))} surat jalan · ${fmt(n(kt.armada))} truk` : 'J082 belum ada'} ke="/lacak?tab=vendor" />
@@ -303,83 +306,15 @@ function TabRingkasan() {
     <>
       <KartuHari />
       <div className="card mb-4">
-        <h2 className="text-[15px] font-semibold mb-2">Peta alur barang</h2>
-        <PetaAlur />
-      </div>
-      <div className="card mb-4">
-        <h2 className="text-[15px] font-semibold">Posisi barang sekarang</h2>
-        <p className="text-[12.5px] text-soft mb-3">“Bulan ini” = yang mengalir bulan berjalan; kotak lain = posisi saat data terakhir. Klik kotak untuk rincian.</p>
+        <h2 className="text-[15px] font-semibold mb-3">Posisi barang sekarang <span className="text-[12px] font-normal text-faint">· klik kotak untuk rincian</span></h2>
         {alur.error && <ErrorBox error={alur.error} />}
         {!simpul && !alur.error && <div className="h-[120px] skel rounded-md" />}
         {simpul && <Alur simpul={simpul} />}
       </div>
-    </>
-  );
-}
-
-/** Pabrik → Gudang: per distributor, pesanan ke pabrik yang belum dikirim (per jalur) dan yang sudah dikirim 30 hari. */
-function TabPabrik() {
-  const { pageAllowed } = useAuth();
-  const load = useAsync(async () => { const [os, arus] = await Promise.all([DataSource.outstandingRingkas(), DataSource.arusKirim()]); return { os, arus }; }, []);
-  const v = useMemo(() => {
-    if (!load.data) return null;
-    type D = { kode: string; nama: string; region: string; jalur: Record<string, number>; belum: number; lewat: number; darat: number; laut: number; toko: number; truk: number };
-    const per = new Map<string, D>();
-    const ambil = (k: string, nama = '', region = '') => {
-      const d = per.get(k) || { kode: k, nama, region, jalur: {}, belum: 0, lewat: 0, darat: 0, laut: 0, toko: 0, truk: 0 };
-      if (!d.nama && nama) d.nama = nama; if (!d.region && region) d.region = region;
-      per.set(k, d); return d;
-    };
-    load.data.os.forEach(r => {
-      const d = ambil(kode(r.distributor), String(r.dist_nama ?? ''), String(r.region ?? ''));
-      const t = n(r.ton); d.belum += t; d.jalur[String(r.jalur)] = (d.jalur[String(r.jalur)] || 0) + t;
-      if (r.estimasi_kirim && r.posisi && tgl(r.estimasi_kirim) < tgl(r.posisi)) d.lewat += t;
-    });
-    load.data.arus.forEach(r => {
-      const d = ambil(String(r.dist_code));
-      if (/^(TOKO|PROJECT)/i.test(String(r.tipe_pesanan ?? '').trim())) d.toko += n(r.ton);
-      else if (/PELABUHAN/i.test(String(r.tujuan))) d.laut += n(r.ton); else d.darat += n(r.ton);
-      d.truk += n(r.truk);
-    });
-    const jalur = [...new Set(load.data.os.map(r => String(r.jalur)))].sort();
-    const baris = [...per.values()].sort((a, b) => b.belum + b.darat + b.laut + b.toko - (a.belum + a.darat + a.laut + a.toko));
-    const total = (f: (d: D) => number) => baris.reduce((a, d) => a + f(d), 0);
-    return { baris, jalur, total };
-  }, [load.data]);
-  if (load.error) return <ErrorBox error={load.error} />;
-  if (!v) return <div className="h-[300px] skel rounded-md" />;
-  return (
-    <>
-      <div className="grid gap-3 mb-4 grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">
-        <KartuAngka judul="Dipesan, belum dikirim pabrik" nilai={fmtTon(v.total(d => d.belum))} unit="ton" ke={pageAllowed('outstanding-do') ? '/outstanding-do' : undefined} />
-        <KartuAngka judul="Lewat estimasi kirim" nilai={fmtTon(v.total(d => d.lewat))} unit="ton" nada={v.total(d => d.lewat) > 0.5 ? 'red' : undefined} />
-        <KartuAngka judul="Dikirim 30 hari · darat ke gudang" nilai={fmtTon(v.total(d => d.darat))} unit="ton" sub={`${fmt(v.total(d => d.truk))} truk (semua tujuan)`} />
-        <KartuAngka judul="Dikirim 30 hari · laut" nilai={fmtTon(v.total(d => d.laut))} unit="ton" sub="ke pelabuhan tujuan" />
-        <KartuAngka judul="Dikirim 30 hari · langsung ke toko" nilai={fmtTon(v.total(d => d.toko))} unit="ton" sub="pesanan TIRO tipe Toko / Project" />
+      <div className="card mb-4">
+        <h2 className="text-[15px] font-semibold mb-2">Peta alur barang</h2>
+        <PetaAlur />
       </div>
-      <div className="card mb-4 overflow-x-auto">
-        <h2 className="text-[15px] font-semibold mb-2">Per distributor</h2>
-        <table className="tbl-dense !min-w-[760px]">
-          <thead><tr>
-            <th>Distributor</th><th>Region</th>
-            {v.jalur.map(j => <th key={j} className="num">Belum dikirim · {j}</th>)}
-            <th className="num">Lewat estimasi</th><th className="num">Dikirim 30 hari · darat</th><th className="num">· laut</th><th className="num">· ke toko</th>
-          </tr></thead>
-          <tbody>
-            {v.baris.map(d => (
-              <tr key={d.kode}>
-                <td><span className="font-mono text-[12px] text-faint">{d.kode}</span> {d.nama}</td><td>{d.region || '–'}</td>
-                {v.jalur.map(j => <td key={j} className="num font-mono">{d.jalur[j] ? fmtTon(d.jalur[j]) : '–'}</td>)}
-                <td className={cx('num font-mono', d.lewat > 0.5 && 'text-red')}>{d.lewat > 0.5 ? fmtTon(d.lewat) : '–'}</td>
-                <td className="num font-mono">{d.darat ? fmtTon(d.darat) : '–'}</td><td className="num font-mono">{d.laut ? fmtTon(d.laut) : '–'}</td>
-                <td className="num font-mono">{d.toko ? fmtTon(d.toko) : '–'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="text-[12px] text-faint mt-2">Belum dikirim = OS DO TIRO (per tanggal pesan) · Dikirim = pengiriman TIRO 30 hari terakhir; tujuan pelabuhan = kiriman laut; ke toko = pesanan TIRO tipe Toko / Project, langsung dari pabrik / terminal.</p>
-      </div>
-      <div className="card"><h2 className="text-[15px] font-semibold mb-2">Peta kiriman pabrik</h2><PetaAlur awal={['pabrik', 'truk', 'laut', 'pelabuhan', 'gudang']} tinggi={460} /><p className="text-[12px] text-faint mt-2">Pilih <b>Pabrik → Toko</b> di atas peta untuk kiriman langsung ke toko.</p></div>
     </>
   );
 }
@@ -391,60 +326,136 @@ function TabKapal() {
     <>
       <KapalBagian region="all" totalStok={totalStok} scope="Semua region" />
       <div className="card mt-4"><h2 className="text-[15px] font-semibold mb-2">Peta kapal</h2><PetaAlur awal={['pelabuhan', 'kapal', 'gudang']} tinggi={460} /></div>
+      <RiwayatKapal />
     </>
   );
 }
 
-/** Gudang → Toko: per distributor, DO belum dikirim dan kiriman 30 hari (dikirim vs diambil sendiri). */
-function TabToko() {
-  const { pageAllowed } = useAuth();
-  const load = useAsync(async () => { const [os, kirim] = await Promise.all([DataSource.osDoToko(), DataSource.kirimToko()]); return { os, kirim }; }, []);
+const pelabuhan = (v: unknown) => String(v ?? '').replace(/^PEL\.\s*/i, '').trim() || '?';
+const rataDari = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+const hariTeks = (v: number | null, d = 1) => (v == null ? '–' : `${fmt(v, d)} hari`);
+
+/** Riwayat pelayaran (33_kapal_riwayat.sql): lama berlayar, bongkar, dan ketepatan tiba per rute; daftar pelayaran. */
+function RiwayatKapal() {
+  const load = useAsync(() => DataSource.kapalRiwayat(), []);
+  const [bulan, setBulan] = useState(6);
+  const [dist, setDist] = useState('all');
+  const [semua, setSemua] = useState(false);
   const v = useMemo(() => {
     if (!load.data) return null;
-    type D = { kode: string; nama: string; doBelum: Set<string>; tonBelum: number; tonLama: number; dikirim: number; ambil: number; toko: Set<string> };
-    const per = new Map<string, D>();
-    const ambil = (k: string, nama = '') => { const d = per.get(k) || { kode: k, nama, doBelum: new Set<string>(), tonBelum: 0, tonLama: 0, dikirim: 0, ambil: 0, toko: new Set<string>() }; if (!d.nama && nama) d.nama = nama; per.set(k, d); return d; };
-    load.data.os.forEach(r => { const d = ambil(String(r.dist_code), String(r.dist_nama ?? '')); d.doBelum.add(String(r.do_no)); d.tonBelum += n(r.ton_sisa); if (n(r.umur_hari) > 7) d.tonLama += n(r.ton_sisa); });
-    load.data.kirim.forEach(r => { const d = ambil(String(r.dist_code)); if (Number(r.dikirim) === 1) { d.dikirim += n(r.ton); d.toko.add(String(r.customer_code)); } else d.ambil += n(r.ton); });
-    const baris = [...per.values()].sort((a, b) => b.dikirim + b.ambil - (a.dikirim + a.ambil));
-    const total = (f: (d: D) => number) => baris.reduce((a, d) => a + f(d), 0);
-    return { baris, total };
-  }, [load.data]);
-  if (load.error) return <ErrorBox error={load.error} />;
-  if (!v) return <div className="h-[300px] skel rounded-md" />;
-  const semua = v.total(d => d.dikirim + d.ambil);
+    const batas = bulan ? new Date(Date.now() - bulan * 30.44 * 864e5).toLocaleDateString('en-CA') : '';
+    const rows = load.data.filter(r => tgl(r.berangkat) >= batas && (dist === 'all' || String(r.kode) === dist));
+    const dists = [...new Set(load.data.map(r => String(r.kode)))].sort();
+    const nums = (rs: Row[], k: string) => rs.filter(r => r[k] != null).map(r => n(r[k]));
+    const per = new Map<string, Row[]>();
+    rows.forEach(r => { const k = `${pelabuhan(r.port_asal)} → ${pelabuhan(r.port_tujuan)}`; per.set(k, [...(per.get(k) || []), r]); });
+    const rute = [...per.entries()].map(([k, rs]) => {
+      const layar = nums(rs, 'hari_layar'), telat = nums(rs, 'telat_hari');
+      return {
+        k, rs, dist: [...new Set(rs.map(r => String(r.kode)))].join(', '),
+        layar: rataDari(layar), min: layar.length ? Math.min(...layar) : null, maks: layar.length ? Math.max(...layar) : null,
+        bongkar: rataDari(nums(rs, 'hari_bongkar')), muat: rataDari(nums(rs, 'hari_muat')),
+        telat: telat.filter(t => t > 0).length, dicek: telat.length, telatHari: rataDari(telat.filter(t => t > 0)),
+        ton: rs.reduce((a, r) => a + n(r.ton), 0),
+      };
+    }).sort((a, b) => b.rs.length - a.rs.length);
+    const telat = nums(rows, 'telat_hari');
+    return {
+      rows, rute, dists,
+      layar: rataDari(nums(rows, 'hari_layar')), bongkar: rataDari(nums(rows, 'hari_bongkar')),
+      telat: telat.filter(t => t > 0).length, dicek: telat.length,
+      mulai: load.data.length ? tgl(load.data[load.data.length - 1].berangkat) : '',
+    };
+  }, [load.data, bulan, dist]);
+  if (load.error) return null;   // 33_kapal_riwayat.sql belum dijalankan
+  if (!v) return <div className="h-[160px] skel rounded-md mt-4" />;
+  if (!load.data!.length) return null;
+  const tampil = semua ? v.rows : v.rows.slice(0, 12);
   return (
-    <>
-      <div className="grid gap-3 mb-4 grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">
-        <KartuAngka judul="DO toko belum dikirim" nilai={fmtTon(v.total(d => d.tonBelum))} unit="ton" sub={`${fmt(v.total(d => d.doBelum.size))} DO`} ke={pageAllowed('os-do-toko') ? '/os-do-toko' : undefined} />
-        <KartuAngka judul="Belum dikirim > 7 hari" nilai={fmtTon(v.total(d => d.tonLama))} unit="ton" nada={v.total(d => d.tonLama) > 0.5 ? 'red' : undefined} />
-        <KartuAngka judul="Dikirim ke toko 30 hari" nilai={fmtTon(v.total(d => d.dikirim))} unit="ton" sub={`${fmt(v.total(d => d.toko.size))} toko`} />
-        <KartuAngka judul="Diambil sendiri di gudang" nilai={fmtTon(v.total(d => d.ambil))} unit="ton" sub={semua ? `${fmt((v.total(d => d.ambil) / semua) * 100, 0)}% dari semua DO 30 hari` : undefined} />
+    <div className="card mt-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
+        <h2 className="text-[15px] font-semibold">Riwayat pelayaran <span className="text-[12px] font-normal text-faint">· tercatat sejak {fmtDate(v.mulai)}</span></h2>
+        <div className="pa-seg ml-auto" role="group" aria-label="Rentang riwayat">
+          {[[3, '3 bln'], [6, '6 bln'], [12, '12 bln'], [0, 'Semua']].map(([b, l]) => (
+            <button key={b} type="button" aria-pressed={bulan === b} className={cx(bulan === b && 'on')} onClick={() => setBulan(b as number)}>{l}</button>
+          ))}
+        </div>
+        {v.dists.length > 1 && (
+          <select aria-label="Distributor" value={dist} onChange={e => setDist(e.target.value)} className="!min-w-0">
+            <option value="all">Semua distributor</option>
+            {v.dists.map(d => <option key={d} value={d}>{d}</option>)}
+          </select>
+        )}
       </div>
-      <div className="card mb-4 overflow-x-auto">
-        <h2 className="text-[15px] font-semibold mb-2">Per distributor</h2>
-        <table className="tbl-dense !min-w-[700px]">
-          <thead><tr><th>Distributor</th><th className="num">DO belum dikirim</th><th className="num">Ton belum dikirim</th><th className="num">&gt; 7 hari</th><th className="num">Dikirim 30 hari</th><th className="num">Toko</th><th className="num">Diambil sendiri</th></tr></thead>
-          <tbody>
-            {v.baris.map(d => (
-              <tr key={d.kode}>
-                <td><span className="font-mono text-[12px] text-faint">{d.kode}</span> {d.nama}</td>
-                <td className="num font-mono">{d.doBelum.size ? fmt(d.doBelum.size) : '–'}</td><td className="num font-mono">{d.tonBelum ? fmtTon(d.tonBelum) : '–'}</td>
-                <td className={cx('num font-mono', d.tonLama > 0.5 && 'text-red')}>{d.tonLama > 0.5 ? fmtTon(d.tonLama) : '–'}</td>
-                <td className="num font-mono">{d.dikirim ? fmtTon(d.dikirim) : '–'}</td><td className="num font-mono">{d.toko.size ? fmt(d.toko.size) : '–'}</td>
-                <td className="num font-mono">{d.ambil ? `${fmtTon(d.ambil)} (${fmt((d.ambil / Math.max(d.ambil + d.dikirim, 1e-9)) * 100, 0)}%)` : '–'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="text-[12px] text-faint mt-2">Dari J073: DO belum dikirim = Qty Remains saat file diunduh; dikirim / diambil sendiri = DO 30 hari terakhir menurut tipe kirim (LG = ambil di gudang).</p>
-      </div>
-      <div className="card"><h2 className="text-[15px] font-semibold mb-2">Peta kiriman ke toko</h2><PetaAlur awal={['gudang', 'antar', 'toko']} tinggi={460} /></div>
-    </>
+      {!v.rows.length ? <EmptyBox>Belum ada pelayaran pada rentang ini.</EmptyBox> : (
+        <>
+          <div className="grid gap-3 mb-4 grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">
+            <KartuAngka judul="Pelayaran" nilai={fmt(v.rows.length)} unit="voyage" sub={`${fmt(v.rute.length)} rute`} />
+            <KartuAngka judul="Rata-rata berlayar" nilai={v.layar == null ? '–' : fmt(v.layar, 1)} unit="hari" sub="berangkat s.d. tiba" />
+            <KartuAngka judul="Rata-rata bongkar" nilai={v.bongkar == null ? '–' : fmt(v.bongkar, 1)} unit="hari" nada={v.bongkar != null && v.bongkar > 7 ? 'red' : undefined} sub="tiba s.d. selesai bongkar" />
+            <KartuAngka judul="Tiba terlambat" nilai={v.dicek ? `${fmt((v.telat / v.dicek) * 100, 0)}%` : '–'} nada={v.dicek > 0 && v.telat / v.dicek > 0.3 ? 'red' : undefined}
+              sub={v.dicek ? `${fmt(v.telat)} dari ${fmt(v.dicek)} pelayaran yang punya jadwal` : 'belum ada jadwal pembanding'} />
+          </div>
+          <div className="overflow-x-auto mb-4">
+            <table className="tbl-dense !min-w-[760px]">
+              <caption className="sr-only">Per rute</caption>
+              <thead><tr>
+                <th>Rute</th><th>Distributor</th><th className="num">Pelayaran</th><th className="num">Muat</th><th className="num">Berlayar (rata · tercepat–terlama)</th>
+                <th className="num">Bongkar</th><th className="num">Tiba terlambat</th><th className="num">Ton PO</th>
+              </tr></thead>
+              <tbody>
+                {v.rute.map(r => (
+                  <tr key={r.k}>
+                    <td>{r.k}</td><td className="text-[12.5px] text-soft">{r.dist}</td>
+                    <td className="num font-mono">{fmt(r.rs.length)}</td>
+                    <td className="num font-mono">{hariTeks(r.muat)}</td>
+                    <td className="num font-mono">{hariTeks(r.layar)}{r.min != null && r.maks !== r.min ? <span className="text-faint"> · {fmt(r.min)}–{fmt(r.maks!)}</span> : null}</td>
+                    <td className={cx('num font-mono', r.bongkar != null && r.bongkar > 7 && 'text-red font-semibold')}>{hariTeks(r.bongkar)}</td>
+                    <td className={cx('num font-mono', r.dicek > 0 && r.telat / r.dicek > 0.3 && 'text-red')}>
+                      {r.dicek ? `${fmt(r.telat)}/${fmt(r.dicek)}` : '–'}{r.telatHari != null ? <span className="text-faint"> · rata {fmt(r.telatHari, 1)} hari</span> : null}
+                    </td>
+                    <td className="num font-mono">{r.ton ? fmtTon(r.ton) : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <details>
+            <summary className="cursor-pointer text-[13px] font-medium text-accent-ink">Daftar pelayaran ({fmt(v.rows.length)})</summary>
+            <div className="overflow-x-auto mt-2">
+              <table className="tbl-dense !min-w-[820px]">
+                <thead><tr>
+                  <th>Kapal</th><th>Distributor</th><th>Rute</th><th className="num">Berangkat</th><th className="num">Tiba</th><th className="num">Jadwal tiba</th>
+                  <th className="num">Berlayar</th><th className="num">Bongkar</th><th>Status</th>
+                </tr></thead>
+                <tbody>
+                  {tampil.map(r => (
+                    <tr key={String(r.voyage_code)}>
+                      <td>{String(r.kapal || '–')}<span className="text-faint text-[11.5px]"> · {String(r.voyage_code)}</span></td>
+                      <td>{String(r.kode)}</td>
+                      <td className="text-[12px] text-soft">{pelabuhan(r.port_asal)} → {pelabuhan(r.port_tujuan)}</td>
+                      <td className="num font-mono">{r.berangkat ? fmtDate(tgl(r.berangkat)) : '–'}</td>
+                      <td className="num font-mono">{r.tiba ? fmtDate(tgl(r.tiba)) : '–'}</td>
+                      <td className={cx('num font-mono', n(r.telat_hari) > 0 && 'text-red')}>
+                        {r.est_tiba ? fmtDate(tgl(r.est_tiba)) : '–'}{n(r.telat_hari) > 0 ? ` (+${fmt(n(r.telat_hari))})` : ''}
+                      </td>
+                      <td className="num font-mono">{r.hari_layar == null ? '–' : fmt(n(r.hari_layar))}</td>
+                      <td className="num font-mono">{r.hari_bongkar == null ? '–' : fmt(n(r.hari_bongkar))}</td>
+                      <td className="text-[12.5px]">{Number(r.selesai) ? 'Selesai' : r.tiba ? 'Bongkar' : 'Berlayar'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {v.rows.length > 12 && <button type="button" className="btn btn-sm mt-2" onClick={() => setSemua(x => !x)}>{semua ? 'Tampilkan 12 saja' : `Tampilkan semua ${fmt(v.rows.length)}`}</button>}
+          </details>
+          <p className="text-[12px] text-faint mt-2">Dari ERP Inquiry Voyage Current dan Shipping Schedule. Tiba terlambat = tanggal tiba melewati perkiraan tiba di jadwal. Bongkar lebih dari 7 hari ditandai merah (risiko biaya tunggu kapal).</p>
+        </>
+      )}
+    </div>
   );
 }
 
-/** Vendor angkutan: rapor per transporter (ORDB019 + J082). */
 function TabVendor() {
   const load = useAsync(() => DataSource.vendorRapor(), []);
   const periode = useMemo(() => [...new Set((load.data || []).map(r => tgl(r.periode).slice(0, 7)))].sort().reverse(), [load.data]);
@@ -516,15 +527,18 @@ function TabVendor() {
 
 export default function Lacak() {
   useDocTitle('Logistik');
+  const { pageAllowed } = useAuth();
   const [params, setParams] = useSearchParams();
+  const tabs = TAB.filter(t => pageAllowed(t.izin));
   const q = (params.get('q') || '').trim();
-  const tabParam = params.get('tab') as TabId | null;
-  const tab: TabId = TAB.some(t => t.id === tabParam) ? tabParam! : 'ringkasan';
+  const tabParam = params.get('tab');
+  const tab: TabId = (tabs.find(t => t.id === tabParam) || tabs[0])?.id ?? 'ringkasan';
   const [isian, setIsian] = useState(q);
   useEffect(() => setIsian(q), [q]);
   const hasil = useAsync(() => (q.length >= 4 ? DataSource.lacak(q) : Promise.resolve(null)), [q]);
   const rantai = useMemo(() => (hasil.data ? susunRantai(hasil.data) : []), [hasil.data]);
-  const pindah = (t: TabId) => setParams(t === 'ringkasan' ? {} : { tab: t });
+  const pindah = (t: TabId) => setParams(t === tabs[0]?.id ? {} : { tab: t });
+  const bolehLacak = pageAllowed('lacak');
 
   const cari = (e: FormEvent) => {
     e.preventDefault();
@@ -536,7 +550,14 @@ export default function Lacak() {
   if (q && q.length < 4) isiHasil = <EmptyBox>Ketik minimal 4 karakter.</EmptyBox>;
   else if (hasil.error) isiHasil = <ErrorBox error={hasil.error} />;
   else if (q && hasil.loading && !hasil.data) isiHasil = <div className="text-faint text-[13px]">Mencari…</div>;
-  else if (q && hasil.data && !rantai.length) isiHasil = <EmptyBox>Tidak ada yang cocok dengan “{q}”. Coba nomor lengkap, atau awal nomor order TIRO.</EmptyBox>;
+  else if (q && hasil.data && !rantai.length) isiHasil = (
+    <EmptyBox>
+      Tidak ada yang cocok dengan “{q}”. Coba nomor lengkap, atau awal nomor order TIRO.
+      <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-[11.5px] text-faint mt-2">
+        {CONTOH.map(([l, c]) => <span key={l}>{l} <span className="font-mono">{c}</span></span>)}
+      </div>
+    </EmptyBox>
+  );
   else if (rantai.length) isiHasil = (
     <div className="grid gap-3">
       <div className="text-[13px] text-soft">{fmt(rantai.length)} rantai ditemukan untuk “{q}”{rantai.length >= 30 ? ' (dibatasi)' : ''}</div>
@@ -546,33 +567,44 @@ export default function Lacak() {
 
   return (
     <>
-      <PageHeader title="Logistik" desc="Pesanan ke pabrik, pengiriman darat dan laut, kapal, stok gudang, kiriman ke toko, dan vendor angkutan">
-        <DataBadge source={['outstanding', 'kapal', 'stock', 'logistik']} />
-      </PageHeader>
-
-      <form onSubmit={cari} className="card !py-3 mb-3 flex gap-2 flex-wrap items-center" role="search">
-        <input type="search" className="!flex-1 !min-w-[240px] !text-[14px]" value={isian} onChange={e => setIsian(e.target.value)} aria-label="Nomor dokumen" autoComplete="off"
-               placeholder="Lacak: no. order TIRO, SDO, plat truk, PO, kapal / jadwal / voyage, DO toko, SJ, kode toko" />
-        <button type="submit" className="btn btn-primary">Lacak</button>
-        {q && <button type="button" className="btn" onClick={() => setParams(tab !== 'ringkasan' ? { tab } : {})}>Tutup hasil</button>}
-        <div className="basis-full flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-faint">
-          {CONTOH.map(([l, c]) => <span key={l}>{l} <span className="font-mono">{c}</span></span>)}
+      <PageHeader title="Logistik" status={
+        <div className="flex flex-wrap items-center gap-2 max-md:w-full">
+          {bolehLacak && (
+            <form onSubmit={cari} className="flex gap-1.5 max-md:w-full" role="search">
+              <input type="search" className="!w-[300px] max-md:!w-auto max-md:!flex-1 !text-[13.5px]" value={isian} onChange={e => setIsian(e.target.value)}
+                aria-label="Lacak nomor dokumen" autoComplete="off" placeholder="Lacak no. order, SDO, plat, kapal, DO, SJ…"
+                title={'Contoh: ' + CONTOH.map(([l, c]) => `${l} ${c}`).join(' · ')} />
+              <button type="submit" className="btn btn-primary">Lacak</button>
+            </form>
+          )}
+          <DataBadge source={['outstanding', 'kapal', 'stock', 'logistik']} />
         </div>
-      </form>
+      } />
 
-      {q ? isiHasil : (
+      {q ? (
         <>
-          <div className="tab-bar mb-4" role="tablist" aria-label="Bagian logistik">
-            {TAB.map(t => (
-              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={cx(tab === t.id && 'on')} onClick={() => pindah(t.id)}>{t.label}</button>
-            ))}
+          <div className="flex items-center gap-2 mb-3">
+            <button type="button" className="btn btn-sm" onClick={() => setParams(tab !== 'ringkasan' ? { tab } : {})}>← Kembali ke {tabs.find(t => t.id === tab)?.label}</button>
           </div>
-          {tab === 'ringkasan' && <TabRingkasan />}
-          {tab === 'pabrik' && <TabPabrik />}
-          {tab === 'kapal' && <TabKapal />}
-          {tab === 'stok' && <Stock tertanam />}
-          {tab === 'toko' && <TabToko />}
-          {tab === 'vendor' && <TabVendor />}
+          {isiHasil}
+        </>
+      ) : (
+        <>
+          {tabs.length > 1 && (
+            <div className="tab-bar mb-4" role="tablist" aria-label="Bagian logistik">
+              {tabs.map(t => (
+                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={cx(tab === t.id && 'on')} onClick={() => pindah(t.id)}>{t.label}</button>
+              ))}
+            </div>
+          )}
+          <Tertanam.Provider value>
+            {tab === 'ringkasan' && <TabRingkasan />}
+            {tab === 'pabrik' && <OutstandingDo />}
+            {tab === 'kapal' && <TabKapal />}
+            {tab === 'stok' && <Stock tertanam />}
+            {tab === 'toko' && <OsDoToko />}
+            {tab === 'vendor' && <TabVendor />}
+          </Tertanam.Provider>
         </>
       )}
     </>

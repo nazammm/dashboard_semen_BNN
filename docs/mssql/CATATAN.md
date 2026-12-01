@@ -37,6 +37,8 @@ Urutan skrip (jalankan di SSMS, database MARKETING_ANALIS):
 | 30_lacak.sql | Lacak Pesanan: v_alur_ringkas (posisi barang per tahap) dan fungsi lacak_cari (cari order TIRO / SDO / plat / PO / kapal / voyage / DO / SJ / kode toko), plus indeks nomor dokumen. Jalankan setelah 29 | `SELECT * FROM sementrack.v_alur_ringkas` |
 | 31_peta_alur.sql | Peta alur barang: titik_peta (pabrik, terminal, gudang Indocement, pelabuhan; pelabuhan tujuan masih perkiraan, bisa diedit di Kelola Data → Tabel → Titik peta), v_titik_peta, v_arus_kirim (kiriman pabrik 30 hari), v_gudang_titik. Jalankan setelah 30 | `SELECT * FROM sementrack.v_titik_peta` |
 | 32_logistik_hub.sql | Halaman Logistik: v_logistik_hari (kegiatan hari data terakhir: kirim pabrik, DO toko, kirim toko) dan v_vendor_rapor (rapor transporter per bulan dari ORDB019 + J082). Jalankan setelah 31 | `SELECT * FROM sementrack.v_logistik_hari` |
+| 33_kapal_riwayat.sql | Riwayat pelayaran per voyage (v_kapal_riwayat): rute, lama muat / berlayar / bongkar, telat dari jadwal, ton PO. Jalankan setelah 27 | `SELECT TOP 20 * FROM sementrack.v_kapal_riwayat` |
+| 34_kinerja.sql | v_ongkos_info lebih cepat (agregat sekali per distributor x bulan; hasil sama). Jalankan setelah 22 | `SELECT * FROM sementrack.v_ongkos_info` |
 
 ## Untuk tahap 5 (backend)
 

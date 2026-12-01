@@ -163,7 +163,7 @@ function RekapBody({ base }: { base: Base }) {
           options={[...new Set(periods.map(p => p.year))].sort((a, b) => b - a).map(y => ({ value: y, label: String(y) }))} />
         <Select label="Bulan" value={month} onChange={e => setPeriod(`${year}-${e.target.value}`)}
           options={periods.filter(p => p.year === year).map(p => ({ value: p.month, label: MONTHS_ID[p.month] }))} />
-        <Select label="Jenis Semen" value={jenis} onChange={e => setJenis(e.target.value)}
+        <Select label="Tipe semen" value={jenis} onChange={e => setJenis(e.target.value)}
           options={[{ value: 'all', label: 'Semua Jenis' }, ...jenisList.map(j => ({ value: j, label: j }))]} />
         <div className="ml-auto">
           <ExportButton pageId="rekap-harian" filename={() => `Rekap_Harian_${label}.xlsx`}
