@@ -10,6 +10,7 @@ import { fmtDate } from '../lib/dates';
 import { todayWIB } from './DataStatus';
 import type { Row } from '../lib/types';
 import { ErrorBox, cx } from './ui';
+import { jalurAir } from '../lib/petaLaut';
 
 /* ============================================================================
    Peta alur barang: pabrik / terminal Indocement → truk → pelabuhan / gudang distributor → kapal → gudang → toko.
@@ -75,29 +76,13 @@ function cocokTitik(nama: unknown, titik: Row[], jenis?: string[]): Row | null {
 }
 const ll = (r: Row | null | undefined): LL | null => (r && r.lat != null && r.lng != null ? [Number(r.lat), Number(r.lng)] : null);
 
-/* ---------- jalur laut perkiraan dari Teluk Jakarta, supaya garis kapal tidak memotong daratan ---------- */
-function jalurLaut(dari: LL, ke: LL): LL[] {
-  const dariJakarta = dari[1] > 105.9 && dari[1] < 107.6 && dari[0] < -5.4;
-  if (!dariJakarta) return [dari, ke];
-  const [la, lo] = ke;
-  let w: LL[] = [];
-  if (la < -5) w = [];                                                                  // Lampung
-  else if (lo < 103.2 && la < 0.6) {                                                    // pantai barat Sumatra
-    w = [[-5.95, 105.85], [-5.8, 104.9], [-4.7, 102.9]];
-    if (la > -3.5) w.push([-2.3, 100.6]);
-  } else if (lo >= 105.8 && la < 0.6) w = [[-5.6, 106.9]];                               // Bangka, Belitung, Kalimantan Barat
-  else if (la < -1.2) w = [[-5.6, 106.4], [-3.3, 106.0], [-2.35, 105.05]];               // Palembang (Musi)
-  else if (la < -0.6 && lo < 104.6) w = [[-5.6, 106.4], [-3.3, 106.0], [-1.6, 105.2], [-1.0, 104.45]];   // Jambi (Batanghari)
-  else if (la < 0.2) w = [[-5.6, 106.6], [-3.0, 106.6], [-1.5, 105.9], [0.0, 104.9], [-0.35, 103.75]];   // Indragiri
-  else {                                                                                // Kepri, Selat Malaka
-    w = [[-5.6, 106.6], [-3.0, 106.6], [-1.5, 105.9], [0.0, 104.9], [1.05, 104.35]];
-    if (lo < 103.9) w.push([1.2, 103.55]);
-    if (lo < 102.8) w.push([1.55, 102.5]);
-    if (la > 2.0) w.push([2.55, 100.95]);
-  }
-  const keLaut: LL[] = dari[0] < -6.2 ? [[-6.1, 106.88]] : [];          // dari pabrik di darat: lewat pelabuhan Jakarta dulu
-  return [dari, ...keLaut, ...w, ke];
-}
+/** Pelabuhan sungai: terlihat di daratan pada peta kecil karena sungainya tidak tergambar. */
+const PELABUHAN_SUNGAI: Record<string, string> = {
+  PERAWANG: 'Sungai Siak, ±130 km dari laut', 'SUNGAI DUKU': 'Sungai Siak, ±170 km dari laut', PEKANBARU: 'Sungai Siak, ±170 km dari laut',
+  TEMBILAHAN: 'Sungai Indragiri, ±30 km dari laut', 'BOOM BARU': 'Sungai Musi, ±90 km dari laut', 'TALANG DUKU': 'Sungai Batanghari, ±90 km dari laut',
+  PONTIANAK: 'Sungai Kapuas, ±20 km dari laut',
+};
+
 function panjang(j: LL[]) { let d = 0; for (let i = 1; i < j.length; i++) d += Math.hypot(j[i][0] - j[i - 1][0], j[i][1] - j[i - 1][1]); return d; }
 function titikDi(j: LL[], f: number): LL {
   const total = panjang(j) * f;
@@ -191,6 +176,12 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
       titik.forEach(t => { const d = Math.hypot(Number(t.lat) - p[0], Number(t.lng) - p[1]); if (d < jarak) { jarak = d; best = t; } });
       return best;
     };
+    // pelabuhan tujuan kapal yang namanya belum dikenal: pelabuhan terdekat dari gudang distributor (kapal tidak boleh di darat)
+    const pelabuhanTerdekat = (p: LL): Row | null => {
+      let best: Row | null = null, jarak = Infinity;
+      titik.forEach(t => { if (t.jenis !== 'pelabuhan') return; const d = Math.hypot(Number(t.lat) - p[0], Number(t.lng) - p[1]); if (d < jarak) { jarak = d; best = t; } });
+      return best;
+    };
     // kiriman TIRO tipe Toko / Project: langsung dari pabrik / terminal ke toko, tidak lewat gudang distributor
     const langsungTiro: { asal: Row | null; asalTeks: string; dist: string; kode: string; tujuan: string; kota: string; ton: number; kirim: number; truk: number }[] = [];
     // arus truk
@@ -225,7 +216,8 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
     const kapalAktif = kapal.filter(k => ['b_terjadwal', 'c_muat', 'd_berlayar', 'e_bongkar'].includes(String(k.tahap)) && cocokDist(k.dist_code) && cocokRegion(k.region, k.dist_code))
       .map(k => {
         const dari = ll(cocokTitik(k.port_asal, titik, ['pelabuhan'])) || ll(cocokTitik('PRIOK', titik, ['pelabuhan']));
-        const ke = ll(cocokTitik(k.port_tujuan, titik, ['pelabuhan'])) || utama.get(String(k.dist_code).replace(/[A-Z]$/, '')) || null;
+        const g = utama.get(String(k.dist_code).replace(/[A-Z]$/, ''));
+        const ke = ll(cocokTitik(k.port_tujuan, titik, ['pelabuhan'])) || (g ? ll(pelabuhanTerdekat(g)) : null);
         let f = 0;
         if (k.tahap === 'e_bongkar') f = 1;
         else if (k.tahap === 'd_berlayar') {
@@ -283,14 +275,14 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
     // pelabuhan yang dipakai (kirim pabrik / kapal)
     isi.titik.filter(t => t.jenis === 'pelabuhan' && isi.pelabuhanDipakai.has(`${Number(t.lat)},${Number(t.lng)}`)).forEach(t => {
       L.marker([Number(t.lat), Number(t.lng)], { icon: ikon('pelabuhan', 22), zIndexOffset: 300 })
-        .bindTooltip(`${esc(t.nama)}${Number(t.perkiraan) ? ' <span style="color:#8a94a3">(titik perkiraan)</span>' : ''}`, { direction: 'top', offset: [0, -12] }).addTo(G.pelabuhan);
+        .bindTooltip(`${esc(t.nama)}${PELABUHAN_SUNGAI[String(t.kata_kunci)] ? `<br><span style="color:#8a94a3">pelabuhan sungai · ${esc(PELABUHAN_SUNGAI[String(t.kata_kunci)])}</span>` : ''}${Number(t.perkiraan) ? ' <span style="color:#8a94a3">(titik perkiraan)</span>' : ''}`, { direction: 'top', offset: [0, -12] }).addTo(G.pelabuhan);
     });
     // arus dari pabrik: ke pelabuhan tujuan = kiriman laut (FAS, diangkut Indocement); selain itu truk lewat darat
     const maks = Math.max(1, ...isi.rute.map(r => r.ton));
     const bergerak = { truk: 0, laut: 0 };
     isi.rute.forEach(r => {
       const jenis: 'truk' | 'laut' = r.kePelabuhan ? 'laut' : 'truk';
-      const jalur = jenis === 'laut' ? jalurLaut(r.dari, r.ke) : [r.dari, r.ke];
+      const jalur = jenis === 'laut' ? jalurAir(r.dari, r.ke) : [r.dari, r.ke];
       L.polyline(jalur, { color: IKON[jenis].warna, weight: 1.5 + 6 * Math.sqrt(r.ton / maks), opacity: jenis === 'laut' ? 0.35 : 0.45,
         lineCap: 'round', dashArray: jenis === 'laut' ? '2 8' : undefined })
         .bindTooltip(`<b>${esc(r.asal)}</b> → ${esc(r.tujuan)}<br>${fmtTon(r.ton)} ton · ${fmt(r.kirim)} pengiriman${jenis === 'truk' ? ` · ${fmt(r.truk)} truk` : ''} (30 hari)<br>distributor ${esc([...r.dist].join(', '))}`, { sticky: true })
@@ -304,7 +296,7 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
     });
     // kapal
     isi.kapal.forEach(({ k, dari, ke, f, telat }) => {
-      const jalur = jalurLaut(dari!, ke!);
+      const jalur = jalurAir(dari!, ke!);
       L.polyline(jalur, { color: IKON.kapal.warna, weight: 2, opacity: 0.55, dashArray: '6 6' }).addTo(G.kapal);
       const pos = titikDi(jalur, f);
       const tahap = { b_terjadwal: 'Terjadwal', c_muat: 'Sedang muat', d_berlayar: 'Berlayar', e_bongkar: 'Bongkar' }[String(k.tahap)] || '';

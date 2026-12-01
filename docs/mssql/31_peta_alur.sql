@@ -48,12 +48,20 @@ USING (VALUES
   (N'TELUK BAYUR', N'pelabuhan', N'Pelabuhan Teluk Bayur (Padang)', -1.001000, 100.372000, 1),
   (N'PULAU BAAI', N'pelabuhan', N'Pelabuhan Pulau Baai (Bengkulu)', -3.902000, 102.305000, 1),
   (N'DUMAI', N'pelabuhan', N'Pelabuhan Dumai', 1.687000, 101.454000, 1),
-  (N'PERAWANG', N'pelabuhan', N'Pelabuhan Perawang (Siak)', 0.656000, 101.603000, 1),
+  (N'PERAWANG', N'pelabuhan', N'Pelabuhan Perawang (Sungai Siak)', 0.670065, 101.633100, 1),
+  (N'SUNGAI DUKU', N'pelabuhan', N'Pelabuhan Sungai Duku (Pekanbaru, Sungai Siak)', 0.544000, 101.453000, 1),
+  (N'PEKANBARU', N'pelabuhan', N'Pelabuhan Sungai Duku (Pekanbaru, Sungai Siak)', 0.544000, 101.453000, 1),
   (N'SELAT PANJANG', N'pelabuhan', N'Pelabuhan Selat Panjang', 1.011000, 102.716000, 1),
-  (N'TEMBILAHAN', N'pelabuhan', N'Pelabuhan Tembilahan', -0.329000, 103.165000, 1)
+  (N'TEMBILAHAN', N'pelabuhan', N'Pelabuhan Tembilahan (Sungai Indragiri)', -0.329000, 103.165000, 1)
 ) AS s (kata_kunci, jenis, nama, lat, lng, perkiraan)
 ON t.kata_kunci = s.kata_kunci
 WHEN NOT MATCHED THEN INSERT (kata_kunci, jenis, nama, lat, lng, perkiraan) VALUES (s.kata_kunci, s.jenis, s.nama, s.lat, s.lng, s.perkiraan);
+GO
+/* koreksi titik awal yang belum diubah pengguna (Perawang dari daftar pelabuhan; pelabuhan sungai diberi nama sungainya) */
+UPDATE sementrack.titik_peta SET lat = 0.670065, lng = 101.633100, nama = N'Pelabuhan Perawang (Sungai Siak)'
+WHERE kata_kunci = N'PERAWANG' AND lat = 0.656000 AND lng = 101.603000;
+UPDATE sementrack.titik_peta SET nama = N'Pelabuhan Tembilahan (Sungai Indragiri)'
+WHERE kata_kunci = N'TEMBILAHAN' AND nama = N'Pelabuhan Tembilahan';
 GO
 
 MERGE sementrack.tabel_edit AS t
