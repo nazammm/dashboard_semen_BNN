@@ -29,9 +29,11 @@ INSERT INTO sementrack.titik_peta (kata_kunci, jenis, nama, lat, lng, perkiraan)
   ('TELUK BAYUR', 'pelabuhan', 'Pelabuhan Teluk Bayur (Padang)', -1.001000, 100.372000, 1),
   ('PULAU BAAI', 'pelabuhan', 'Pelabuhan Pulau Baai (Bengkulu)', -3.902000, 102.305000, 1),
   ('DUMAI', 'pelabuhan', 'Pelabuhan Dumai', 1.687000, 101.454000, 1),
-  ('PERAWANG', 'pelabuhan', 'Pelabuhan Perawang (Siak)', 0.656000, 101.603000, 1),
+  ('PERAWANG', 'pelabuhan', 'Pelabuhan Perawang (Sungai Siak)', 0.670065, 101.633100, 1),
+  ('SUNGAI DUKU', 'pelabuhan', 'Pelabuhan Sungai Duku (Pekanbaru, Sungai Siak)', 0.544000, 101.453000, 1),
+  ('PEKANBARU', 'pelabuhan', 'Pelabuhan Sungai Duku (Pekanbaru, Sungai Siak)', 0.544000, 101.453000, 1),
   ('SELAT PANJANG', 'pelabuhan', 'Pelabuhan Selat Panjang', 1.011000, 102.716000, 1),
-  ('TEMBILAHAN', 'pelabuhan', 'Pelabuhan Tembilahan', -0.329000, 103.165000, 1)
+  ('TEMBILAHAN', 'pelabuhan', 'Pelabuhan Tembilahan (Sungai Indragiri)', -0.329000, 103.165000, 1)
 ON CONFLICT (kata_kunci) DO UPDATE SET nama = EXCLUDED.nama, lat = EXCLUDED.lat, lng = EXCLUDED.lng;
 INSERT INTO sementrack.tabel_edit (id, urutan, grup, label, keterangan, objek, pk, kolom, filter, urut)
 VALUES ('titik_peta', 78, 'Master', 'Titik peta (pabrik, terminal, pelabuhan)', 'Titik untuk peta alur barang. Kata kunci (huruf besar) dicocokkan dengan nama asal pengiriman / tujuan TIRO dan nama pelabuhan kapal ERP; yang terpanjang menang. Latitude selatan khatulistiwa bernilai minus. Perkiraan = 1 kalau belum dicek.', 'sementrack.titik_peta',
