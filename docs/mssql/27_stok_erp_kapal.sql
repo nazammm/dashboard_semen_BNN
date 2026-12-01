@@ -221,6 +221,16 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'kapal_voyage_schedule_idx' AND object_id = OBJECT_ID(N'sementrack.kapal_voyage'))
   CREATE INDEX kapal_voyage_schedule_idx ON sementrack.kapal_voyage (schedule_code);
 GO
+/* muatan per voyage dari halaman Voyage Detail (Nazam Auto Task): semen = 1 kalau ada produk semen (PCC / Rajawali / WC),
+   0 kalau bukan semen (mis. GRC board). Voyage bukan semen tidak dihitung di kapal, riwayat, maupun alur barang. */
+IF OBJECT_ID(N'sementrack.kapal_voyage_produk', N'U') IS NULL
+CREATE TABLE sementrack.kapal_voyage_produk (
+  voyage_code nvarchar(30) NOT NULL CONSTRAINT PK_kapal_voyage_produk PRIMARY KEY,
+  produk nvarchar(1000) NULL,
+  semen bit NULL,
+  diambil datetime2(0) NOT NULL CONSTRAINT DF_kapal_voyage_produk_diambil DEFAULT (SYSDATETIME())
+);
+GO
 
 IF OBJECT_ID(N'sementrack.kapal_jadwal', N'U') IS NULL
 CREATE TABLE sementrack.kapal_jadwal (
@@ -304,7 +314,9 @@ BEGIN
          TRY_CONVERT(date, NULLIF(JSON_VALUE(r.[value], '$[11]'), N''), 23) AS tiba,
          TRY_CONVERT(date, NULLIF(JSON_VALUE(r.[value], '$[12]'), N''), 23) AS selesai_bongkar,
          TRY_CONVERT(date, NULLIF(JSON_VALUE(r.[value], '$[13]'), N''), 23) AS ba,
-         TRY_CONVERT(date, NULLIF(JSON_VALUE(r.[value], '$[14]'), N''), 23) AS selesai
+         TRY_CONVERT(date, NULLIF(JSON_VALUE(r.[value], '$[14]'), N''), 23) AS selesai,
+         NULLIF(TRIM(JSON_VALUE(r.[value], '$[15]')), N'') AS produk,
+         TRY_CONVERT(bit, NULLIF(JSON_VALUE(r.[value], '$[16]'), N'')) AS semen
   INTO #v FROM OPENJSON(ISNULL(@p_voyage, N'[]')) r;
   DELETE FROM #v WHERE ISNULL(voyage_code, N'') = N'' OR ISNULL(dist_code, N'') = N'';
   ;WITH d AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY voyage_code ORDER BY ISNULL(selesai, '9999-12-31') DESC, berangkat DESC) AS n FROM #v) DELETE FROM d WHERE n > 1;
@@ -336,6 +348,10 @@ BEGIN
        VALUES (s.voyage_code, s.dist_code, s.no_voyage, s.kapal, s.muatan, s.port_asal, s.port_tujuan, s.schedule_code, s.schedule_date,
        s.sandar, s.berangkat, s.tiba, s.selesai_bongkar, s.ba, s.selesai);
   SET @v = @@ROWCOUNT;
+  MERGE sementrack.kapal_voyage_produk AS t
+  USING (SELECT voyage_code, produk, semen FROM #v WHERE produk IS NOT NULL) AS s ON t.voyage_code = s.voyage_code
+  WHEN MATCHED THEN UPDATE SET produk = s.produk, semen = s.semen, diambil = SYSDATETIME()
+  WHEN NOT MATCHED THEN INSERT (voyage_code, produk, semen) VALUES (s.voyage_code, s.produk, s.semen);
   MERGE sementrack.kapal_jadwal AS t
   USING #j AS s ON t.schedule_code = s.schedule_code
   WHEN MATCHED THEN UPDATE SET dist_code = s.dist_code, kapal = s.kapal, no_voyage = s.no_voyage, port_asal = s.port_asal, port_tujuan = s.port_tujuan,
@@ -390,11 +406,12 @@ WITH po AS (
          COALESCE(vy.port_asal, j.port_asal) AS port_asal, COALESCE(vy.port_tujuan, j.port_tujuan) AS port_tujuan,
          j.est_muat, COALESCE(j.est_berangkat, po.etd) AS est_berangkat, j.est_tiba, j.status AS status_jadwal,
          vy.sandar, vy.berangkat, vy.tiba, vy.selesai_bongkar,
-         po.ton, po.ton_grr, po.ton_os, po.jumlah_po
+         po.ton, po.ton_grr, po.ton_os, po.jumlah_po, vp.semen
   FROM kode k
   LEFT JOIN sementrack.kapal_jadwal j ON j.schedule_code = k.schedule_code
   LEFT JOIN vy ON vy.schedule_code = k.schedule_code AND vy.n = 1
   LEFT JOIN po ON po.schedule_code = k.schedule_code
+  LEFT JOIN sementrack.kapal_voyage_produk vp ON vp.voyage_code = vy.voyage_code
 )
 SELECT x.dist_code, ISNULL(dn.dist_code, x.dist_code) AS kode, ISNULL(dn.dist_name, x.dist_code) AS nama, ISNULL(rg.region, N'Tanpa region') AS region,
        x.schedule_code, x.voyage_code, x.kapal, x.muatan, x.port_asal, x.port_tujuan,
@@ -415,6 +432,8 @@ OUTER APPLY (SELECT TOP (1) d.dist_code, d.dist_name FROM dbo.distributor d WHER
 OUTER APPLY (SELECT TOP (1) sd.region FROM sementrack.stock_gudang g JOIN sementrack.stock_daerah sd ON sd.daerah = g.daerah
              WHERE g.dist_code = x.dist_code ORDER BY sd.urutan) rg
 WHERE x.dist_code IS NOT NULL
+  -- semen saja: muatan voyage semen, atau belum diketahui tapi ada PO semen di jadwal itu
+  AND (x.semen = 1 OR (x.semen IS NULL AND ISNULL(x.jumlah_po, 0) > 0))
   AND (ISNULL(x.ton_os, 0) > 0 OR (x.selesai_bongkar IS NULL AND ISNULL(x.status_jadwal, N'') NOT LIKE N'%Selesai%'
        AND ISNULL(x.tiba, x.est_tiba) >= DATEADD(day, -45, CAST(SWITCHOFFSET(SYSDATETIMEOFFSET(), '+07:00') AS date))));
 GO
@@ -431,7 +450,8 @@ FROM sementrack.kapal_voyage v
 OUTER APPLY (SELECT TOP (1) d.dist_code FROM dbo.distributor d WHERE d.kode_erp = v.dist_code ORDER BY d.dist_code) dn
 OUTER APPLY (SELECT TOP (1) sd.region FROM sementrack.stock_gudang g JOIN sementrack.stock_daerah sd ON sd.daerah = g.daerah
              WHERE g.dist_code = v.dist_code ORDER BY sd.urutan) rg
-WHERE v.sandar IS NOT NULL OR v.berangkat IS NOT NULL
+WHERE (v.sandar IS NOT NULL OR v.berangkat IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM sementrack.kapal_voyage_produk vp WHERE vp.voyage_code = v.voyage_code AND vp.semen = 0)
 GROUP BY v.dist_code, DATEFROMPARTS(YEAR(ISNULL(v.berangkat, v.sandar)), MONTH(ISNULL(v.berangkat, v.sandar)), 1);
 GO
 

@@ -21,5 +21,6 @@ left join po on po.schedule_code = v.schedule_code
 left join lateral (select d.dist_code from public.distributor d where d.kode_erp = v.dist_code order by d.dist_code limit 1) dn on true
 left join lateral (select sd.region from sementrack.stock_gudang g join sementrack.stock_daerah sd on sd.daerah = g.daerah
                    where g.dist_code = v.dist_code order by sd.urutan limit 1) rg on true
-where v.berangkat is not null;
+where v.berangkat is not null
+  and not exists (select 1 from sementrack.kapal_voyage_produk vp where vp.voyage_code = v.voyage_code and vp.semen = false);
 grant select on sementrack.v_kapal_riwayat to public;

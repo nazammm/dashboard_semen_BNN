@@ -1,6 +1,6 @@
 /* 33_kapal_riwayat.sql — riwayat pelayaran kapal per voyage (jalankan setelah 27). Aman dijalankan ulang.
    v_kapal_riwayat: satu baris per voyage yang sudah berangkat: rute, lama muat / berlayar / bongkar (hari),
-   perkiraan tiba di jadwal vs tiba sebenarnya (telat_hari > 0 = terlambat), ton PO semen di jadwal itu.
+   perkiraan tiba di jadwal vs tiba sebenarnya (telat_hari > 0 = terlambat), ton PO semen di jadwal itu. Voyage bukan semen (27_stok_erp_kapal.sql, kapal_voyage_produk) tidak dihitung.
    Riwayat bertambah setiap Nazam Auto Task menarik bagian Kapal (2 bulan terakhir); untuk mengisi riwayat lama,
    jalankan sekali "Ambil riwayat kapal 12 bulan" di aplikasi. */
 SET NOCOUNT ON;
@@ -27,5 +27,6 @@ LEFT JOIN po ON po.schedule_code = v.schedule_code
 OUTER APPLY (SELECT TOP (1) d.dist_code FROM dbo.distributor d WHERE d.kode_erp = v.dist_code ORDER BY d.dist_code) dn
 OUTER APPLY (SELECT TOP (1) sd.region FROM sementrack.stock_gudang g JOIN sementrack.stock_daerah sd ON sd.daerah = g.daerah
              WHERE g.dist_code = v.dist_code ORDER BY sd.urutan) rg
-WHERE v.berangkat IS NOT NULL;
+WHERE v.berangkat IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM sementrack.kapal_voyage_produk vp WHERE vp.voyage_code = v.voyage_code AND vp.semen = 0);   -- bukan semen (mis. GRC) tidak dihitung
 GO
