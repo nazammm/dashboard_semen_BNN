@@ -10,6 +10,10 @@ Memperbarui aplikasi: tutup Nazam Auto Task (juga dari ikon di pojok kanan bawah
 salin dist\Nazam Auto Task.exe ke folder exe lama (timpa). Versi tampil di kiri bawah aplikasi dan di baris "Mulai ..."
 pada log; kalau versinya belum berubah, exe yang dijalankan masih yang lama.
 
+Versi 2026.12.01.4 - Ton kapal
+- PO ke prinsipal ditarik 3 bulan terakhir (sebelumnya bulan berjalan saja), jadi kapal yang PO-nya dibuat bulan lalu
+  tetap punya ton. Kalau PO tetap tidak ada, ton diambil dari muatan di Voyage Detail (Quantity zak x kg per zak).
+
 Versi 2026.12.01.3 - Kapal semen saja
 - Bagian Kapal membuka halaman Voyage Detail tiap voyage (hanya baca, sekali per voyage; yang belum tiba dicek ulang)
   untuk mengambil muatannya. Voyage bukan semen (mis. GRC board) ditandai dan tidak tampil di web.

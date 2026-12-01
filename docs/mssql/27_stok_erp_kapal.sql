@@ -228,8 +228,12 @@ CREATE TABLE sementrack.kapal_voyage_produk (
   voyage_code nvarchar(30) NOT NULL CONSTRAINT PK_kapal_voyage_produk PRIMARY KEY,
   produk nvarchar(1000) NULL,
   semen bit NULL,
+  ton decimal(18,3) NULL,                -- muatan semen (zak x kg per zak), dipakai kalau PO ke prinsipal tidak tertarik
   diambil datetime2(0) NOT NULL CONSTRAINT DF_kapal_voyage_produk_diambil DEFAULT (SYSDATETIME())
 );
+GO
+IF COL_LENGTH(N'sementrack.kapal_voyage_produk', N'ton') IS NULL
+  ALTER TABLE sementrack.kapal_voyage_produk ADD ton decimal(18,3) NULL;
 GO
 
 IF OBJECT_ID(N'sementrack.kapal_jadwal', N'U') IS NULL
@@ -316,7 +320,8 @@ BEGIN
          TRY_CONVERT(date, NULLIF(JSON_VALUE(r.[value], '$[13]'), N''), 23) AS ba,
          TRY_CONVERT(date, NULLIF(JSON_VALUE(r.[value], '$[14]'), N''), 23) AS selesai,
          NULLIF(TRIM(JSON_VALUE(r.[value], '$[15]')), N'') AS produk,
-         TRY_CONVERT(bit, NULLIF(JSON_VALUE(r.[value], '$[16]'), N'')) AS semen
+         TRY_CONVERT(bit, NULLIF(JSON_VALUE(r.[value], '$[16]'), N'')) AS semen,
+         TRY_CONVERT(decimal(18,3), NULLIF(JSON_VALUE(r.[value], '$[17]'), N'')) AS ton
   INTO #v FROM OPENJSON(ISNULL(@p_voyage, N'[]')) r;
   DELETE FROM #v WHERE ISNULL(voyage_code, N'') = N'' OR ISNULL(dist_code, N'') = N'';
   ;WITH d AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY voyage_code ORDER BY ISNULL(selesai, '9999-12-31') DESC, berangkat DESC) AS n FROM #v) DELETE FROM d WHERE n > 1;
@@ -349,9 +354,9 @@ BEGIN
        s.sandar, s.berangkat, s.tiba, s.selesai_bongkar, s.ba, s.selesai);
   SET @v = @@ROWCOUNT;
   MERGE sementrack.kapal_voyage_produk AS t
-  USING (SELECT voyage_code, produk, semen FROM #v WHERE produk IS NOT NULL) AS s ON t.voyage_code = s.voyage_code
-  WHEN MATCHED THEN UPDATE SET produk = s.produk, semen = s.semen, diambil = SYSDATETIME()
-  WHEN NOT MATCHED THEN INSERT (voyage_code, produk, semen) VALUES (s.voyage_code, s.produk, s.semen);
+  USING (SELECT voyage_code, produk, semen, ton FROM #v WHERE produk IS NOT NULL) AS s ON t.voyage_code = s.voyage_code
+  WHEN MATCHED THEN UPDATE SET produk = s.produk, semen = s.semen, ton = s.ton, diambil = SYSDATETIME()
+  WHEN NOT MATCHED THEN INSERT (voyage_code, produk, semen, ton) VALUES (s.voyage_code, s.produk, s.semen, s.ton);
   MERGE sementrack.kapal_jadwal AS t
   USING #j AS s ON t.schedule_code = s.schedule_code
   WHEN MATCHED THEN UPDATE SET dist_code = s.dist_code, kapal = s.kapal, no_voyage = s.no_voyage, port_asal = s.port_asal, port_tujuan = s.port_tujuan,
@@ -406,7 +411,9 @@ WITH po AS (
          COALESCE(vy.port_asal, j.port_asal) AS port_asal, COALESCE(vy.port_tujuan, j.port_tujuan) AS port_tujuan,
          j.est_muat, COALESCE(j.est_berangkat, po.etd) AS est_berangkat, j.est_tiba, j.status AS status_jadwal,
          vy.sandar, vy.berangkat, vy.tiba, vy.selesai_bongkar,
-         po.ton, po.ton_grr, po.ton_os, po.jumlah_po, vp.semen
+         -- ton: PO ke prinsipal; kalau PO tidak tertarik, muatan dari Voyage Detail (belum diterima = sampai selesai bongkar)
+         COALESCE(po.ton, vp.ton) AS ton, po.ton_grr,
+         COALESCE(po.ton_os, CASE WHEN vy.selesai_bongkar IS NULL THEN vp.ton ELSE 0 END) AS ton_os, po.jumlah_po, vp.semen
   FROM kode k
   LEFT JOIN sementrack.kapal_jadwal j ON j.schedule_code = k.schedule_code
   LEFT JOIN vy ON vy.schedule_code = k.schedule_code AND vy.n = 1

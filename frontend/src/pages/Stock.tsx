@@ -300,7 +300,7 @@ export function KapalBagian({ region, totalStok, scope }: { region: string; tota
               <tr>
                 <th>Distributor</th><th>Kapal</th><th>Rute</th><th>Tahap</th>
                 <th className="num">Berangkat</th><th className="num">Perkiraan tiba</th>
-                {v.adaPo && <th className="num">Ton PO</th>}{v.adaPo && <th className="num">Belum diterima</th>}
+                {v.adaPo && <th className="num" title="Dari PO ke prinsipal; kalau PO tidak ada, dari muatan di Voyage Detail">Ton muatan</th>}{v.adaPo && <th className="num">Belum diterima</th>}
               </tr>
             </thead>
             <tbody>
