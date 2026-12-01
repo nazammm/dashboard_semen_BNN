@@ -2,7 +2,7 @@
  * Jalur kapal di atas laut: kisi 0,04° (± 4,4 km) Sumatra–Kalimantan Barat dari global-land-mask (GLOBE, ±1 km).
  * Sel 2 = laut lega (≥ 70% air), 1 = selat sempit (30–70% air, mahal dilewati), 0 = darat.
  * Jalur dicari dengan A* lalu diluruskan hanya lewat laut lega, jadi garis kapal tidak memotong daratan / pulau.
- * Pelabuhan sungai (Siak, Indragiri, Musi, Batanghari, Kapuas) disambung lewat titik alur sungainya dari muara.
+ * Pelabuhan sungai (Siak, Indragiri, Musi, Batanghari, Kapuas) disambung lewat alur sungai OpenStreetMap dari muara.
  * Kisi dibuat ulang dengan tools/peta_laut_grid.py (laut.json → RLE di bawah), jangan diubah tangan.
  */
 type LL = [number, number];
@@ -20,14 +20,17 @@ function air(): Uint8Array {
   return (AIR = a);
 }
 
-/** Alur sungai dari muara ke hulu (perkiraan, untuk menggambar saja). */
-const SUNGAI: LL[][] = [
-  [[1.02, 102.25], [0.9, 102.2], [0.8, 102.05], [0.73, 101.85], [0.67, 101.63], [0.55, 101.45]],              // Siak: Siak Sri Indrapura, Perawang, Pekanbaru
-  [[-0.2, 103.46], [-0.27, 103.3], [-0.33, 103.16], [-0.38, 102.85], [-0.38, 102.54]],                        // Indragiri: Tembilahan, Rengat
-  [[-2.3, 104.9], [-2.6, 104.93], [-2.85, 104.88], [-2.98, 104.78], [-3.0, 104.68]],                           // Musi: Palembang
-  [[-1.02, 104.06], [-1.15, 103.85], [-1.4, 103.75], [-1.556, 103.681], [-1.6, 103.6]],                        // Batanghari: Jambi
-  [[-0.0, 109.15], [-0.02, 109.25], [-0.03, 109.34]],                                                          // Kapuas: Pontianak
-];
+/**
+ * Alur sungai dari muara ke hulu: jalur termurah di atas badan sungai OpenStreetMap (© OpenStreetMap contributors, ODbL,
+ * lewat @geo-maps/earth-rivers-10m), dirapikan ±0,006°. Dibuat dengan tools/peta_sungai.py.
+ */
+const SUNGAI: Record<string, LL[]> = {
+  Siak: [[1.226,102.17], [1.182,102.166], [1.162,102.146], [1.134,102.146], [1.118,102.13], [1.066,102.126], [1.046,102.106], [1.002,102.114], [0.974,102.086], [0.926,102.082], [0.89,102.042], [0.846,102.042], [0.806,102.018], [0.79,101.99], [0.786,101.894], [0.774,101.894], [0.746,101.862], [0.746,101.802], [0.77,101.794], [0.774,101.77], [0.79,101.75], [0.782,101.722], [0.77,101.71], [0.75,101.71], [0.714,101.666], [0.614,101.598], [0.574,101.55], [0.57,101.498], [0.526,101.43]],
+  Musi: [[-2.35,104.906], [-2.402,104.942], [-2.63,104.942], [-2.738,104.954], [-2.75,104.942], [-2.798,104.93], [-2.81,104.91], [-2.838,104.898], [-2.938,104.886], [-2.966,104.862], [-2.986,104.862], [-2.974,104.79], [-2.994,104.754], [-3.01,104.75], [-3.002,104.702]],
+  Batanghari: [[-1.058,104.19], [-1.158,104.194], [-1.174,104.174], [-1.206,104.174], [-1.23,104.15], [-1.246,104.15], [-1.258,104.138], [-1.258,104.11], [-1.33,104.042], [-1.346,104.022], [-1.346,104.006], [-1.386,103.978], [-1.386,103.966], [-1.362,103.942], [-1.362,103.902], [-1.398,103.842], [-1.406,103.77], [-1.438,103.734], [-1.438,103.714], [-1.49,103.662], [-1.53,103.654], [-1.582,103.61], [-1.586,103.55], [-1.622,103.55]],
+  Indragiri: [[-0.214,103.442], [-0.246,103.41], [-0.254,103.298], [-0.266,103.258], [-0.314,103.21], [-0.314,103.19], [-0.35,103.154], [-0.35,103.13], [-0.362,103.118], [-0.382,103.118], [-0.41,103.078], [-0.414,103.03], [-0.386,103.002], [-0.37,103.002]],
+  Kapuas: [[0.042,109.158], [0.034,109.23], [-0.006,109.278], [-0.006,109.33], [-0.026,109.358], [-0.042,109.346], [-0.042,109.33]],
+};
 
 const sel = (p: LL) => [Math.floor((p[0] - LA0) / R), Math.floor((p[1] - LO0) / R)] as const;
 const tengah = (i: number, j: number): LL => [+(LA0 + (i + 0.5) * R).toFixed(3), +(LO0 + (j + 0.5) * R).toFixed(3)];
@@ -100,11 +103,19 @@ function cari(s: number, t: number): LL[] | null {
 function ujung(p: LL): { sel: number | null; ekor: LL[] } {
   const [i, j] = sel(p);
   if (isAir(i, j)) return { sel: i * NLO + j, ekor: [p] };
-  let pilih: { s: LL[]; k: number; d: number } | null = null;
-  SUNGAI.forEach(s => s.forEach((q, k) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < 0.15 && (!pilih || d < pilih.d)) pilih = { s, k, d }; }));
+  // titik terdekat di alur sungai (proyeksi ke ruas), lalu ikuti sungai dari muara sampai titik itu
+  let pilih: { s: LL[]; k: number; q: LL; d: number } | null = null;
+  Object.values(SUNGAI).forEach(s => {
+    for (let k = 0; k < s.length - 1; k++) {
+      const [a, b] = [s[k], s[k + 1]], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-12;
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2));
+      const q: LL = [a[0] + dx * t, a[1] + dy * t], d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (d < 0.1 && (!pilih || d < pilih.d)) pilih = { s, k, q, d };
+    }
+  });
   if (pilih) {
-    const { s, k } = pilih as { s: LL[]; k: number };
-    return { sel: airTerdekat(s[0]), ekor: [...s.slice(0, k + 1), p] };
+    const { s, k, q } = pilih as { s: LL[]; k: number; q: LL };
+    return { sel: airTerdekat(s[0]), ekor: [...s.slice(0, k + 1), q, p] };
   }
   return { sel: airTerdekat(p), ekor: [p] };
 }
