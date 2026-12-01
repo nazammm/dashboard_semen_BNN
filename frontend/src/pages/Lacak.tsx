@@ -65,7 +65,7 @@ function Alur({ simpul }: { simpul: Simpul[] }) {
       {simpul.map((s, i) => {
         const isi = (
           <>
-            <div className="text-[12px] text-soft">{s.judul}{s.aliran && <span className="text-faint"> · bulan ini</span>}</div>
+            <div className="text-[12px] text-soft">{s.judul}{s.aliran && <span className="text-faint"> · sebulan</span>}</div>
             <div className="text-[22px] font-semibold leading-tight mt-0.5">{fmtTon(s.ton)} <span className="text-[12px] font-normal text-soft">ton</span></div>
             <div className="text-[11.5px] text-faint">{s.sub}</div>
             {s.rincian && s.ton > 0 && (
