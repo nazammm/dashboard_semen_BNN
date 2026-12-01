@@ -93,7 +93,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.01.3"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.01.4"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -1185,16 +1185,24 @@ JS_INQUIRY = r"""async (arg) => {
           // muatan voyage (semen / bukan): dari halaman Voyage Detail, hanya untuk voyage yang belum dikenal atau belum tiba
           const cid = (r[r.length - 1] || [])[0];
           const kenal = (arg.kenal || {})[vy.trim().toUpperCase()];
-          if (kenal && baris[11]) { baris.push(kenal[0], kenal[1]); }
+          if (kenal && kenal.length > 2 && baris[11]) { baris.push(kenal[0], kenal[1], kenal[2]); }
           else if (cid) {
             try {
               const det = await buka(`${url}?cmd=edit&cid=${cid}`);
               const head = (t) => (t.rows[0]?.textContent || '').replace(/\s+/g, ' ');
-              let produk = [];
+              let produk = [], ton = 0;
               const tp = [...det.querySelectorAll('table')].find(t => !t.querySelector('table') && /Product Name/i.test(head(t)) && /Forwarding|PBM/i.test(head(t)));
               if (tp) {
-                const i = [...tp.rows[0].cells].findIndex(c => /Product Name/i.test(c.textContent));
-                produk = [...tp.rows].slice(1).map(x => (x.cells[i]?.textContent || '').replace(/\s+/g, ' ').trim()).filter(x => x && !/Total/i.test(x));
+                const sel = [...tp.rows[0].cells];
+                const i = sel.findIndex(c => /Product Name/i.test(c.textContent)), iq = sel.findIndex(c => /Quantity|Qty/i.test(c.textContent));
+                for (const x of [...tp.rows].slice(1)) {
+                  const nm = (x.cells[i]?.textContent || '').replace(/\s+/g, ' ').trim();
+                  if (!nm || /Total/i.test(nm)) continue;
+                  produk.push(nm);
+                  // ton muatan = zak x berat per zak dari nama produk (PCC@50KG, RAJAWALI PCC 40 KG)
+                  const kg = /(\d{2})\s*KG/i.exec(nm), q = Number(angka(iq >= 0 ? x.cells[iq]?.textContent : ''));
+                  if (kg && q > 0) ton += q * Number(kg[1]) / 1000;
+                }
               }
               if (!produk.length) {   // cadangan: tabel mutasi (kolom Product, ada kodenya)
                 const tm = [...det.querySelectorAll('table')].find(t => !t.querySelector('table') && /Product/i.test(head(t)) && /Warehouse/i.test(head(t)));
@@ -1202,9 +1210,9 @@ JS_INQUIRY = r"""async (arg) => {
               }
               produk = [...new Set(produk)];
               const semen = (x) => !/MORTAR|GRC|BOARD|PANEL|BATA/i.test(x) && /\b(PCC|OPC|PPC|SEMEN|CEMENT|RAJAWALI|TIGA ?RODA)\b|\bWC ?[@\d]|\((CMT|RJW|CWC)\d/i.test(x);
-              baris.push(produk.join('; '), produk.length ? (produk.some(semen) ? '1' : '0') : '');
-            } catch (e) { baris.push('', ''); }
-          } else baris.push('', '');
+              baris.push(produk.join('; '), produk.length ? (produk.some(semen) ? '1' : '0') : '', ton ? String(Math.round(ton * 1000) / 1000) : '');
+            } catch (e) { baris.push('', '', ''); }
+          } else baris.push('', '', '');
           hasil.push(baris);
         }
         log.push(`voyage ${bln}: ${catatan.join(', ')}`);
@@ -1317,16 +1325,20 @@ def ambil_inquiry(pw, tampil: bool, hari: date, stok: bool, kapal: bool, kapal_b
             kenal = baca_kapal_produk()
             v = page.evaluate(JS_INQUIRY, {"jenis": "voyage", "bulan": [bulan_erp(b) for b in bulan_v], "kenal": kenal})
             for x in v["rows"]:
-                if len(x) > 16 and x[0] and x[15]:
-                    kenal[x[0].strip().upper()] = [x[15], x[16]]
+                if len(x) > 17 and x[0] and x[15]:
+                    kenal[x[0].strip().upper()] = [x[15], x[16], x[17]]
             simpan_kapal_produk(kenal)
             bukan = sum(1 for x in v["rows"] if len(x) > 16 and x[16] == "0")
             if bukan:
                 print(f"  Kapal: {bukan} voyage bukan muatan semen (mis. GRC), tidak ditampilkan di web")
             j = page.evaluate(JS_INQUIRY, {"jenis": "jadwal", "bulan": [bulan_erp(b) for b in (bulan_v[1:] if kapal_bulan <= 2 else bulan_v)] + [bulan_erp(depan)]})
-            rentang = [(tanggal_erp_inq(awal), tanggal_erp_inq(hari))]
-            if hari.day <= 10:
-                rentang.insert(0, (tanggal_erp_inq(lalu), tanggal_erp_inq(awal - timedelta(days=1))))
+            # PO ke prinsipal 3 bulan terakhir (per bulan): PO kapal yang berangkat sekarang sering dibuat 1-2 bulan sebelumnya
+            po_awal = (lalu - timedelta(days=1)).replace(day=1)
+            rentang, b0 = [], po_awal
+            while b0 <= hari:
+                b1 = min((b0 + timedelta(days=32)).replace(day=1) - timedelta(days=1), hari)
+                rentang.append((tanggal_erp_inq(b0), tanggal_erp_inq(b1)))
+                b0 = b1 + timedelta(days=1)
             dists = sorted({x[1] for x in v["rows"] + j["rows"] if x[1]})
             po = page.evaluate(JS_INQUIRY, {"jenis": "po", "rentang": rentang, "dist": dists}) if dists else {"rows": [], "log": []}
             # PO semen saja (Tiga Roda, Rajawali, semen putih); mortar dan barang lain tidak dihitung
@@ -1336,7 +1348,7 @@ def ambil_inquiry(pw, tampil: bool, hari: date, stok: bool, kapal: bool, kapal_b
             j["rows"] = list({(x[0] or "").strip().upper(): x for x in j["rows"] if x[0]}.values())
             if v["rows"] or j["rows"] or po_semen:
                 data_kapal = {"voyage": v["rows"], "jadwal": j["rows"], "po": po_semen,
-                              "po_dari": (lalu if hari.day <= 10 else awal).isoformat(), "po_sampai": hari.isoformat()}
+                              "po_dari": po_awal.isoformat(), "po_sampai": hari.isoformat()}
             gagal = [x for x in v["log"] + j["log"] + po["log"] if "gagal" in x]
             catatan += gagal
             print(f"  Kapal: {len(v['rows'])} voyage, {len(j['rows'])} jadwal, {len(po_semen)} baris PO semen ({len(dists)} distributor)"

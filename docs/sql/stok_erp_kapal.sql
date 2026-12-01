@@ -130,6 +130,7 @@ create table if not exists sementrack.kapal_voyage (
 );
 create index if not exists kapal_voyage_schedule_idx on sementrack.kapal_voyage (schedule_code);
 create table if not exists sementrack.kapal_voyage_produk (voyage_code text primary key, produk text, semen boolean, diambil timestamptz not null default now());
+alter table sementrack.kapal_voyage_produk add column if not exists ton numeric;
 create table if not exists sementrack.kapal_jadwal (
   schedule_code text primary key, dist_code text not null, kapal text, no_voyage text, port_asal text, port_tujuan text,
   est_muat date, est_berangkat date, est_tiba date, status text, diambil timestamptz not null default now()
@@ -161,7 +162,7 @@ begin
          nullif(r.v ->> 8, '')::date as schedule_date, nullif(r.v ->> 9, '')::date as sandar, nullif(r.v ->> 10, '')::date as berangkat,
          nullif(r.v ->> 11, '')::date as tiba, nullif(r.v ->> 12, '')::date as selesai_bongkar, nullif(r.v ->> 13, '')::date as ba,
          nullif(r.v ->> 14, '')::date as selesai, nullif(btrim(r.v ->> 15), '') as produk,
-         case nullif(r.v ->> 16, '') when '1' then true when '0' then false end as semen
+         case nullif(r.v ->> 16, '') when '1' then true when '0' then false end as semen, nullif(r.v ->> 17, '')::numeric as ton
   from json_array_elements(coalesce(p_voyage, '[]')) r(v) where coalesce(r.v ->> 0, '') <> '' and coalesce(r.v ->> 1, '') <> '';
   create temp table _j on commit drop as
   select distinct on (upper(btrim(r.v ->> 0))) upper(btrim(r.v ->> 0)) as schedule_code, upper(btrim(r.v ->> 1)) as dist_code,
@@ -186,8 +187,8 @@ begin
     sandar = excluded.sandar, berangkat = excluded.berangkat, tiba = excluded.tiba, selesai_bongkar = excluded.selesai_bongkar, ba = excluded.ba,
     selesai = excluded.selesai, diambil = now();
   get diagnostics v_v = row_count;
-  insert into sementrack.kapal_voyage_produk (voyage_code, produk, semen) select voyage_code, produk, semen from _v where produk is not null
-  on conflict (voyage_code) do update set produk = excluded.produk, semen = excluded.semen, diambil = now();
+  insert into sementrack.kapal_voyage_produk (voyage_code, produk, semen, ton) select voyage_code, produk, semen, ton from _v where produk is not null
+  on conflict (voyage_code) do update set produk = excluded.produk, semen = excluded.semen, ton = excluded.ton, diambil = now();
   insert into sementrack.kapal_jadwal (schedule_code, dist_code, kapal, no_voyage, port_asal, port_tujuan, est_muat, est_berangkat, est_tiba, status, diambil)
   select schedule_code, dist_code, kapal, no_voyage, port_asal, port_tujuan, est_muat, est_berangkat, est_tiba, status, now() from _j
   on conflict (schedule_code) do update set dist_code = excluded.dist_code, kapal = excluded.kapal, no_voyage = excluded.no_voyage, port_asal = excluded.port_asal,
@@ -236,7 +237,8 @@ with po as (
   select k.schedule_code, coalesce(vy.dist_code, j.dist_code, po.dist_code) as dist_code, vy.voyage_code, coalesce(vy.kapal, j.kapal, po.kapal_po) as kapal, vy.muatan,
          coalesce(vy.port_asal, j.port_asal) as port_asal, coalesce(vy.port_tujuan, j.port_tujuan) as port_tujuan,
          j.est_muat, coalesce(j.est_berangkat, po.etd) as est_berangkat, j.est_tiba, j.status as status_jadwal,
-         vy.sandar, vy.berangkat, vy.tiba, vy.selesai_bongkar, po.ton, po.ton_grr, po.ton_os, po.jumlah_po, vp.semen
+         vy.sandar, vy.berangkat, vy.tiba, vy.selesai_bongkar, coalesce(po.ton, vp.ton) as ton, po.ton_grr,
+         coalesce(po.ton_os, case when vy.selesai_bongkar is null then vp.ton else 0 end) as ton_os, po.jumlah_po, vp.semen
   from kode k
   left join sementrack.kapal_jadwal j on j.schedule_code = k.schedule_code
   left join vy on vy.schedule_code = k.schedule_code and vy.n = 1

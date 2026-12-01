@@ -401,7 +401,7 @@ function RiwayatKapal() {
               <caption className="sr-only">Per rute</caption>
               <thead><tr>
                 <th>Rute</th><th>Distributor</th><th className="num">Pelayaran</th><th className="num">Muat</th><th className="num">Berlayar (rata · tercepat–terlama)</th>
-                <th className="num">Bongkar</th><th className="num">Tiba terlambat</th><th className="num">Ton PO</th>
+                <th className="num">Bongkar</th><th className="num">Tiba terlambat</th><th className="num">Ton muatan</th>
               </tr></thead>
               <tbody>
                 {v.rute.map(r => (
