@@ -253,6 +253,7 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
     const map = L.map(el.current, { scrollWheelZoom: false, preferCanvas: true, zoomControl: false, zoomSnap: 0.25 }).setView([-2.5, 104.5], 5);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     addBasemap(map);
+    map.attributionControl.addAttribution('Alur sungai &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>');
     map.on('focus click', () => map.scrollWheelZoom.enable());
     map.on('blur mouseout', () => map.scrollWheelZoom.disable());
     SEMUA.forEach(k => { grup.current[k] = L.layerGroup().addTo(map); });
