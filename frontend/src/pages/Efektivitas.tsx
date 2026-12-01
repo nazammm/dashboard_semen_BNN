@@ -63,13 +63,14 @@ export default function Efektivitas() {
   return (
     <>
       <PageHeader title="Efektivitas Ongkos & Promo" desc="Mana ongkos dan promo yang menghasilkan, mana yang perlu dikurangi" status={<DataBadge source={['ongkos', 'logistik', 'promo']} />} />
-      <FilterBar label="Filter Efektivitas" stickyMobile={false}>
+      <FilterBar label="Filter Efektivitas" stickyMobile={false}
+        lainAktif={semenSaja ? 0 : 1}
+        lain={<Select label="Promo" value={semenSaja ? 'semen' : 'semua'} onChange={e => setSemenSaja(e.target.value === 'semen')} style={{ minWidth: 150 }}
+          options={[{ value: 'semen', label: 'Produk semen saja' }, { value: 'semua', label: 'Semua produk' }]} />}>
+        <Select label="Periode dari" value={dari} onChange={e => { setDari(e.target.value); if (e.target.value > sampai) setSampai(e.target.value); }} style={{ minWidth: 120 }} options={bulanOpts} />
+        <Select label="sampai" value={sampai} onChange={e => { setSampai(e.target.value); if (e.target.value < dari) setDari(e.target.value); }} style={{ minWidth: 120 }} options={bulanOpts} />
         <Select label="Distributor" value={dist} onChange={e => setDist(e.target.value)} style={{ minWidth: 150 }}
           options={[{ value: 'all', label: 'Semua distributor' }, ...dists.map(d => ({ value: d, label: nama.get(d) && nama.get(d) !== d ? `${nama.get(d)} (${d})` : d }))]} />
-        <Select label="Dari bulan" value={dari} onChange={e => { setDari(e.target.value); if (e.target.value > sampai) setSampai(e.target.value); }} style={{ minWidth: 120 }} options={bulanOpts} />
-        <Select label="Sampai bulan" value={sampai} onChange={e => { setSampai(e.target.value); if (e.target.value < dari) setDari(e.target.value); }} style={{ minWidth: 120 }} options={bulanOpts} />
-        <Select label="Promo" value={semenSaja ? 'semen' : 'semua'} onChange={e => setSemenSaja(e.target.value === 'semen')} style={{ minWidth: 150 }}
-          options={[{ value: 'semen', label: 'Produk semen saja' }, { value: 'semua', label: 'Semua produk' }]} />
       </FilterBar>
       {loading ? <PageSkeleton /> : (
         <Isi zona={zona.data!.filter(pakai)} isi={isi.data!.filter(pakai)} promo={promo.data!.filter(pakai)} efek={efek.data!.filter(pakai)}

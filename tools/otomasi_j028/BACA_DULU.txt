@@ -10,6 +10,12 @@ Memperbarui aplikasi: tutup Nazam Auto Task (juga dari ikon di pojok kanan bawah
 salin dist\Nazam Auto Task.exe ke folder exe lama (timpa). Versi tampil di kiri bawah aplikasi dan di baris "Mulai ..."
 pada log; kalau versinya belum berubah, exe yang dijalankan masih yang lama.
 
+Versi 2026.12.01.2 - Harga & riwayat kapal
+- Ambil data khusus -> "Ambil riwayat kapal 12 bulan": voyage dan jadwal kapal 12 bulan ke belakang untuk Riwayat
+  pelayaran di web (Logistik -> Kapal). Cukup sekali; jalan biasa menambah 2 bulan terakhir. Syarat: 33_kapal_riwayat.sql di SSMS.
+- Harga ERP tidak lagi dibaca ulang dari 1 Januari setiap jalan. Tiap PT x produk lanjut dari masa berlaku terakhir;
+  yang belum pernah terbaca mulai 90 hari ke belakang. Jalan bagian Harga jadi jauh lebih singkat.
+
 Versi 2026.11.30.4 - TIRO
 - TIRO menolak login dari browser yang dijalankan aplikasi. Sekarang: klik "Buka TIRO" (kiri bawah), TIRO terbuka
   di browser biasa. Login seperti biasa, buka Laporan Transaksi, Generate Excel dua kali:
@@ -87,13 +93,12 @@ Harga ERP (perkiraan nilai di halaman Outstanding DO, tarif ongkir per zona di h
   bawaan 13 distributor) x produk CMT / RJW / CWC. Semua baris tabel Basic and Additional Price diambil dengan tipe kirim,
   zona, gudang, Price, Discount, Transport, Subsidi, Handling, Net Price, Effective Date dan Expired Date:
   LOCO GUDANG = harga ambil sendiri; FRANCO ... = tarif ongkir per zona (ongkir = Net Price - (Price - Discount)).
-  Mulai versi 2026.11.26.1: jalan pertama bagian Harga ERP otomatis membaca ulang sejak 1 Januari (sekali saja, juga dari
-  jadwal), supaya tarif kirim sejak awal tahun ikut tersimpan dan baris LOCO KAPAL / LOCO PABRIK tidak lagi tercampur ke harga
-  Loco. Bisa juga dipicu manual: Ambil data khusus -> "Baca ulang harga sejak 1 Januari". Syarat: 18_harga_loco.sql terbaru di SSMS
-  dan web versi terbaru (menu Kelola Data -> Harga ERP).
-- Tidak dicek per hari: mulai 1 Januari, harga dibaca, lalu lompat ke Expired Date terdekat + 1 hari, sampai tidak ada
-  baris yang berakhir lagi (= semua masih berlaku). Jalan berikutnya mulai dari masa berlaku terakhir yang sudah terunggah (harga_loco.json), jadi
-  biasanya cukup satu kali Next per PT x produk.
+  Mulai versi 2026.12.01.1: tiap PT x produk lanjut dari masa berlaku terakhir yang sudah terunggah (harga_loco.json),
+  jadi biasanya cukup satu kali Next per PT x produk. Yang belum pernah terbaca (PT / produk baru, atau dulu gagal) mulai
+  90 hari ke belakang (HARGA_MUNDUR), tidak lagi dari 1 Januari. Harga lama tidak hilang: yang sudah terunggah tetap di SQL Server.
+  Baca ulang lebih jauh hanya kalau diminta: Ambil data khusus -> "Baca ulang harga sejak 1 Januari".
+- Tidak dicek per hari: dari tanggal mulai, harga dibaca, lalu lompat ke Expired Date terdekat + 1 hari, sampai tidak ada
+  baris yang berakhir lagi (= semua masih berlaku).
 - Hasilnya file HARGA_LOCO_<tanggal>.csv di folder salinan\HARGA, diupload ke Kelola Data -> Sell In BNN -> Harga Loco.
 - Di Outstanding DO: nilai = sisa zak x Loco Net yang berlaku pada tanggal order. Kode 1001 di OS memakai harga 1001K untuk
   sub region KTP dan 1001P untuk lainnya. OS tanpa harga (mis. 4401 BNN) ditandai "belum ada harga".

@@ -283,13 +283,13 @@ function BerandaBody({ dists, distMonthly, transMonthly, produk, targetDist, fre
     <>
       <PageHeader title="Penjualan Toko" desc="Penjualan distributor ke toko. Pembelian subdist tidak dihitung di halaman ini." status={<DataBadge source="transaksi" />} />
       <FilterBar label="Filter Penjualan Toko" className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0">
-        <Select label="Distributor" value={dist} onChange={e => onDist(e.target.value)} style={{ minWidth: 200 }}
-          options={[{ value: 'all', label: 'Semua Distributor' }, ...distOpts.map(o => ({ value: String(o.dist_code), label: `${o.dist_code} · ${o.dist_name}` }))]} />
-        <Select label="Jenis Semen" value={jenis} onChange={e => onJenis(e.target.value)}
-          options={[{ value: 'all', label: 'Semua Jenis' }, ...jenisOpts.map(j => ({ value: j, label: j }))]} />
         <div className="max-[880px]:col-span-2 [&_.drp-trigger]:max-[880px]:w-full">
           <DateRangePicker label="Periode" value={range} onChange={setRange} min={minDay} max={lastDataDay} presets={presets} />
         </div>
+        <Select label="Distributor" value={dist} onChange={e => onDist(e.target.value)} style={{ minWidth: 200 }}
+          options={[{ value: 'all', label: 'Semua Distributor' }, ...distOpts.map(o => ({ value: String(o.dist_code), label: `${o.dist_code} · ${o.dist_name}` }))]} />
+        <Select label="Tipe semen" value={jenis} onChange={e => onJenis(e.target.value)}
+          options={[{ value: 'all', label: 'Semua Jenis' }, ...jenisOpts.map(j => ({ value: j, label: j }))]} />
       </FilterBar>
 
       {f.error && <div className="mb-4"><ErrorBox error={f.error} /></div>}

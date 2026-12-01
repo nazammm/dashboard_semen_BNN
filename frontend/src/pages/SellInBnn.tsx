@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DataSource, sellInTargetsFor } from '../lib/data';
-import { useAsync, useDocTitle } from '../lib/hooks';
+import { useAsync, useDocTitle, useBersama } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { COLORS, MONTHS_ID, chartSRSummary, fmt, fmtCompact } from '../lib/format';
 import {
@@ -154,7 +154,7 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
   const [range, setRange] = useState<DateRange>(() => presets[0].range);   // default: tahun berjalan
   const [region, setRegion] = useState('all');
   const [sub, setSub] = useState('all');
-  const [semen, setSemen] = useState('all');
+  const [semen, setSemen] = useBersama('semen', 'all');
   const [produk, setProduk] = useState('all');
   const span = Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86400000) + 1;
   const autoUnit: Unit = span <= 62 ? 'hari' : 'bulan';
@@ -326,27 +326,26 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
     <>
       <PageHeader title="Sell In BNN" status={<DataBadge source="sellin" />} />
 
-      <FilterBar label="Filter Sell In BNN" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0 max-[880px]:[&_select]:text-[12px]">
+      <FilterBar label="Filter Sell In BNN" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0 max-[880px]:[&_select]:text-[12px]"
+        lainAktif={produk !== 'all' ? 1 : 0}
+        lain={<Select label="Produk" value={produk} onChange={e => setProduk(e.target.value)} style={{ minWidth: 170 }}
+          options={[{ value: 'all', label: 'Semua Produk' }, ...opts.produks.map(p => ({ value: p, label: shortProduk(p) }))]} />}
+        kanan={canDownload('sell-in-bnn') && (
+          <button type="button" className="btn max-[880px]:w-full max-[880px]:justify-center" onClick={downloadExcel} disabled={!!exportWhy}
+            title={exportWhy || 'Unduh Excel per sub region, bulan, dan tipe semen (mengikuti filter)'}>
+            <FileIcon />Download Excel
+          </button>
+        )}>
         <div className="max-[880px]:col-span-2 [&_.drp-trigger]:max-[880px]:w-full">
           <DateRangePicker label="Periode" value={range} onChange={changeRange} min={first} max={last} presets={presets} />
         </div>
         <Select label="Region" value={region} onChange={e => changeRegion(e.target.value)} style={{ minWidth: 130 }}
           options={[{ value: 'all', label: 'Semua Region' }, ...opts.regions.map(r => ({ value: r, label: r }))]} />
-        <Select label="Sub Region" value={sub} onChange={e => setSub(e.target.value)} style={{ minWidth: 140 }}
+        <Select label="Sub region" value={sub} onChange={e => setSub(e.target.value)} style={{ minWidth: 140 }}
           options={[{ value: 'all', label: 'Semua Sub Region' }, ...opts.subs.map(s => ({ value: s, label: geo.nameOf(s) }))]} />
-        <Select label="Tipe Semen" value={semen} onChange={e => changeSemen(e.target.value)} style={{ minWidth: 120 }} options={SEMEN_OPTS} />
-        <Select label="Produk" value={produk} onChange={e => setProduk(e.target.value)} style={{ minWidth: 170 }}
-          options={[{ value: 'all', label: 'Semua Produk' }, ...opts.produks.map(p => ({ value: p, label: shortProduk(p) }))]} />
+        <Select label="Tipe semen" value={semen} onChange={e => changeSemen(e.target.value)} style={{ minWidth: 120 }} options={SEMEN_OPTS} />
         {filterActive && (
           <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={resetFilter}>Reset filter</button>
-        )}
-        {canDownload('sell-in-bnn') && (
-          <div className="ml-auto self-end max-[880px]:col-span-2 max-[880px]:ml-0">
-            <button type="button" className="btn max-[880px]:w-full max-[880px]:justify-center" onClick={downloadExcel} disabled={!!exportWhy}
-              title={exportWhy || 'Unduh Excel per sub region, bulan, dan tipe semen (mengikuti filter)'}>
-              <FileIcon />Download Excel
-            </button>
-          </div>
         )}
       </FilterBar>
 

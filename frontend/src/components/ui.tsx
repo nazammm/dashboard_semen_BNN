@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type ThHTMLAttributes, type SelectHTMLAttributes } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode, type ThHTMLAttributes, type SelectHTMLAttributes } from 'react';
 import { Link } from 'react-router-dom';
 import { capaianClass, pct, type StatusVariant } from '../lib/format';
 import { useChart } from '../lib/chart';
@@ -8,11 +8,16 @@ import type { ChartConfiguration } from 'chart.js';
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
 
+/** Halaman yang dipasang sebagai tab di halaman lain (mis. OS DO di Logistik): judul tidak diulang, hanya keterangannya. */
+export const Tertanam = createContext(false);
+
 /* ---------- Header halaman ---------- */
 /** `status`: teks badge biasa, atau elemen sendiri (mis. <DataBadge/> untuk kesegaran data). */
 export function PageHeader({ title, desc, status, statusVariant = 'good', children }: {
   title: string; desc?: string; status?: ReactNode; statusVariant?: StatusVariant; children?: ReactNode;
 }) {
+  const tertanam = useContext(Tertanam);
+  if (tertanam) return children ? <div className="mb-3 [&>p]:!mt-0">{children}</div> : null;
   return (
     <div className="mb-5">
       <div className="flex flex-wrap items-center justify-between gap-4 max-md:flex-col max-md:items-start max-md:gap-2">
@@ -32,12 +37,28 @@ export function PageHeader({ title, desc, status, statusVariant = 'good', childr
  * supaya filter bisa diganti tanpa kembali ke atas. Di layar sempit menempel di bawah topbar (56px).
  * stickyMobile=false: di HP tidak menempel (untuk set filter yang tinggi, supaya layar tidak tertutup).
  */
-export function FilterBar({ label, children, className, stickyMobile = true }: { label: string; children: ReactNode; className?: string; stickyMobile?: boolean }) {
+export function FilterBar({ label, children, className, stickyMobile = true, lain, lainAktif = 0, kanan }: {
+  label: string; children: ReactNode; className?: string; stickyMobile?: boolean;
+  /** Saringan tambahan yang jarang dipakai: disembunyikan di balik tombol "Filter lain". */
+  lain?: ReactNode; lainAktif?: number;
+  /** Tombol di ujung kanan (mis. Download Excel). */
+  kanan?: ReactNode;
+}) {
+  const [buka, setBuka] = useState(false);
   return (
     <div role="group" aria-label={label}
       className={cx('sticky top-0 z-30 -mx-11 px-11 max-[880px]:-mx-[18px] max-[880px]:px-[18px] py-2.5 mb-5 bg-bg/95 backdrop-blur-[2px] border-b border-line',
         stickyMobile ? 'max-[880px]:top-14' : 'max-[880px]:static')}>
-      <div className={cx('controls !mb-0 [&_.control]:min-w-0', className)}>{children}</div>
+      <div className={cx('controls !mb-0 [&_.control]:min-w-0', className)}>
+        {children}
+        {lain && (
+          <button type="button" className={cx('btn self-end', (buka || lainAktif > 0) && 'btn-aktif')} aria-expanded={buka} onClick={() => setBuka(b => !b)}>
+            Filter lain{lainAktif > 0 ? ` (${lainAktif})` : ''} <span aria-hidden="true">{buka ? '▴' : '▾'}</span>
+          </button>
+        )}
+        {kanan && <div className="ml-auto self-end flex gap-2 max-[880px]:col-span-2 max-[880px]:ml-0">{kanan}</div>}
+      </div>
+      {lain && buka && <div className={cx('controls !mb-0 mt-2.5 pt-2.5 border-t border-line [&_.control]:min-w-0', className)}>{lain}</div>}
     </div>
   );
 }

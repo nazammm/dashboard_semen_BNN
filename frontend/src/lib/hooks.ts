@@ -57,3 +57,13 @@ export function useDebounced<T>(value: T, ms = 200): T {
   useEffect(() => { clearTimeout(t.current); t.current = setTimeout(() => setV(value), ms); return () => clearTimeout(t.current); }, [value, ms]);
   return v;
 }
+
+/**
+ * Pilihan saringan yang terbawa antar halaman selama tab browser terbuka (mis. tipe semen).
+ * Disimpan di sessionStorage; kalau tidak tersedia, berlaku seperti useState biasa.
+ */
+export function useBersama(kunci: string, awal: string): [string, (v: string) => void] {
+  const [v, setV] = useState(() => { try { return sessionStorage.getItem('saring:' + kunci) ?? awal; } catch { return awal; } });
+  const set = (x: string) => { setV(x); try { sessionStorage.setItem('saring:' + kunci, x); } catch { /* abaikan */ } };
+  return [v, set];
+}
