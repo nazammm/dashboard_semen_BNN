@@ -19,7 +19,7 @@ FROM sementrack.v_outstanding_do_ringkas o GROUP BY o.jalur
 UNION ALL
 SELECT 2, 'kirim_pabrik', d.tipe_pesanan, SUM(d.ton), SUM(d.pengiriman)::bigint, 0, MAX(d.tanggal)
 FROM sementrack.v_sellin_bnn_daily d
-WHERE d.tanggal >= date_trunc('month', CURRENT_DATE)::date
+WHERE d.tanggal >= (SELECT date_trunc('month', MAX(x.tanggal))::date FROM sementrack.v_sellin_bnn_daily x)
 GROUP BY d.tipe_pesanan
 UNION ALL
 SELECT 3, 'kapal', k.tahap, SUM(k.ton_os), COUNT(*),
@@ -36,7 +36,7 @@ FROM sementrack.v_os_do_toko t
 UNION ALL
 SELECT 6, 'jual_toko', m.sumber, SUM(m.ton), COUNT(DISTINCT m.peta_id), 0, MAX(make_date(m.tahun, m.bulan, 1))
 FROM sementrack.v_sellout_bnn_monthly m
-WHERE m.tahun = extract(year FROM CURRENT_DATE) AND m.bulan = extract(month FROM CURRENT_DATE)
+WHERE m.tahun * 100 + m.bulan = (SELECT MAX(x.tahun * 100 + x.bulan) FROM sementrack.v_sellout_bnn_monthly x WHERE x.ton > 0)
 GROUP BY m.sumber;
 
 DROP FUNCTION IF EXISTS sementrack.lacak_cari(text, text[]);

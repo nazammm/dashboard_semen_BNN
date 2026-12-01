@@ -51,10 +51,10 @@ SELECT 1 AS urut, N'pesan' AS tahap, o.jalur AS rincian, SUM(o.ton) AS ton, SUM(
 FROM sementrack.v_outstanding_do_ringkas o
 GROUP BY o.jalur
 UNION ALL
--- dikirim pabrik bulan berjalan (TIRO pengiriman)
+-- dikirim pabrik pada bulan data TIRO terakhir (awal bulan sebelum TIRO baru masuk tetap tampil bulan lalu, bukan 0)
 SELECT 2, N'kirim_pabrik', d.tipe_pesanan, SUM(d.ton), SUM(d.pengiriman), 0, MAX(d.tanggal)
 FROM sementrack.v_sellin_bnn_daily d
-WHERE d.tanggal >= DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1)
+WHERE d.tanggal >= (SELECT DATEFROMPARTS(YEAR(MAX(x.tanggal)), MONTH(MAX(x.tanggal)), 1) FROM sementrack.v_sellin_bnn_daily x)
 GROUP BY d.tipe_pesanan
 UNION ALL
 -- kapal: terjadwal / sedang muat / berlayar / bongkar (ton PO yang belum diterima gudang)
@@ -80,7 +80,7 @@ UNION ALL
 SELECT 6, N'jual_toko', m.sumber, SUM(m.ton), COUNT(DISTINCT m.peta_id), 0,
        MAX(DATEFROMPARTS(m.tahun, m.bulan, 1))
 FROM sementrack.v_sellout_bnn_monthly m
-WHERE m.tahun = YEAR(GETDATE()) AND m.bulan = MONTH(GETDATE())
+WHERE m.tahun * 100 + m.bulan = (SELECT MAX(x.tahun * 100 + x.bulan) FROM sementrack.v_sellout_bnn_monthly x WHERE x.ton > 0)
 GROUP BY m.sumber;
 GO
 
