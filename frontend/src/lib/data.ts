@@ -152,6 +152,11 @@ export const DataSource = {
     apiGetAll('v_ongkos_trip', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}&order=dist_code.asc,periode.asc,foad.asc`)),
   ongkosDo: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:do:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
     apiGetAll('v_ongkos_do', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}&order=dist_code.asc,periode.asc,do_no.asc`)),
+  /** Libur nasional dari database (37_tahun_berikut.sql); belum ada tabelnya → daftar bawaan saja. */
+  hariLibur: () => getData('libur', () => apiGetAll('v_hari_libur', '?select=tanggal').catch(() => [] as Row[])),
+  /** Ongkos per kemasan sebenarnya (36_ongkos_kemasan.sql): zak 40 kg / 50 kg per zona & tipe kirim. */
+  ongkosKemasan: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:kemasan:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
+    apiGetAll('v_ongkos_kemasan', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}&order=dist_code.asc,kemasan_kg.asc`)),
   /** Efektivitas Ongkos & Promo (25_efektivitas.sql): per bulan dari..sampai (tanggal 1 bulan). */
   ongkosZona: (dari: string, sampai: string) => getData(`efek:zona:${dari}:${sampai}`, () =>
     apiGetAll('v_ongkos_zona', `?select=*&periode=gte.${dari}&periode=lte.${sampai}&order=dist_code.asc,periode.asc,zona.asc`)),
@@ -161,11 +166,11 @@ export const DataSource = {
     apiGetAll('v_promo_bulanan', `?select=*&periode=gte.${dari}&periode=lte.${sampai}&order=dist_code.asc,periode.asc`)),
   promoEfek: () => getData('efek:promo-efek', () => apiGetAll('v_promo_efek', '?select=*&order=dist_code.asc,promo.asc')),
   /** Daftar order outstanding sesuai filter. limit = null: semua (untuk unduhan). */
-  outstandingList: (f: { regions?: string[]; distributor?: string; semen?: string; status: string[]; dari?: string; sampai?: string }, limit: number | null) => {
+  outstandingList: (f: { regions?: string[]; distributor?: string[]; semen?: string[]; status: string[]; dari?: string; sampai?: string }, limit: number | null) => {
     const q = [`status=in.(${f.status.map(enc).join(',')})`];
     if (f.regions) q.push(`region=in.(${f.regions.map(enc).join(',') || '-'})`);
-    if (f.distributor) q.push(`distributor=eq.${enc(f.distributor)}`);
-    if (f.semen) q.push(`semen=eq.${enc(f.semen)}`);
+    if (f.distributor?.length) q.push(`distributor=in.(${f.distributor.map(enc).join(',')})`);
+    if (f.semen?.length) q.push(`semen=in.(${f.semen.map(enc).join(',')})`);
     if (f.dari) q.push(`tanggal_order=gte.${enc(f.dari)}`);
     if (f.sampai) q.push(`tanggal_order=lte.${enc(f.sampai)}`);
     const qs = `?select=*&${q.join('&')}&order=tanggal_order.asc,distributor.asc,order_no.asc,produk.asc`;

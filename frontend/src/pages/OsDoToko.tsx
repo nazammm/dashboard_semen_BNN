@@ -1,3 +1,5 @@
+import { MultiSelect } from '../components/MultiSelect';
+import { cocok } from '../lib/saring';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DataSource } from '../lib/data';
@@ -89,7 +91,7 @@ function Body({ rows }: { rows: Row[] }) {
   const [dist, setDist] = useState('all');
   const [segmen, setSegmen] = useState('all');
   const [lamaIkut, setLamaIkut] = useState('ya');
-  const v = useMemo(() => semua.filter(o => (dist === 'all' || o.dist === dist)
+  const v = useMemo(() => semua.filter(o => cocok(dist, o.dist)
     && (segmen === 'all' || (segmen === 'RETAIL' ? o.grup === 'RETAIL' : o.grup !== 'RETAIL'))
     && (lamaIkut === 'ya' || !o.lama)), [semua, dist, segmen, lamaIkut]);
 
@@ -146,8 +148,8 @@ function Body({ rows }: { rows: Row[] }) {
 
       <FilterBar label="Filter OS DO toko">
         <div className="flex flex-wrap items-end gap-3">
-          <Select label="Distributor" value={dist} onChange={e => setDist(e.target.value)}
-            options={[{ value: 'all', label: 'Semua distributor' }, ...dists.map(([c, nm]) => ({ value: c, label: nm }))]} />
+          <MultiSelect label="Distributor" value={dist} onChange={setDist} semuaLabel="Semua distributor" minWidth={180}
+            options={dists.map(([c, nm]) => ({ value: c, label: nm }))} />
           <Select label="Pelanggan" value={segmen} onChange={e => setSegmen(e.target.value)} options={SEGMEN_OPTS} />
           <Select label="Posisi lama" value={lamaIkut} onChange={e => setLamaIkut(e.target.value)}
             options={[{ value: 'ya', label: 'Ikut dihitung' }, { value: 'tidak', label: `Tanpa posisi > ${LAMA_HARI} hari` }]} />

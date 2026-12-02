@@ -1,3 +1,5 @@
+import { MultiSelect } from '../components/MultiSelect';
+import { cocok } from '../lib/saring';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DataSource } from '../lib/data';
@@ -59,7 +61,7 @@ export default function Efektivitas() {
   if (err) return <><PageHeader title="Efektivitas Ongkos & Promo" /><ErrorBox error={/v_promo|v_isi|v_ongkos_zona|Invalid object/i.test(String(err)) ? new Error('View efektivitas belum dibuat: jalankan 25_efektivitas.sql di SSMS (setelah 22_logistik.sql).') : err} /></>;
   const loading = !zona.data || !isi.data || !promo.data || !efek.data;
   const dists = [...new Set([...(zona.data || []), ...(isi.data || []), ...(promo.data || [])].map((r: Row) => String(r.dist_code)))].sort((a, b) => (nama.get(a) || a).localeCompare(nama.get(b) || b));
-  const pakai = (r: Row) => dist === 'all' || String(r.dist_code) === dist;
+  const pakai = (r: Row) => cocok(dist, r.dist_code);
   return (
     <>
       <PageHeader title="Efektivitas Ongkos & Promo" desc="Mana ongkos dan promo yang menghasilkan, mana yang perlu dikurangi" status={<DataBadge source={['ongkos', 'logistik', 'promo']} />} />
@@ -69,12 +71,12 @@ export default function Efektivitas() {
           options={[{ value: 'semen', label: 'Produk semen saja' }, { value: 'semua', label: 'Semua produk' }]} />}>
         <Select label="Periode dari" value={dari} onChange={e => { setDari(e.target.value); if (e.target.value > sampai) setSampai(e.target.value); }} style={{ minWidth: 120 }} options={bulanOpts} />
         <Select label="sampai" value={sampai} onChange={e => { setSampai(e.target.value); if (e.target.value < dari) setDari(e.target.value); }} style={{ minWidth: 120 }} options={bulanOpts} />
-        <Select label="Distributor" value={dist} onChange={e => setDist(e.target.value)} style={{ minWidth: 150 }}
-          options={[{ value: 'all', label: 'Semua distributor' }, ...dists.map(d => ({ value: d, label: nama.get(d) && nama.get(d) !== d ? `${nama.get(d)} (${d})` : d }))]} />
+        <MultiSelect label="Distributor" value={dist} onChange={setDist} semuaLabel="Semua distributor" minWidth={170}
+          options={dists.map(d => ({ value: d, label: nama.get(d) || d, ket: nama.get(d) && nama.get(d) !== d ? d : undefined }))} />
       </FilterBar>
       {loading ? <PageSkeleton /> : (
         <Isi zona={zona.data!.filter(pakai)} isi={isi.data!.filter(pakai)} promo={promo.data!.filter(pakai)} efek={efek.data!.filter(pakai)}
-          nama={nama} semua={dist === 'all'} semenSaja={semenSaja} judulPeriode={dari === sampai ? bln(dari) : `${bln(dari)} – ${bln(sampai)}`} />
+          nama={nama} semua={dist === 'all' || dist.includes(',')} semenSaja={semenSaja} judulPeriode={dari === sampai ? bln(dari) : `${bln(dari)} – ${bln(sampai)}`} />
       )}
     </>
   );

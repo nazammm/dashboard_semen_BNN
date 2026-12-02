@@ -1,3 +1,5 @@
+import { MultiSelect } from '../components/MultiSelect';
+import { cocok, daftar, rapikan, teks, SEMEN_BAWAAN } from '../lib/saring';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DataSource, sellInTargetsFor } from '../lib/data';
@@ -64,7 +66,7 @@ const SEMEN_OPTS = [
   { value: 'RJW', label: 'RJW' },
   { value: 'CWC', label: 'CWC (putih)' },
 ];
-const semenMatch = (f: string, s: Semen) => f === 'all' || s === f;
+const semenMatch = (f: string, s: Semen) => cocok(f, s);
 const fmtTon = (t: number) => fmt(t, Math.abs(t) < 10 ? 1 : 0);
 const growthPct = (cur: number, prev: number) => (prev > 0 ? (cur - prev) / prev * 100 : null);
 const fmtPct = (p: number | null, d = 1) => (p == null ? '–' : (p > 0 ? '+' : '') + p.toFixed(d) + '%');
@@ -154,7 +156,7 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
   const [range, setRange] = useState<DateRange>(() => presets[0].range);   // default: tahun berjalan
   const [region, setRegion] = useState('all');
   const [sub, setSub] = useState('all');
-  const [semen, setSemen] = useBersama('semen', 'all');
+  const [semen, setSemen] = useBersama('semen2', SEMEN_BAWAAN);
   const [produk, setProduk] = useState('all');
   const span = Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86400000) + 1;
   const autoUnit: Unit = span <= 62 ? 'hari' : 'bulan';
@@ -167,17 +169,18 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
     recs.forEach(r => {
       const reg = geo.parentOf(r.sub);
       regions.set(reg, (regions.get(reg) || 0) + r.ton);
-      if (region === 'all' || reg === region) subs.set(r.sub, (subs.get(r.sub) || 0) + r.ton);
+      if (cocok(region, reg)) subs.set(r.sub, (subs.get(r.sub) || 0) + r.ton);
       if (semenMatch(semen, r.semen)) produks.set(r.produk, (produks.get(r.produk) || 0) + r.ton);
     });
     const byTon = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
     return { regions: byTon(regions), subs: byTon(subs), produks: byTon(produks) };
   }, [recs, geo, region, semen]);
 
-  const changeRegion = (v: string) => { setRegion(v); if (v !== 'all' && sub !== 'all' && geo.parentOf(sub) !== v) setSub('all'); };
-  const changeSemen = (v: string) => { setSemen(v); if (produk !== 'all' && !semenMatch(v, semenOf(produk))) setProduk('all'); };
-  const filterActive = region !== 'all' || sub !== 'all' || semen !== 'all' || produk !== 'all';
-  const resetFilter = () => { setRegion('all'); setSub('all'); setSemen('all'); setProduk('all'); };
+  // berjenjang: sub region / produk yang tidak ada di pilihan region / tipe semen dibuang
+  const changeRegion = (v: string) => { setRegion(v); setSub(x => rapikan(x, daftar(x).filter(s => cocok(v, geo.parentOf(s))))); };
+  const changeSemen = (v: string) => { setSemen(v); setProduk(x => rapikan(x, daftar(x).filter(p => semenMatch(v, semenOf(p))))); };
+  const filterActive = region !== 'all' || sub !== 'all' || semen !== SEMEN_BAWAAN || produk !== 'all';
+  const resetFilter = () => { setRegion('all'); setSub('all'); setSemen(SEMEN_BAWAAN); setProduk('all'); };
 
   // Pembanding target & tahun lalu hanya sah pada cakupan yang sama dengan data Sell In bulanan
   const why = !delivery ? 'Data target tidak tersedia.'
@@ -185,14 +188,14 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
       : produk !== 'all' ? 'Target hanya per tipe semen, bukan per produk.'
         : range.from.slice(0, 4) !== String(Y) || range.to.slice(0, 4) !== String(Y) ? `Target hanya untuk tahun ${Y}.` : null;
   const comparable = why == null;
-  const groupBy: 'region' | 'sub' = region === 'all' ? 'region' : 'sub';
+  const groupBy: 'region' | 'sub' = daftar(region).length === 1 ? 'sub' : 'region';
   const groupOf = (s: string) => (groupBy === 'region' ? geo.parentOf(s) : s);
   const groupName = (g: string) => (groupBy === 'region' ? g : geo.nameOf(g));
 
   const v = useMemo(() => {
     const inRange = (d: string) => d >= range.from && d <= range.to;
-    const geoMatch = (s: string) => (region === 'all' || geo.parentOf(s) === region) && (sub === 'all' || s === sub);
-    const cur = recs.filter(r => geoMatch(r.sub) && semenMatch(semen, r.semen) && (produk === 'all' || r.produk === produk) && inRange(r.tanggal));
+    const geoMatch = (s: string) => cocok(region, geo.parentOf(s)) && cocok(sub, s);
+    const cur = recs.filter(r => geoMatch(r.sub) && semenMatch(semen, r.semen) && cocok(produk, r.produk) && inRange(r.tanggal));
     const ton = cur.reduce((a, r) => a + r.ton, 0), kirim = cur.reduce((a, r) => a + r.kirim, 0);
     const langsung = cur.reduce((a, r) => a + (r.langsung ? r.ton : 0), 0);
 
@@ -202,7 +205,7 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
       const m = Number(r.month_num);
       if (!(m >= 1 && m <= 12) || !geoMatch(key(r.sub_region))) return;
       const ty = String(r.type_cement).toUpperCase();
-      if (!(semen === 'all' || semen === ty)) return;
+      if (!cocok(semen, ty)) return;
       tArr[m] += Number(r[kTgt] || 0); pArr[m] += Number(r[kPrev] || 0);
     });
 
@@ -283,7 +286,7 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
     : produk !== 'all' ? 'Kosongkan filter Produk dulu: unduhan per tipe semen.'
       : range.from.slice(0, 4) !== String(Y) || range.to.slice(0, 4) !== String(Y) ? `Unduhan hanya untuk periode di tahun ${Y}.` : null;
   const downloadExcel = () => {
-    const geoMatch = (s: string) => (region === 'all' || geo.parentOf(s) === region) && (sub === 'all' || s === sub);
+    const geoMatch = (s: string) => cocok(region, geo.parentOf(s)) && cocok(sub, s);
     const months = new Set(v.months.map(x => x.m));
     // realisasi Sell In BNN per sub region x tipe x bulan, dalam periode & filter yang aktif
     const cur = new Map<string, number>();
@@ -320,7 +323,7 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
   const growth = comparable ? growthPct(v.ton, v.prev) : null;
   const m0 = v.months[0].m, m1 = v.months[v.months.length - 1].m;
   const monthsLabel = m0 === m1 ? `${MONTHS_ID[m0]} ${Y}` : `${MONTHS_ID[m0]}–${MONTHS_ID[m1]} ${Y}`;
-  const scope = [sub !== 'all' ? geo.nameOf(sub) : region !== 'all' && region, semen !== 'all' && SEMEN_OPTS.find(o => o.value === semen)!.label, produk !== 'all' && shortProduk(produk)].filter(Boolean).join(' · ') || 'Semua';
+  const scope = [sub !== 'all' ? teks(sub, geo.nameOf) : region !== 'all' && teks(region), semen !== 'all' && teks(semen), produk !== 'all' && teks(produk, shortProduk)].filter(Boolean).join(' · ') || 'Semua';
 
   return (
     <>
@@ -328,8 +331,8 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
 
       <FilterBar label="Filter Sell In BNN" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0 max-[880px]:[&_select]:text-[12px]"
         lainAktif={produk !== 'all' ? 1 : 0}
-        lain={<Select label="Produk" value={produk} onChange={e => setProduk(e.target.value)} style={{ minWidth: 170 }}
-          options={[{ value: 'all', label: 'Semua Produk' }, ...opts.produks.map(p => ({ value: p, label: shortProduk(p) }))]} />}
+        lain={<MultiSelect label="Produk" value={produk} onChange={setProduk} semuaLabel="Semua produk" minWidth={170}
+          options={opts.produks.map(p => ({ value: p, label: shortProduk(p) }))} />}
         kanan={canDownload('sell-in-bnn') && (
           <button type="button" className="btn max-[880px]:w-full max-[880px]:justify-center" onClick={downloadExcel} disabled={!!exportWhy}
             title={exportWhy || 'Unduh Excel per sub region, bulan, dan tipe semen (mengikuti filter)'}>
@@ -339,11 +342,12 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
         <div className="max-[880px]:col-span-2 [&_.drp-trigger]:max-[880px]:w-full">
           <DateRangePicker label="Periode" value={range} onChange={changeRange} min={first} max={last} presets={presets} />
         </div>
-        <Select label="Region" value={region} onChange={e => changeRegion(e.target.value)} style={{ minWidth: 130 }}
-          options={[{ value: 'all', label: 'Semua Region' }, ...opts.regions.map(r => ({ value: r, label: r }))]} />
-        <Select label="Sub region" value={sub} onChange={e => setSub(e.target.value)} style={{ minWidth: 140 }}
-          options={[{ value: 'all', label: 'Semua Sub Region' }, ...opts.subs.map(s => ({ value: s, label: geo.nameOf(s) }))]} />
-        <Select label="Tipe semen" value={semen} onChange={e => changeSemen(e.target.value)} style={{ minWidth: 120 }} options={SEMEN_OPTS} />
+        <MultiSelect label="Region" value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
+          options={opts.regions.map(r => ({ value: r, label: r }))} />
+        <MultiSelect label="Sub region" value={sub} onChange={setSub} semuaLabel="Semua sub region" minWidth={150}
+          options={opts.subs.map(s => ({ value: s, label: geo.nameOf(s) }))} />
+        <MultiSelect label="Tipe semen" value={semen} onChange={changeSemen} semuaLabel="Semua tipe" minWidth={130}
+          options={SEMEN_OPTS.filter(o => o.value !== 'all')} />
         {filterActive && (
           <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={resetFilter}>Reset filter</button>
         )}
