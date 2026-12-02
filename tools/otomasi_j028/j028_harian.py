@@ -93,7 +93,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.02.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.02.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -1046,6 +1046,127 @@ def teks_dofas(tahun: int) -> str:
             pass
 
 
+# ---- Rekap DO Harian (file yang sama dengan DO FAS): sheet detail KAPAL / DARAT / DO TERMINAL DAERAH -> web (cocok ke TIRO & ERP) ----
+KOLOM_REKAPDO = {
+    "TGL DO": "tgl_do", "TANGGAL DO": "tgl_do", "DAERAH": "daerah", "WILAYAH": "wilayah", "NAMA KAPAL": "kapal", "PEL": "pel",
+    "ZAK": "zak", "TON": "ton", "HARGA SUBDIST": "harga", "TOTAL SUBDIST (RP)": "total", "CIF/FAS/LOCO": "cif", "SJ": "sj",
+    "JUMLAH SJ (MOBIL)": "sj", "JUMLAH SJ": "sj", "KELIPATAN(TON)": "kelipatan", "KELIPATAN": "kelipatan", "NO ORDER": "no_order",
+    "NO. ORDER": "no_order", "KET": "ket", "NAMA DO": "nama_do", "BNN": "bnn", "PR": "pr", "PO": "po", "BULAN": "bulan", "SDO": "sdo", "MDO": "mdo",
+}
+
+
+def _warna(cell) -> str:
+    try:
+        f = cell.fill
+        if not f or not f.fill_type:
+            return ""
+        c = f.fgColor
+        w = c.rgb if c.type == "rgb" else f"theme{c.theme}/{round(c.tint, 2)}" if c.type == "theme" else f"idx{c.indexed}"
+        return "" if w in ("00000000", "FFFFFFFF") else str(w)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def baris_rekapdo(tahun: int) -> list[dict]:
+    """Sheet detail Rekap DO Harian -> baris (jenis, baris Excel, kolom, status Fix/CANCEL, warna baris + artinya dari legenda)."""
+    import shutil
+    import tempfile
+
+    import openpyxl
+    sumber = Path((os.environ.get("DOFAS_FILE", "").strip() or DOFAS_FILE_BAWAAN).replace("{tahun}", str(tahun)))
+    if not sumber.exists():
+        raise SystemExit(f"File Rekap DO Harian tidak ditemukan: {sumber}.")
+    salinan = Path(tempfile.gettempdir()) / f"nat_rekapdo_{os.getpid()}.xlsx"
+    shutil.copyfile(sumber, salinan)
+    keluar: list[dict] = []
+    try:
+        wb = openpyxl.load_workbook(salinan, read_only=True, data_only=True)
+        for ws in wb.worksheets:
+            judul_ws = ws.title.upper()
+            jenis = "kapal" if "KAPAL" in judul_ws else "darat" if "DARAT" in judul_ws else "terminal" if "TERMINAL" in judul_ws else None
+            if not jenis:
+                continue
+            legenda: dict[str, str] = {}
+            kolom: dict[int, str] = {}
+            i_status = None
+            kosong = 0
+            n_awal = len(keluar)
+            for nomor, row in enumerate(ws.iter_rows(), start=1):
+                nilai = [getattr(c, "value", None) for c in row]
+                if not kolom:
+                    teks = [str(v).strip().upper() if v is not None else "" for v in nilai]
+                    if ("NO ORDER" in teks or "NO. ORDER" in teks) and ("TGL DO" in teks or "TANGGAL DO" in teks):
+                        tipe_ke = ket_ke = 0
+                        for j, t in enumerate(teks):
+                            if t.startswith("TYPE"):
+                                kolom[j] = "tipe" if tipe_ke == 0 else "semen"; tipe_ke += 1
+                            elif t == "KETERANGAN":
+                                kolom[j] = "ket_do" if ket_ke == 0 else "status"; ket_ke += 1
+                            elif t in KOLOM_REKAPDO:
+                                kolom[j] = KOLOM_REKAPDO[t]
+                        continue
+                    # legenda warna di atas judul: sel berwarna, teks artinya di sel kanannya
+                    for j in range(len(row) - 1):
+                        w = _warna(row[j]); arti = nilai[j + 1]
+                        if w and isinstance(arti, str) and len(arti) > 8 and not _warna(row[j + 1]):
+                            legenda[w] = arti.strip()
+                    continue
+                if not any(v not in (None, "") for v in nilai[:8]):
+                    kosong += 1
+                    if kosong > 300:
+                        break
+                    continue
+                kosong = 0
+                r = {"jenis": jenis, "baris": nomor}
+                for j, f in kolom.items():
+                    v = nilai[j] if j < len(nilai) else None
+                    if v is None:
+                        continue
+                    if hasattr(v, "date"):
+                        v = v.date().isoformat()
+                    elif isinstance(v, float):
+                        v = f"{v:.6f}".rstrip("0").rstrip(".")
+                    r[f] = str(v).strip()
+                if i_status is None:
+                    i_status = next((j for j, v in enumerate(nilai) if j not in kolom and str(v).strip().upper() in ("FIX", "CANCEL")), None)
+                if i_status is not None and i_status < len(nilai) and nilai[i_status] is not None and "status" not in r:
+                    r["status"] = str(nilai[i_status]).strip()
+                if "status" in r:
+                    r["status"] = "CANCEL" if r["status"].upper() == "CANCEL" else "Fix" if r["status"].upper() == "FIX" else r["status"]
+                if not re.match(r"\d{4}-\d{2}-\d{2}$", r.get("tgl_do", "")) or not str(r["tgl_do"]).startswith(str(tahun)):
+                    continue
+                if not (r.get("wilayah") or r.get("nama_do") or r.get("no_order") or r.get("kapal")):
+                    continue                                  # baris template yang baru berisi tanggal
+                if jenis == "terminal":                       # WILAYAH = daerah, NAMA DO = tujuan (gudang / terminal)
+                    r["daerah"], r["wilayah"] = r.get("wilayah", ""), r.get("nama_do", "")
+                w = _warna(row[0]) if row else ""
+                if w:
+                    r["warna"] = w
+                    bnn = r.get("bnn", "").strip(" -")
+                    r["status_admin"] = legenda.get(w) or (bnn if bnn and not re.match(r"^M\d", bnn) else "Ditandai warna")
+                keluar.append(r)
+            print(f"  Rekap DO: sheet '{ws.title}' {len(keluar) - n_awal} baris" + (f", legenda {len(legenda)} warna" if legenda else ""))
+        if not keluar:
+            raise SystemExit(f"Sheet KAPAL / DARAT / DO TERMINAL tidak ditemukan atau kosong di {sumber.name}.")
+        return keluar
+    finally:
+        try:
+            salinan.unlink()
+        except OSError:
+            pass
+
+
+def unggah_rekapdo(page: Page, url: str, h: "Hasil", simpan: bool) -> str:
+    teks = []
+    for tahun, rows in sorted(h.rekapdo.items()):
+        if not simpan:
+            teks.append(f"{tahun}: {len(rows)} baris (tidak disimpan)")
+            continue
+        r = kirim_api(page, url, "admin/data/rekapdo", {"tahun": tahun, "rows": rows, "file_name": f"REKAP DO HARIAN {tahun}"})
+        teks.append(f"{tahun}: {r.get('rows_saved', 0)} baris, {float(r.get('ton') or 0):,.0f} ton, s.d. {str(r.get('tgl_terakhir') or '')[:10]}")
+    return "; ".join(teks)
+
+
 def teks_subdist(page: Page, daftar_bulan: list[date]) -> dict[int, str]:
     """Teks tempelan Sub ERP per tahun: blok "NOVEMBER" lalu baris distributor | sub kategori | ton."""
     per_tahun: dict[int, list[str]] = {}
@@ -1455,6 +1576,7 @@ class Hasil:
         self.ongkos: list[tuple[Path, dict]] = []     # (file, kiriman) J073 / ORDB019 untuk Ongkos Kirim
         self.tiro: dict[str, Path] = {}
         self.dofas: dict[int, str] = {}
+        self.rekapdo: dict[int, list[dict]] = {}      # Rekap DO Harian detail (file yang sama dengan DO FAS)
         self.stok_erp: list = []                     # baris stok dari Inquiry ERP
         self.kapal: dict = {}                        # voyage / jadwal / PO dari Inquiry ERP
         self.harga: Path | None = None               # CSV harga ERP (Loco + tarif kirim)
@@ -2738,6 +2860,10 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                 h.dofas = {a.sampai.year: teks_dofas(a.sampai.year)}
             except (SystemExit, Exception) as e:  # noqa: BLE001
                 h.catat_gagal("DO FAS", e)
+            try:
+                h.rekapdo = {a.sampai.year: baris_rekapdo(a.sampai.year)}
+            except (SystemExit, Exception) as e:  # noqa: BLE001
+                h.catat_gagal("Rekap DO", e)
             PROGRES.tuntas("dofas")
         if "ONGKOS" in bagian:
             n = migrasi_unduhan()
@@ -2813,13 +2939,14 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                 h.catat_gagal("J028", e)
                 h.j028 = []
 
-        ada = h.subdist or h.j028 or h.j073 or h.tiro or h.dofas or h.stok_erp or h.kapal or h.ongkos or h.harga
+        ada = h.subdist or h.j028 or h.j073 or h.tiro or h.dofas or h.rekapdo or h.stok_erp or h.kapal or h.ongkos or h.harga
         if ada and not a.hanya_unduh:
             browser, page, url = masuk_sementrack(pw, not a.tanpa_layar)
             try:
                 langkah = [
                     ("Sub ERP", h.subdist, lambda: tempel_subdist(page, url, h.subdist, not a.tanpa_simpan, a.paksa)),
                     ("DO FAS", h.dofas, lambda: tempel_sellout(page, url, "dofas", "DO FAS", h.dofas, not a.tanpa_simpan, a.paksa)),
+                    ("Rekap DO", h.rekapdo, lambda: unggah_rekapdo(page, url, h, not a.tanpa_simpan)),
                     ("J028", h.j028, lambda: unggah_berkas(page, url, "/kelola-data?data=transaksi&menu=upload", h.j028, "J028", not a.tanpa_simpan, True)),
                     # J073: satu file per distributor; tiap file mengganti data distributor itu pada rentang tanggalnya
                     ("J073", h.j073, lambda: " + ".join(unggah_berkas(page, url, "/kelola-data?data=sellout&menu=j073", [f], f.stem, not a.tanpa_simpan, True) for f in h.j073)),
@@ -2852,7 +2979,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
             finally:
                 browser.close()
         if a.hanya_unduh:
-            for nama, isi in (("Sub ERP", h.subdist), ("DO FAS", h.dofas), ("J028", h.j028), ("J073", h.j073), ("Sell In", h.tiro.get("SELLIN")), ("OS DO", h.tiro.get("OSDO")), ("Stock", h.stok_erp), ("Kapal", h.kapal), ("Ongkos kirim", h.ongkos), ("Harga Loco", h.harga)):
+            for nama, isi in (("Sub ERP", h.subdist), ("DO FAS", h.dofas), ("Rekap DO", h.rekapdo), ("J028", h.j028), ("J073", h.j073), ("Sell In", h.tiro.get("SELLIN")), ("OS DO", h.tiro.get("OSDO")), ("Stock", h.stok_erp), ("Kapal", h.kapal), ("Ongkos kirim", h.ongkos), ("Harga Loco", h.harga)):
                 if isi:
                     h.berhasil[nama] = "terunduh"
 
