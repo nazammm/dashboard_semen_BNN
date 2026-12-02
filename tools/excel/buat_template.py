@@ -8,6 +8,7 @@ DATA = [
     ("sell_out_bulanan", "Sell out per bulan x daerah x distributor/subdist x tipe semen, dengan TA", "Sell Out"),
     ("sell_in_harian", "Sell in harian (TIRO)", "Sell In"),
     ("pesanan_pabrik", "OS DO ke pabrik (order TIRO belum terkirim)", "Logistik → Pesanan ke pabrik"),
+    ("rekap_do", "Rekap DO Harian admin BNN + status TIRO / ERP per order", "Logistik → Rekap DO"),
     ("pesanan_toko", "OS DO toko (DO J073 belum terkirim)", "Logistik → Pesanan toko"),
     ("stok_harian", "Stok semen harian per daerah", "Logistik → Stok gudang"),
     ("transaksi_bulanan", "Penjualan per distributor x produk per bulan (ton, DO, toko aktif, omzet)", "Ringkasan / Toko"),

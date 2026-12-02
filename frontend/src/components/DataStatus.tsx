@@ -119,7 +119,7 @@ const SOURCE_PAGES: Record<string, string[]> = {
   kapal: ['overview', 'stock', 'kelola-data', 'lacak'],
   sellin_bulanan: [],   // halaman Sell In dihapus; target & 2025 di Sell In BNN tidak bergantung pada closing terbaru
 };
-const SHORT_NAME: Record<string, string> = { transaksi: 'Transaksi', sellin: 'Sell In BNN', sellout_bulanan: 'Sell Out bulanan', sellin_bulanan: 'Sell In bulanan', dofas: 'DO FAS', erp: 'Sub ERP', j073: 'J073', outstanding: 'Outstanding DO', stock: 'Stock', ongkos: 'Ongkos kirim', harga: 'Harga ERP', logistik: 'J082', promo: 'J078', kapal: 'Kapal' };
+const SHORT_NAME: Record<string, string> = { transaksi: 'Transaksi', sellin: 'Sell In BNN', sellout_bulanan: 'Sell Out bulanan', sellin_bulanan: 'Sell In bulanan', dofas: 'DO FAS', erp: 'Sub ERP', j073: 'J073', outstanding: 'Outstanding DO', stock: 'Stock', ongkos: 'Ongkos kirim', harga: 'Harga ERP', logistik: 'J082', promo: 'J078', kapal: 'Kapal', rekapdo: 'Rekap DO' };
 const LEVEL_LABEL: Record<FreshLevel, string> = { good: 'Terkini', warn: 'Tertinggal', bad: 'Perlu dicek', none: 'Kosong' };
 
 function Detail({ row, f }: { row: Row; f: Freshness }) {

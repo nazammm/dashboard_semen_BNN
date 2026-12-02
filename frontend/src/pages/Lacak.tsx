@@ -13,6 +13,7 @@ import Stock, { KapalBagian } from './Stock';
 import OutstandingDo from './OutstandingDo';
 import OsDoToko from './OsDoToko';
 import RencanaKirim from './RencanaKirim';
+import RekapDo from './RekapDo';
 import OngkosKirim from './OngkosKirim';
 import Efektivitas from './Efektivitas';
 import HargaProduk from './HargaProduk';
@@ -255,6 +256,7 @@ const CONTOH: [string, string][] = [
 const TAB = [
   { id: 'ringkasan', label: 'Ringkasan', izin: 'lacak', grup: '' },
   { id: 'pabrik', label: 'Pesanan ke pabrik', izin: 'outstanding-do', grup: 'Pabrik & gudang' },
+  { id: 'rekapdo', label: 'Rekap DO', izin: 'outstanding-do', grup: 'Pabrik & gudang' },
   { id: 'stok', label: 'Stok gudang', izin: 'lacak', grup: 'Pabrik & gudang' },
   { id: 'kapal', label: 'Kapal', izin: 'lacak', grup: 'Laut' },
   { id: 'toko', label: 'Pesanan toko', izin: 'os-do-toko', grup: 'Darat' },
@@ -617,6 +619,7 @@ export default function Lacak() {
             {tab === 'toko' && <OsDoToko />}
             {tab === 'vendor' && <TabVendor />}
             {tab === 'rencana' && <RencanaKirim />}
+            {tab === 'rekapdo' && <RekapDo />}
             {tab === 'ongkos' && <OngkosKirim />}
             {tab === 'efektivitas' && <Efektivitas />}
             {tab === 'harga' && <HargaProduk />}

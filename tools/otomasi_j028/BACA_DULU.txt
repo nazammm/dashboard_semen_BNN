@@ -10,6 +10,11 @@ Memperbarui aplikasi: tutup Nazam Auto Task (juga dari ikon di pojok kanan bawah
 salin dist\Nazam Auto Task.exe ke folder exe lama (timpa). Versi tampil di kiri bawah aplikasi dan di baris "Mulai ..."
 pada log; kalau versinya belum berubah, exe yang dijalankan masih yang lama.
 
+Versi 2026.12.02.2 - Rekap DO Harian otomatis
+  Bagian DO FAS sekarang juga membaca sheet KAPAL, DARAT, DO TERMINAL DAERAH di file Rekap DO Harian yang sama
+  (folder korin, DOFAS_FILE) termasuk warna baris status dari admin, lalu mengirimnya ke web (Logistik -> Rekap DO).
+  Tidak perlu upload manual; tiap Auto Task jalan, isi file terbaru ikut terbaca. Butuh 42_rekap_do.sql di web.
+
 Versi 2026.12.02.1 - J073 semua distributor
   J073 sekarang ditarik untuk semua distributor tiap hari (sebelumnya INSA + PKB saja), karena transaksi web
   sekarang dari J073 (bonus qty, promo, salesman). Setelan lama "4094,9575" otomatis naik ke semua distributor.
