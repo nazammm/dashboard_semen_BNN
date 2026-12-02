@@ -50,6 +50,7 @@ begin
   insert into sementrack.kelola_log (dataset, aksi, created_by, source, file_name, date_from, date_to, rows_read, rows_saved, rows_deleted, status, finished_at)
   values ('rekapdo', 'upload', p_user, 'file', p_file, (select min(r.tgl_do) from sementrack.rekap_do r where r.tahun = p_tahun),
           (select max(r.tgl_do) from sementrack.rekap_do r where r.tahun = p_tahun), v_new, v_new, v_old, 'selesai', now());
+  perform sementrack.rekapdo_hitung();
   return query select v_new, v_old, (select sum(r.ton) from sementrack.rekap_do r where r.tahun = p_tahun and coalesce(r.status, '') <> 'CANCEL'),
     (select max(r.tgl_do) from sementrack.rekap_do r where r.tahun = p_tahun);
 end $f$;
@@ -66,30 +67,48 @@ select split_part(p.distributor, ' - ', 1) as kode, split_part(p.order_no, ' - '
 from sementrack.sellin_po p join sementrack.sellin_po_upload u on u.id = p.upload_id
 group by 1, 2;
 
-create or replace view sementrack.v_rekap_do as
+create table if not exists sementrack.rekap_do_tiro (
+  tahun int not null, jenis text not null, baris int not null, tiro_kode text, tiro_tanggal date, estimasi_kirim date, kirim_terakhir date,
+  tiro_ton numeric, tiro_kirim numeric, tiro_tolak numeric, alasan_tolak text, tiro_asal text, tiro_posisi date, status_tiro text not null,
+  ton_order_rekap numeric, selisih_ton numeric, erp_kapal text, erp_sdo text, erp_ton numeric, erp_ton_grr numeric, kapal_beda int not null,
+  dihitung timestamp not null default now(), primary key (tahun, jenis, baris)
+);
+create or replace function sementrack.rekapdo_hitung() returns void
+language plpgsql security definer set search_path to 'sementrack', 'public', 'pg_temp' as $f$
+declare v_posisi date := (select max(u.posisi) from sementrack.sellin_po_upload u);
+begin
+  delete from sementrack.rekap_do_tiro;
+  insert into sementrack.rekap_do_tiro (tahun, jenis, baris, tiro_kode, tiro_tanggal, estimasi_kirim, kirim_terakhir, tiro_ton, tiro_kirim, tiro_tolak,
+    alasan_tolak, tiro_asal, tiro_posisi, status_tiro, ton_order_rekap, selisih_ton, erp_kapal, erp_sdo, erp_ton, erp_ton_grr, kapal_beda)
+  with t as (select * from sementrack.v_tiro_order t where t.order_no in (select no_order from sementrack.rekap_do)),
+  r as (select r.*, coalesce(w.tiro_kode, wa.tiro_kode) kode from sementrack.rekap_do r
+        left join sementrack.rekapdo_wilayah w on w.wilayah = r.wilayah left join sementrack.rekapdo_wilayah_auto wa on wa.wilayah = r.wilayah)
+  select r.tahun, r.jenis, r.baris, r.kode, t.tanggal_order, t.estimasi_kirim, t.kirim_terakhir, t.ton_order, t.ton_kirim, t.ton_tolak, t.alasan_tolak, t.asal, v_posisi,
+    case when r.status = 'CANCEL' then 'Batal'
+         when r.no_order is null or r.no_order !~ '^[0-9]+$' then 'Tanpa no. order'
+         when t.order_no is null and r.tgl_do > v_posisi then 'Menunggu data TIRO'
+         when t.order_no is null then 'Belum ada di TIRO'
+         when t.ton_order = 0 and t.ton_tolak > 0 then 'Ditolak ITP'
+         when t.ada_belum_verifikasi = 1 then 'Belum verifikasi ITP'
+         when t.ton_kirim >= t.ton_order - 0.01 then 'Terkirim'
+         when t.ton_kirim > 0 then 'Terkirim sebagian'
+         else 'Belum dikirim' end,
+    sum(case when coalesce(r.status, '') <> 'CANCEL' then r.ton end) over (partition by r.kode, r.no_order, r.tahun),
+    case when t.order_no is not null and coalesce(r.status, '') <> 'CANCEL'
+         then sum(case when coalesce(r.status, '') <> 'CANCEL' then r.ton end) over (partition by r.kode, r.no_order, r.tahun) - t.ton_order end,
+    po.kapal, po.schedule_code, po.ton, po.ton_grr,
+    case when po.kapal is not null and r.kapal is not null
+          and upper(replace(replace(po.kapal, ',KM', ''), ' ', '')) <> upper(replace(replace(r.kapal, ',KM', ''), ' ', '')) then 1 else 0 end
+  from r left join t on t.kode = r.kode and t.order_no = r.no_order
+  left join lateral (select p.kapal, p.schedule_code, sum(p.ton) over () as ton, sum(p.ton_grr) over () as ton_grr
+                     from sementrack.kapal_po p where r.po is not null and p.po_code = r.po limit 1) po on true;
+end $f$;
+drop view if exists sementrack.v_rekap_do;
+create view sementrack.v_rekap_do as
 select r.tahun, r.jenis, r.baris, r.tgl_do, r.daerah, r.wilayah, r.nama_do, r.ket_do, r.kapal, r.pel, r.tipe, r.semen, r.zak, r.ton, r.harga, r.total, r.cif,
        r.sj, r.kelipatan, r.no_order, r.ket, r.bnn, r.pr, r.po, r.sdo, r.mdo, r.bulan, r.status, r.warna, r.status_admin, r.diunggah,
-       k.kode as tiro_kode, t.tanggal_order as tiro_tanggal, t.estimasi_kirim, t.kirim_terakhir, t.ton_order as tiro_ton, t.ton_kirim as tiro_kirim,
-       t.ton_tolak as tiro_tolak, t.alasan_tolak, t.asal as tiro_asal, t.posisi as tiro_posisi,
-       case when r.status = 'CANCEL' then 'Batal'
-            when r.no_order is null or r.no_order !~ '^[0-9]+$' then 'Tanpa no. order'
-            when t.order_no is null and r.tgl_do > (select max(u.posisi) from sementrack.sellin_po_upload u) then 'Menunggu data TIRO'
-            when t.order_no is null then 'Belum ada di TIRO'
-            when t.ton_order = 0 and t.ton_tolak > 0 then 'Ditolak ITP'
-            when t.ada_belum_verifikasi = 1 then 'Belum verifikasi ITP'
-            when t.ton_kirim >= t.ton_order - 0.01 then 'Terkirim'
-            when t.ton_kirim > 0 then 'Terkirim sebagian'
-            else 'Belum dikirim' end as status_tiro,
-       sum(case when coalesce(r.status, '') <> 'CANCEL' then r.ton end) over (partition by k.kode, r.no_order, r.tahun) as ton_order_rekap,
-       case when t.order_no is not null and coalesce(r.status, '') <> 'CANCEL'
-            then sum(case when coalesce(r.status, '') <> 'CANCEL' then r.ton end) over (partition by k.kode, r.no_order, r.tahun) - t.ton_order end as selisih_ton,
-       po.kapal as erp_kapal, po.schedule_code as erp_sdo, po.ton as erp_ton, po.ton_grr as erp_ton_grr,
-       case when po.kapal is not null and r.kapal is not null
-             and upper(replace(replace(po.kapal, ',KM', ''), ' ', '')) <> upper(replace(replace(r.kapal, ',KM', ''), ' ', '')) then 1 else 0 end as kapal_beda
-from sementrack.rekap_do r
-left join sementrack.rekapdo_wilayah w on w.wilayah = r.wilayah
-left join sementrack.rekapdo_wilayah_auto wa on wa.wilayah = r.wilayah
-cross join lateral (select coalesce(w.tiro_kode, wa.tiro_kode) as kode) k
-left join sementrack.v_tiro_order t on t.kode = k.kode and t.order_no = r.no_order
-left join lateral (select p.kapal, p.schedule_code, sum(p.ton) over () as ton, sum(p.ton_grr) over () as ton_grr
-                   from sementrack.kapal_po p where r.po is not null and p.po_code = r.po limit 1) po on true;
+       x.tiro_kode, x.tiro_tanggal, x.estimasi_kirim, x.kirim_terakhir, x.tiro_ton, x.tiro_kirim, x.tiro_tolak, x.alasan_tolak, x.tiro_asal, x.tiro_posisi,
+       coalesce(x.status_tiro, 'Belum dicocokkan') as status_tiro, x.ton_order_rekap, x.selisih_ton,
+       x.erp_kapal, x.erp_sdo, x.erp_ton, x.erp_ton_grr, coalesce(x.kapal_beda, 0) as kapal_beda
+from sementrack.rekap_do r left join sementrack.rekap_do_tiro x on x.tahun = r.tahun and x.jenis = r.jenis and x.baris = r.baris;
+select sementrack.rekapdo_hitung();
