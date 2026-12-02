@@ -37,9 +37,9 @@ const defaultPermFor = (role, p) => {
   const x = DefaultPagePermissions[role] && DefaultPagePermissions[role][p];
   return x ? { can_view_detail: x[0], can_download: x[1] } : { can_view_detail: true, can_download: true };
 };
-const AllowedTables = new Set(['v_cement_targets_ext', 'v_transaksi_monthly', 'v_distributor_summary', 'v_salesman_performance', 'v_toko_agg', 'v_yearly_totals', 'v_monthly_totals', 'v_dist_monthly_totals', 'produk', 'v_target_dist', 'v_delivery_ext', 'v_transaksi_detail', 'v_toko_pegangan_sales', 'status_sync', 'toko', 'distributor_target_salesman', 'v_sellin_bnn_daily', 'v_sellin_bnn_info', 'v_data_status', 'v_sellout_bnn_monthly', 'v_sellout_bnn_peta', 'v_sellout_bnn_ta', 'v_target_sell_in', 'v_target_sell_out', 'v_outstanding_do', 'v_outstanding_do_ringkas', 'v_outstanding_do_info', 'v_sellin_po_bulanan', 'v_stock_semen', 'v_stock_harian', 'v_stock_info', 'stock_daerah', 'v_toko_aktif_bulanan', 'v_penjualan_toko_bulanan', 'v_penjualan_toko_dist_bulanan', 'v_toko_baru', 'v_salesman_baru', 'v_ongkos_info', 'v_ongkos_trip', 'v_ongkos_do', 'v_ongkos_kemasan', 'v_hari_libur', 'v_outstanding_do_harga', 'v_harga_loco_info', 'v_os_do_toko', 'v_harga_produk', 'v_promo_bulanan', 'v_promo_efek', 'v_ongkos_zona', 'v_isi_truk', 'v_kapal', 'v_kapal_waktu', 'v_kapal_riwayat', 'v_stock_peta', 'v_alur_ringkas', 'v_titik_peta', 'v_arus_kirim', 'v_gudang_titik', 'v_kirim_toko', 'v_logistik_hari', 'v_vendor_rapor', 'v_stock_gudang', 'v_angkut_lokasi']);
+const AllowedTables = new Set(['v_cement_targets_ext', 'v_transaksi_monthly', 'v_distributor_summary', 'v_salesman_performance', 'v_toko_agg', 'v_yearly_totals', 'v_monthly_totals', 'v_dist_monthly_totals', 'produk', 'v_target_dist', 'v_delivery_ext', 'v_transaksi_detail', 'v_toko_pegangan_sales', 'status_sync', 'toko', 'distributor_target_salesman', 'v_sellin_bnn_daily', 'v_sellin_bnn_info', 'v_data_status', 'v_sellout_bnn_monthly', 'v_sellout_bnn_peta', 'v_sellout_bnn_ta', 'v_target_sell_in', 'v_target_sell_out', 'v_outstanding_do', 'v_outstanding_do_ringkas', 'v_outstanding_do_info', 'v_sellin_po_bulanan', 'v_stock_semen', 'v_stock_harian', 'v_stock_info', 'stock_daerah', 'v_toko_aktif_bulanan', 'v_penjualan_toko_bulanan', 'v_penjualan_toko_dist_bulanan', 'v_toko_baru', 'v_salesman_baru', 'v_ongkos_info', 'v_ongkos_trip', 'v_ongkos_do', 'v_ongkos_kemasan', 'v_hari_libur', 'v_outstanding_do_harga', 'v_harga_loco_info', 'v_os_do_toko', 'v_harga_produk', 'v_promo_bulanan', 'v_promo_efek', 'v_ongkos_zona', 'v_isi_truk', 'v_kapal', 'v_kapal_waktu', 'v_kapal_riwayat', 'v_stock_peta', 'v_alur_ringkas', 'v_titik_peta', 'v_arus_kirim', 'v_gudang_titik', 'v_kirim_toko', 'v_logistik_hari', 'v_vendor_rapor', 'v_stock_gudang', 'v_angkut_lokasi', 'v_excel_sellout']);
 const TablesWithDistCode = new Set(['v_salesman_performance', 'v_toko_agg', 'toko', 'v_transaksi_detail', 'v_toko_pegangan_sales', 'v_dist_monthly_totals', 'v_transaksi_monthly', 'distributor_target_salesman']);
-const ReadAlias = { toko: 'sementrack.v_toko_multi', v_toko_agg: 'sementrack.v_toko_agg', distributor_target_salesman: 'sementrack.distributor_target_salesman', v_sellin_bnn_daily: 'sementrack.v_sellin_bnn_daily', v_sellin_bnn_info: 'sementrack.v_sellin_bnn_info', v_data_status: 'sementrack.v_data_status', v_sellout_bnn_monthly: 'sementrack.v_sellout_bnn_monthly', v_sellout_bnn_peta: 'sementrack.v_sellout_bnn_peta', v_sellout_bnn_ta: 'sementrack.v_sellout_bnn_ta', v_salesman_performance: 'sementrack.v_salesman_performance', v_toko_pegangan_sales: 'sementrack.v_toko_pegangan_sales', v_transaksi_detail: 'sementrack.v_transaksi_detail', v_target_dist: 'sementrack.v_target_dist', v_target_sell_in: 'sementrack.v_target_sell_in', v_target_sell_out: 'sementrack.v_target_sell_out', v_outstanding_do: 'sementrack.v_outstanding_do', v_outstanding_do_ringkas: 'sementrack.v_outstanding_do_ringkas', v_outstanding_do_info: 'sementrack.v_outstanding_do_info', v_sellin_po_bulanan: 'sementrack.v_sellin_po_bulanan', v_stock_semen: 'sementrack.v_stock_semen', v_stock_harian: 'sementrack.v_stock_harian', v_stock_info: 'sementrack.v_stock_info', stock_daerah: 'sementrack.stock_daerah', v_toko_aktif_bulanan: 'sementrack.v_toko_aktif_bulanan', v_penjualan_toko_bulanan: 'sementrack.v_penjualan_toko_bulanan', v_penjualan_toko_dist_bulanan: 'sementrack.v_penjualan_toko_dist_bulanan', v_toko_baru: 'sementrack.v_toko_baru', v_salesman_baru: 'sementrack.v_salesman_baru', v_ongkos_info: 'sementrack.v_ongkos_info', v_ongkos_trip: 'sementrack.v_ongkos_trip', v_ongkos_do: 'sementrack.v_ongkos_do', v_ongkos_kemasan: 'sementrack.v_ongkos_kemasan', v_hari_libur: 'sementrack.v_hari_libur', v_outstanding_do_harga: 'sementrack.v_outstanding_do_harga', v_harga_loco_info: 'sementrack.v_harga_loco_info', v_os_do_toko: 'sementrack.v_os_do_toko', v_harga_produk: 'sementrack.v_harga_produk', v_promo_bulanan: 'sementrack.v_promo_bulanan', v_promo_efek: 'sementrack.v_promo_efek', v_ongkos_zona: 'sementrack.v_ongkos_zona', v_isi_truk: 'sementrack.v_isi_truk', v_kapal: 'sementrack.v_kapal', v_kapal_waktu: 'sementrack.v_kapal_waktu', v_kapal_riwayat: 'sementrack.v_kapal_riwayat', v_stock_peta: 'sementrack.v_stock_peta', v_alur_ringkas: 'sementrack.v_alur_ringkas', v_titik_peta: 'sementrack.v_titik_peta', v_arus_kirim: 'sementrack.v_arus_kirim', v_gudang_titik: 'sementrack.v_gudang_titik', v_kirim_toko: 'sementrack.v_kirim_toko', v_logistik_hari: 'sementrack.v_logistik_hari', v_vendor_rapor: 'sementrack.v_vendor_rapor', v_stock_gudang: 'sementrack.v_stock_gudang', v_angkut_lokasi: 'sementrack.v_angkut_lokasi' };
+const ReadAlias = { toko: 'sementrack.v_toko_multi', v_toko_agg: 'sementrack.v_toko_agg', distributor_target_salesman: 'sementrack.distributor_target_salesman', v_sellin_bnn_daily: 'sementrack.v_sellin_bnn_daily', v_sellin_bnn_info: 'sementrack.v_sellin_bnn_info', v_data_status: 'sementrack.v_data_status', v_sellout_bnn_monthly: 'sementrack.v_sellout_bnn_monthly', v_sellout_bnn_peta: 'sementrack.v_sellout_bnn_peta', v_sellout_bnn_ta: 'sementrack.v_sellout_bnn_ta', v_salesman_performance: 'sementrack.v_salesman_performance', v_toko_pegangan_sales: 'sementrack.v_toko_pegangan_sales', v_transaksi_detail: 'sementrack.v_transaksi_detail', v_target_dist: 'sementrack.v_target_dist', v_target_sell_in: 'sementrack.v_target_sell_in', v_target_sell_out: 'sementrack.v_target_sell_out', v_outstanding_do: 'sementrack.v_outstanding_do', v_outstanding_do_ringkas: 'sementrack.v_outstanding_do_ringkas', v_outstanding_do_info: 'sementrack.v_outstanding_do_info', v_sellin_po_bulanan: 'sementrack.v_sellin_po_bulanan', v_stock_semen: 'sementrack.v_stock_semen', v_stock_harian: 'sementrack.v_stock_harian', v_stock_info: 'sementrack.v_stock_info', stock_daerah: 'sementrack.stock_daerah', v_toko_aktif_bulanan: 'sementrack.v_toko_aktif_bulanan', v_penjualan_toko_bulanan: 'sementrack.v_penjualan_toko_bulanan', v_penjualan_toko_dist_bulanan: 'sementrack.v_penjualan_toko_dist_bulanan', v_toko_baru: 'sementrack.v_toko_baru', v_salesman_baru: 'sementrack.v_salesman_baru', v_ongkos_info: 'sementrack.v_ongkos_info', v_ongkos_trip: 'sementrack.v_ongkos_trip', v_ongkos_do: 'sementrack.v_ongkos_do', v_ongkos_kemasan: 'sementrack.v_ongkos_kemasan', v_hari_libur: 'sementrack.v_hari_libur', v_outstanding_do_harga: 'sementrack.v_outstanding_do_harga', v_harga_loco_info: 'sementrack.v_harga_loco_info', v_os_do_toko: 'sementrack.v_os_do_toko', v_harga_produk: 'sementrack.v_harga_produk', v_promo_bulanan: 'sementrack.v_promo_bulanan', v_promo_efek: 'sementrack.v_promo_efek', v_ongkos_zona: 'sementrack.v_ongkos_zona', v_isi_truk: 'sementrack.v_isi_truk', v_kapal: 'sementrack.v_kapal', v_kapal_waktu: 'sementrack.v_kapal_waktu', v_kapal_riwayat: 'sementrack.v_kapal_riwayat', v_stock_peta: 'sementrack.v_stock_peta', v_alur_ringkas: 'sementrack.v_alur_ringkas', v_titik_peta: 'sementrack.v_titik_peta', v_arus_kirim: 'sementrack.v_arus_kirim', v_gudang_titik: 'sementrack.v_gudang_titik', v_kirim_toko: 'sementrack.v_kirim_toko', v_logistik_hari: 'sementrack.v_logistik_hari', v_vendor_rapor: 'sementrack.v_vendor_rapor', v_stock_gudang: 'sementrack.v_stock_gudang', v_angkut_lokasi: 'sementrack.v_angkut_lokasi', v_excel_sellout: 'sementrack.v_excel_sellout' };
 const RANGE_FNS = ['dashboard_period_summary_range', 'dashboard_top_customers_range', 'dashboard_channel_breakdown_range', 'dashboard_payment_breakdown_range', 'dashboard_delivery_type_breakdown_range', 'dashboard_product_breakdown_range', 'dashboard_toko_channel_range'];
 const RpcSchema = { lacak_cari: 'sementrack', dashboard_toko_monthly_v2: 'sementrack', dashboard_top_customers_v2: 'sementrack', dashboard_store_year: 'sementrack' };
 RANGE_FNS.forEach((f) => { RpcSchema[f] = 'sementrack'; });
@@ -72,7 +72,7 @@ const PageDependencies = {
   overview: [['v_sellin_bnn_daily', 'v_sellin_bnn_info', 'v_target_sell_in', 'v_sellout_bnn_monthly', 'v_sellout_bnn_peta', 'v_sellout_bnn_ta', 'v_target_sell_out', 'v_outstanding_do_ringkas', 'v_outstanding_do_info', 'v_salesman_performance', 'v_stock_harian', 'v_stock_info', 'v_kapal'], []],
   'sell-in-bnn': [['v_sellin_bnn_daily', 'v_sellin_bnn_info', 'v_target_sell_in'], []],
   'outstanding-do': [['v_outstanding_do', 'v_outstanding_do_harga', 'v_harga_loco_info', 'v_outstanding_do_ringkas', 'v_outstanding_do_info', 'v_sellin_po_bulanan', 'v_target_sell_in'], []],
-  'sell-out-bnn': [['v_sellout_bnn_monthly', 'v_sellout_bnn_peta', 'v_sellout_bnn_ta', 'v_target_sell_out'], []],
+  'sell-out-bnn': [['v_sellout_bnn_monthly', 'v_sellout_bnn_peta', 'v_sellout_bnn_ta', 'v_target_sell_out', 'v_excel_sellout'], []],
   // halaman Stok digabung ke Logistik (lacak): hak lama 'stock' tetap membuka semua datanya
   stock: [['v_alur_ringkas', 'v_kapal', 'v_kapal_waktu', 'v_kapal_riwayat', 'v_stock_semen', 'v_stock_harian', 'v_stock_info', 'v_stock_peta', 'v_titik_peta', 'v_arus_kirim', 'v_gudang_titik', 'v_kirim_toko', 'v_monthly_totals', 'v_logistik_hari', 'v_vendor_rapor', 'v_outstanding_do_ringkas', 'v_os_do_toko', 'v_angkut_lokasi', 'v_isi_truk', 'v_stock_gudang', 'toko'], ['lacak_cari', 'dashboard_toko_monthly_v2']],
   // Ongkos kirim ke toko: ORDB019 per perjalanan + J073 per DO (17_ongkos_kirim.sql)
@@ -236,12 +236,82 @@ const scalar = (v) => (v === undefined || v === null ? null : typeof v === 'obje
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function logDbError(where, e) { console.error(`[${where}] ${e.code || ''} ${e.message}`); }
 
+// ---- Excel (Power Query): GET /api/excel/<data>.csv dengan Basic auth (akun web biasa). Hanya data halaman yang boleh dibuka
+// akun itu DAN boleh diunduh (Download Excel). Isi = view yang sama dengan web, jadi Refresh di Excel = angka web. ----
+const ExcelData = {
+  sell_out_bulanan: { table: 'v_excel_sellout', ket: 'Sell out per bulan x daerah x distributor/subdist x tipe semen, dengan TA' },
+  sell_in_harian: { table: 'v_sellin_bnn_daily', ket: 'Sell in harian (TIRO)' },
+  pesanan_pabrik: { table: 'v_outstanding_do', ket: 'OS DO ke pabrik' },
+  pesanan_toko: { table: 'v_os_do_toko', ket: 'OS DO toko (J073 belum terkirim)' },
+  stok_harian: { table: 'v_stock_harian', ket: 'Stok semen harian per daerah' },
+  transaksi_bulanan: { table: 'v_transaksi_monthly', ket: 'Penjualan per toko per bulan' },
+  toko_aktif: { table: 'v_toko_aktif_bulanan', ket: 'Toko aktif per bulan' },
+  kapal: { table: 'v_kapal', ket: 'Kapal aktif' },
+  ongkos_zona: { table: 'v_ongkos_zona', ket: 'Ongkos kirim per zona per bulan' },
+  angkut_kecamatan: { table: 'v_angkut_lokasi', ket: 'Angkutan per kecamatan x transporter per bulan' },
+  harga_produk: { table: 'v_harga_produk', ket: 'Harga produk' },
+};
+const csvSel = (v) => {
+  if (v === null || v === undefined) return '';
+  if (v instanceof Date) return v.toISOString().slice(0, v.getUTCHours() || v.getUTCMinutes() ? 19 : 10).replace('T', ' ');
+  const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+};
+async function excelLogin(req) {
+  const h = req.headers.authorization || '';
+  if (!h.startsWith('Basic ')) return null;
+  const raw = Buffer.from(h.slice(6), 'base64').toString('utf8');
+  const i = raw.indexOf(':');
+  const uname = raw.slice(0, i).trim().toLowerCase(), password = raw.slice(i + 1);
+  if (i < 1 || uname.length > 64 || password.length > 256) return null;
+  const f = fails.get(uname);
+  if (f && f.until > Date.now()) return null;
+  const u = (await q('select username, password_hash, role, name, dist_code from auth_local.users where username=$1', [uname]))[0];
+  let ok = false;
+  try { ok = bcrypt.compareSync(password, (u && u.password_hash) || DUMMY_HASH) && !!u; } catch (e) { ok = false; }
+  if (!ok) { await sleep(300); const rec = fails.get(uname) || { n: 0, until: 0 }; rec.n++; const d = lockMs(rec.n); if (d) rec.until = Date.now() + d; fails.set(uname, rec); return null; }
+  fails.delete(uname);
+  return { username: u.username, role: u.role, dist_code: u.dist_code || null };
+}
+async function handleExcel(req, res, url, p) {
+  const tolak = () => { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="SEMENTRACK", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Login dengan akun web SEMENTRACK'); };
+  let s;
+  try { s = await excelLogin(req); } catch (e) { logDbError('excel login', e); return err(res, 500, 'server error'); }
+  if (!s) return tolak();
+  const pages = await getPagesForRole(s.role);
+  const access = computeAccess(s.role, pages);
+  const perm = await getPagePermissions(s.role, pages);
+  const bolehUnduh = (t) => s.role === 'admin' || pages.some((pg) => PageDependencies[pg] && PageDependencies[pg][0].includes(t) && perm[pg] && perm[pg].can_download);
+  const nama = p.replace(/^\/excel\/?/, '').replace(/\.csv$/i, '');
+  if (!nama) {
+    const daftar = Object.entries(ExcelData).filter(([, d]) => access.tables.has(d.table) && bolehUnduh(d.table)).map(([k, d]) => ({ data: k, keterangan: d.ket, alamat: `/api/excel/${k}.csv` }));
+    return send(res, 200, daftar);
+  }
+  const d = ExcelData[nama];
+  if (!d) return err(res, 404, 'data tidak dikenal; buka /api/excel untuk daftar');
+  if (!access.tables.has(d.table) || !bolehUnduh(d.table)) return err(res, 403, 'akun ini tidak boleh mengunduh data ini');
+  const where = [], pars = [];
+  if (DistScopedRoles.includes(s.role) && TablesWithDistCode.has(d.table)) {
+    if (!s.dist_code) return err(res, 403, 'akun belum punya distributor');
+    pars.push(s.dist_code); where.push('"dist_code" = $1');
+  }
+  try {
+    const rows = await q(`SELECT * FROM ${ReadAlias[d.table] || '' + d.table}${where.length ? ' WHERE ' + where.join(' AND ') : ''} LIMIT 300000`, pars);
+    const kol = rows.length ? Object.keys(rows[0]) : [];
+    const isi = '﻿' + [kol.join(','), ...rows.map((r) => kol.map((k) => csvSel(r[k])).join(','))].join('\r\n') + '\r\n';
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `inline; filename="${nama}.csv"`, 'Cache-Control': 'no-store' });
+    res.end(isi);
+    console.log(`[excel] ${s.username}: ${nama} (${rows.length} baris)`);
+  } catch (e) { logDbError('excel ' + nama, e); return err(res, 500, 'query failed'); }
+}
+
 // ---- Endpoint API ----
 async function handleApi(req, res, url) {
   const p = url.pathname.replace(/^\/api/, '') || '/';
   const m = req.method;
 
   if (p === '/' && m === 'GET') return send(res, 200, { ok: true, message: 'SEMENTRACK preview lokal jalan.', version: 'preview-node' });
+  if ((p === '/excel' || p.startsWith('/excel/')) && m === 'GET') return handleExcel(req, res, url, p);
 
   if (p === '/rpc/login' && m === 'POST') {
     const b = await readBody(req);
