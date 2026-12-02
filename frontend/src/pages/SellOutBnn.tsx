@@ -1,3 +1,5 @@
+import { MultiSelect } from '../components/MultiSelect';
+import { cocok, daftar, rapikan, semua, teks, SEMEN_BAWAAN } from '../lib/saring';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DataSource, sellOutTargetsFor } from '../lib/data';
@@ -82,30 +84,31 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
   const [mFrom, setMFrom] = useState(1);
   const [mTo, setMTo] = useState(lastMonth);
   const [region, setRegion] = useState('all');
-  const [baris, setBaris] = useState('all');   // id peta
-  const [tipe, setTipe] = useBersama('semen', 'all');
+  const [baris, setBaris] = useState('all');   // id peta (pilihan ganda, dipisah koma)
+  const [tipe, setTipe] = useBersama('semen2', SEMEN_BAWAAN);
+  const tipeSatu = daftar(tipe).length === 1 ? tipe : null;   // toko aktif & target TA: per satu tipe, atau gabungan (ALL)
   const [jenis, setJenis] = useState<'all' | 'dist' | 'subdist'>('all');   // semua / distributor / subdist
   const jenisOk = (p: Peta) => jenis === 'all' || (jenis === 'subdist') === isSubdist(p);
   const regions = useMemo(() => [...new Set(peta.filter(jenisOk).map(p => p.region))], [peta, jenis]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const barisOpts = peta.filter(p => (region === 'all' || p.region === region) && jenisOk(p));
-  const changeRegion = (v: string) => { setRegion(v); if (v !== 'all' && baris !== 'all' && peta.find(p => String(p.id) === baris)?.region !== v) setBaris('all'); };
+  const barisOpts = peta.filter(p => cocok(region, p.region) && jenisOk(p));
+  const changeRegion = (v: string) => { setRegion(v); setBaris(x => rapikan(x, peta.filter(p => cocok(v, p.region)).map(p => String(p.id)))); };
   const changeJenis = (v: 'all' | 'dist' | 'subdist') => {
     setJenis(v);
     const ok = (p: Peta) => v === 'all' || (v === 'subdist') === isSubdist(p);
-    if (baris !== 'all' && !ok(peta.find(p => String(p.id) === baris)!)) setBaris('all');
-    if (region !== 'all' && !peta.some(p => p.region === region && ok(p))) setRegion('all');
+    setBaris(x => rapikan(x, peta.filter(ok).map(p => String(p.id))));
+    setRegion(x => rapikan(x, peta.filter(ok).map(p => p.region)));
   };
-  const filterActive = region !== 'all' || baris !== 'all' || tipe !== 'all' || jenis !== 'all' || mFrom !== 1 || mTo !== lastMonth;
-  const resetFilter = () => { setRegion('all'); setBaris('all'); setTipe('all'); setJenis('all'); setMFrom(1); setMTo(lastMonth); };
-  const groupBy: 'region' | 'baris' = region === 'all' ? 'region' : 'baris';
+  const filterActive = region !== 'all' || baris !== 'all' || tipe !== SEMEN_BAWAAN || jenis !== 'all' || mFrom !== 1 || mTo !== lastMonth;
+  const resetFilter = () => { setRegion('all'); setBaris('all'); setTipe(SEMEN_BAWAAN); setJenis('all'); setMFrom(1); setMTo(lastMonth); };
+  const groupBy: 'region' | 'baris' = daftar(region).length === 1 ? 'baris' : 'region';
 
   const j073Ready = useMemo(() => monthly.some(r => Number(r.tahun) === Y && r.sumber === 'J073'), [monthly, Y]);
   const v = useMemo(() => {
-    const inScope = (p: Peta) => (region === 'all' || p.region === region) && (baris === 'all' || String(p.id) === baris) && jenisOk(p);
+    const inScope = (p: Peta) => cocok(region, p.region) && cocok(baris, p.id) && jenisOk(p);
     const scoped = peta.filter(inScope);
     const ids = new Set(scoped.map(p => p.id));
     const byId = new Map(peta.map(p => [p.id, p]));
-    const typeOk = (t: unknown) => tipe === 'all' || t === tipe;
+    const typeOk = (t: unknown) => cocok(tipe, t);
 
     // realisasi tahun ini per baris x bulan
     const cur = new Map<number, number[]>();
@@ -126,7 +129,7 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
         if (r.region !== p.target_region || r.distributor !== p.target_key) return;
         const m = Number(r.month_num); if (!(m >= 1 && m <= 12)) return;
         tt[m] += Number(r[kTgtTa] || 0);   // target toko aktif hanya ada di level semua tipe
-        if (tipe !== 'all' && r.type_cement !== tgtType(tipe)) return;
+        if (!semua(tipe) && !daftar(tipe).map(tgtType).includes(String(r.type_cement))) return;
         t[m] += Number(r[kTgt] || 0); q[m] += Number(r[kPrev] || 0);
       });
       tgt.set(p.id, t); prv.set(p.id, q); tgtTa.set(p.id, tt);
@@ -167,7 +170,7 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
     };
 
     // toko aktif: hanya baris distributor (subdist tidak dihitung); J073 ikut kalau sudah diupload
-    const taKey = tipe === 'all' ? 'ALL' : tipe;
+    const taKey = tipeSatu ?? 'ALL';
     const taIds = scoped.filter(p => !isSubdist(p) && (!p.j073 || j073Ready)).map(p => p.id);
     const taSet = new Set(taIds);
     const taCur = new Map<number, number[]>(), taPrev = new Map<number, number[]>(), taPrevSd = new Map<number, number[]>();
@@ -179,7 +182,7 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
       else if (y === P) { put(taPrev, r.ta); put(taPrevSd, r.ta_sd); }
     });
     const taPrevSame = (id: number, m: number) => (isPartial(m) ? get(taPrevSd, id, m) : get(taPrev, id, m));
-    const taHasTarget = tipe === 'all' && sumOver((id, m) => get(tgtTa, id, m), taIds) > 0;
+    const taHasTarget = !tipeSatu && sumOver((id, m) => get(tgtTa, id, m), taIds) > 0;
     const taTrend = {
       cur: months.map(m => sumOver(id => get(taCur, id, m), taIds, [m])),
       target: months.map(m => (taHasTarget ? sumOver(id => get(tgtTa, id, m), taIds, [m]) : 0)),
@@ -208,8 +211,8 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
 
   /* ---------- Download Excel: Region | Distributor | Month | Type Cement | Target DO | DO P | DO Y ---------- */
   const downloadExcel = () => {
-    const scoped = peta.filter(p => (region === 'all' || p.region === region) && (baris === 'all' || String(p.id) === baris) && jenisOk(p));
-    const types = tipe === 'all' ? ['STR', 'RJW', 'CWC'] : [tipe];
+    const scoped = peta.filter(p => cocok(region, p.region) && cocok(baris, p.id) && jenisOk(p));
+    const types = semua(tipe) ? ['STR', 'RJW', 'CWC'] : daftar(tipe);
     const cur = new Map<string, number>(), tgt = new Map<string, number>(), prv = new Map<string, number>();
     const add = (m: Map<string, number>, k: string, x: unknown) => m.set(k, (m.get(k) || 0) + Number(x || 0));
     monthly.forEach(r => { if (Number(r.tahun) === Y) add(cur, `${r.peta_id}|${r.tipe ?? 'Total'}|${r.bulan}`, r.ton); });
@@ -223,7 +226,7 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
     const rows: (string | number | null)[][] = [];
     for (let m = mFrom; m <= mTo; m++) {
       // Sub ERP lama tanpa tipe (kalau masih ada) tampil sebagai tipe "Total"
-      const tlist = tipe === 'all' && scoped.some(p => cur.get(`${p.id}|Total|${m}`)) ? [...types, 'Total'] : types;
+      const tlist = semua(tipe) && scoped.some(p => cur.get(`${p.id}|Total|${m}`)) ? [...types, 'Total'] : types;
       tlist.forEach(t => scoped.forEach(p => {
         const k = `${p.id}|${t}|${m}`;
         const c = cur.get(k) || 0, tg = tgt.get(k) || 0, pv = prv.get(k) || 0;
@@ -242,7 +245,7 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
 
   const growth = growthPct(v.ton, v.prev);
   const monthsLabel = mFrom === mTo ? `${MONTHS_ID[mFrom]} ${Y}` : `${MONTHS_ID[mFrom]}–${MONTHS_ID[mTo]} ${Y}`;
-  const scope = [baris !== 'all' ? peta.find(p => String(p.id) === baris)?.nama : region !== 'all' && region, jenis !== 'all' && JENIS_OPTS.find(o => o.value === jenis)!.label, tipe !== 'all' && TIPE_OPTS.find(o => o.value === tipe)!.label].filter(Boolean).join(' · ') || 'Semua';
+  const scope = [baris !== 'all' ? teks(baris, id => peta.find(p => String(p.id) === id)?.nama || id) : region !== 'all' && teks(region), jenis !== 'all' && JENIS_OPTS.find(o => o.value === jenis)!.label, tipe !== 'all' && teks(tipe)].filter(Boolean).join(' · ') || 'Semua';
   const monthOpts = Array.from({ length: lastMonth }, (_, i) => ({ value: i + 1, label: `${MONTHS_ID[i + 1]} ${Y}` }));
 
   return (
@@ -260,11 +263,11 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
         )}>
         <Select label="Periode dari" value={mFrom} onChange={e => { const x = +e.target.value; setMFrom(x); if (x > mTo) setMTo(x); }} options={monthOpts} />
         <Select label="sampai" value={mTo} onChange={e => { const x = +e.target.value; setMTo(x); if (x < mFrom) setMFrom(x); }} options={monthOpts} />
-        <Select label="Region" value={region} onChange={e => changeRegion(e.target.value)} style={{ minWidth: 130 }}
-          options={[{ value: 'all', label: 'Semua Region' }, ...regions.map(r => ({ value: r, label: r }))]} />
-        <Select label="Distributor" value={baris} onChange={e => setBaris(e.target.value)} style={{ minWidth: 150 }}
-          options={[{ value: 'all', label: 'Semua Distributor' }, ...barisOpts.map(p => ({ value: String(p.id), label: region === 'all' && peta.filter(x => x.nama === p.nama).length > 1 ? `${p.nama} (${p.region})` : p.nama }))]} />
-        <Select label="Tipe semen" value={tipe} onChange={e => setTipe(e.target.value)} style={{ minWidth: 120 }} options={TIPE_OPTS} />
+        <MultiSelect label="Region" value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
+          options={regions.map(r => ({ value: r, label: r }))} />
+        <MultiSelect label="Distributor" value={baris} onChange={setBaris} semuaLabel="Semua distributor" minWidth={160}
+          options={barisOpts.map(p => ({ value: String(p.id), label: peta.filter(x => x.nama === p.nama).length > 1 ? `${p.nama} (${p.region})` : p.nama, ket: isSubdist(p) ? 'subdist' : undefined }))} />
+        <MultiSelect label="Tipe semen" value={tipe} onChange={setTipe} semuaLabel="Semua tipe" minWidth={130} options={TIPE_OPTS.filter(o => o.value !== 'all')} />
         {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={resetFilter}>Reset filter</button>}
       </FilterBar>
 
@@ -283,7 +286,7 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
         <Kpi title={`Pertumbuhan vs ${P}`} value={<span className={growth == null ? '' : growth >= 0 ? 'text-green' : 'text-red'}>{fmtPct(growth)}</span>}
           delta={v.prev > 0 ? `${P} tanggal sama: ${fmtTon(v.prev)} ton` : undefined} />
         <Kpi title={`Toko Aktif ${Y}`} value={ta && v.taIds.length ? fmt(v.taTotal.cur) : '–'}
-          delta={!ta || !v.taIds.length ? undefined : v.taHasTarget ? <Capaian actual={v.taTotal.cur} target={v.taTotal.target} /> : tipe !== 'all' ? `${tipe} · tanpa target` : undefined}>
+          delta={!ta || !v.taIds.length ? undefined : v.taHasTarget ? <Capaian actual={v.taTotal.cur} target={v.taTotal.target} /> : tipeSatu ? `${tipeSatu} · tanpa target` : undefined}>
           <div className="text-[12px] text-soft mt-1.5">{!v.taIds.length ? 'Subdist tidak dihitung toko aktif' : `${v.months.length > 1 ? `Jumlah ${v.months.length} bulan · ` : ''}distributor saja, subdist tidak dihitung`}</div>
         </Kpi>
       </div>
@@ -320,7 +323,7 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
         <Card title={`Toko Aktif per Bulan · ${scope}`}>
           <div className="legend">
             {v.taHasTarget && <span><i style={{ background: COLORS.target, height: 2 }} aria-hidden="true" />Target {Y}</span>}
-            <span><i style={{ background: COLORS.accent }} aria-hidden="true" />Realisasi {Y}{tipe !== 'all' ? ` (${tipe}, tanpa target)` : ''}</span>
+            <span><i style={{ background: COLORS.accent }} aria-hidden="true" />Realisasi {Y}{tipeSatu ? ` (${tipeSatu}, tanpa target)` : ''}</span>
             <span><i style={{ background: COLORS.prev }} aria-hidden="true" />Realisasi {P}</span>
           </div>
           {!ta ? <p className="text-soft text-[13px] py-10 text-center">Data toko aktif belum tersedia. Jalankan ulang docs/sql/sell_out_bnn.sql.</p>
@@ -354,7 +357,7 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
       {ta && v.taIds.length > 0 && (
         <>
           <h2 className="section-title">Rincian per Bulan · Toko Aktif</h2>
-          {tipe !== 'all' && <p className="text-xs text-faint -mt-2 mb-3">Tipe {tipe}: toko dengan pembelian {tipe} minimal Rp200.000 sebulan, tanpa target (target TA hanya ada di level semua tipe).</p>}
+          {tipeSatu && <p className="text-xs text-faint -mt-2 mb-3">Tipe {tipeSatu}: toko dengan pembelian {tipeSatu} minimal Rp200.000 sebulan, tanpa target (target TA hanya ada di level semua tipe).</p>}
           <GrowthTable caption={`Rincian toko aktif per bulan: target, realisasi ${P} dan ${Y}, pertumbuhan, capaian`}
             rows={v.taRows} Y={Y} P={P} hasTarget={v.taHasTarget} labels={{ target: 'Target TA', value: 'TA', capaian: 'Capaian TA' }} monthLabel={v.monthLabel}
             drill={{ enabled: true, groupsFor: v.taDrill, unit: 'toko',

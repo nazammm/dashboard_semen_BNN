@@ -1,0 +1,65 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { cx } from './ui';
+
+/**
+ * Pilihan ganda untuk saringan. Nilai = teks dipisah koma ('' atau 'all' = semua), supaya mudah disimpan dan
+ * dibandingkan (lihat pilih / cocok di lib/saring.ts). Pilihan yang tidak ada di daftar (mis. karena saringan lain
+ * berubah) diabaikan saat ditampilkan.
+ */
+export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Semua', className, minWidth = 150 }: {
+  label: string; value: string; onChange: (v: string) => void;
+  options: { value: string; label: string; ket?: string }[];
+  semuaLabel?: string; className?: string; minWidth?: number;
+}) {
+  const [buka, setBuka] = useState(false);
+  const [cari, setCari] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const pilih = useMemo(() => new Set(value && value !== 'all' ? value.split(',') : []), [value]);
+  const ada = options.filter(o => pilih.has(o.value));
+  const ringkas = !ada.length ? semuaLabel : ada.length <= 2 ? ada.map(o => o.label).join(', ') : `${ada.length} dipilih`;
+
+  useEffect(() => {
+    if (!buka) return;
+    const luar = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setBuka(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setBuka(false); };
+    document.addEventListener('mousedown', luar); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', luar); document.removeEventListener('keydown', esc); };
+  }, [buka]);
+
+  const ubah = (v: string) => {
+    const s = new Set([...pilih].filter(x => options.some(o => o.value === x)));
+    if (s.has(v)) s.delete(v); else s.add(v);
+    onChange(s.size === 0 || s.size === options.length ? 'all' : [...s].join(','));
+  };
+  const tampil = cari ? options.filter(o => (o.label + ' ' + o.value + ' ' + (o.ket || '')).toLowerCase().includes(cari.toLowerCase())) : options;
+
+  return (
+    <div className={cx('control relative', className)} ref={ref}>
+      <label id={id + 'l'}>{label}</label>
+      <button type="button" className="ms-tombol" style={{ minWidth }} aria-haspopup="listbox" aria-expanded={buka} aria-labelledby={id + 'l ' + id + 'v'}
+        onClick={() => setBuka(b => !b)}>
+        <span id={id + 'v'} className="truncate">{ringkas}</span><span aria-hidden="true" className="text-faint">▾</span>
+      </button>
+      {buka && (
+        <div className="ms-panel" role="listbox" aria-multiselectable="true" aria-labelledby={id + 'l'}>
+          {options.length > 8 && (
+            <input type="search" className="!w-full !text-[13px] mb-1.5" placeholder="Cari…" value={cari} onChange={e => setCari(e.target.value)} autoFocus aria-label={`Cari ${label}`} />
+          )}
+          <label className="ms-opsi font-medium">
+            <input type="checkbox" checked={!ada.length} onChange={() => onChange('all')} />{semuaLabel}
+          </label>
+          <div className="max-h-[280px] overflow-y-auto">
+            {tampil.map(o => (
+              <label key={o.value} className="ms-opsi">
+                <input type="checkbox" checked={pilih.has(o.value)} onChange={() => ubah(o.value)} />
+                <span className="truncate">{o.label}</span>{o.ket && <span className="ml-auto text-faint text-[11.5px] pl-2">{o.ket}</span>}
+              </label>
+            ))}
+            {!tampil.length && <div className="text-faint text-[12.5px] px-2 py-1.5">Tidak ada yang cocok.</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

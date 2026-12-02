@@ -63,7 +63,7 @@ public static class AccessRules
         "v_sellout_bnn_monthly", "v_sellout_bnn_peta", "v_sellout_bnn_ta", "v_target_sell_in", "v_target_sell_out",
         "v_outstanding_do", "v_outstanding_do_ringkas", "v_outstanding_do_info", "v_sellin_po_bulanan",
         "v_stock_semen", "v_stock_harian", "v_stock_info", "stock_daerah", "v_toko_aktif_bulanan", "v_penjualan_toko_bulanan", "v_penjualan_toko_dist_bulanan", "v_toko_baru", "v_salesman_baru",
-        "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_outstanding_do_harga", "v_harga_loco_info", "v_os_do_toko", "v_harga_produk", "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_kapal", "v_kapal_waktu", "v_kapal_riwayat", "v_stock_peta", "v_alur_ringkas", "v_titik_peta", "v_arus_kirim", "v_gudang_titik", "v_kirim_toko", "v_logistik_hari", "v_vendor_rapor", "v_stock_gudang",
+        "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_ongkos_kemasan", "v_hari_libur", "v_outstanding_do_harga", "v_harga_loco_info", "v_os_do_toko", "v_harga_produk", "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_kapal", "v_kapal_waktu", "v_kapal_riwayat", "v_stock_peta", "v_alur_ringkas", "v_titik_peta", "v_arus_kirim", "v_gudang_titik", "v_kirim_toko", "v_logistik_hari", "v_vendor_rapor", "v_stock_gudang",
     };
 
     /// <summary>Tabel di atas yang punya kolom dist_code -> filter distributor DIPAKSA server untuk spv/sales.</summary>
@@ -112,6 +112,8 @@ public static class AccessRules
         ["v_ongkos_info"] = "sementrack.v_ongkos_info",       // ongkos_kirim.sql
         ["v_ongkos_trip"] = "sementrack.v_ongkos_trip",
         ["v_ongkos_do"] = "sementrack.v_ongkos_do",
+        ["v_ongkos_kemasan"] = "sementrack.v_ongkos_kemasan",
+        ["v_hari_libur"] = "sementrack.v_hari_libur",
         ["v_outstanding_do_harga"] = "sementrack.v_outstanding_do_harga",   // harga_loco.sql
         ["v_harga_loco_info"] = "sementrack.v_harga_loco_info",
         ["v_os_do_toko"] = "sementrack.v_os_do_toko",                 // 21_os_do_toko.sql
@@ -194,12 +196,12 @@ public static class AccessRules
         ["outstanding-do"] = new(new[] { "v_outstanding_do", "v_outstanding_do_harga", "v_harga_loco_info", "v_outstanding_do_ringkas", "v_outstanding_do_info", "v_sellin_po_bulanan", "v_target_sell_in" }, Array.Empty<string>()),
         ["sell-out-bnn"] = new(new[] { "v_sellout_bnn_monthly", "v_sellout_bnn_peta", "v_sellout_bnn_ta", "v_target_sell_out" }, Array.Empty<string>()),
         ["stock"] = new(new[] { "v_alur_ringkas", "v_kapal", "v_kapal_waktu", "v_kapal_riwayat", "v_stock_semen", "v_stock_harian", "v_stock_info", "v_stock_peta", "v_titik_peta", "v_arus_kirim", "v_gudang_titik", "v_kirim_toko", "v_monthly_totals", "v_logistik_hari", "v_vendor_rapor", "v_outstanding_do_ringkas", "v_os_do_toko" }, new[] { "lacak_cari", "dashboard_toko_monthly_v2" }),
-        ["ongkos-kirim"] = new(new[] { "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do" }, Array.Empty<string>()),
+        ["ongkos-kirim"] = new(new[] { "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_ongkos_kemasan" }, Array.Empty<string>()),
         ["os-do-toko"] = new(new[] { "v_os_do_toko" }, Array.Empty<string>()),
         ["lacak"] = new(new[] { "v_alur_ringkas", "v_kapal", "v_kapal_waktu", "v_kapal_riwayat", "v_stock_semen", "v_stock_harian", "v_stock_info", "v_stock_peta", "v_titik_peta", "v_arus_kirim", "v_gudang_titik", "v_kirim_toko", "v_monthly_totals", "v_logistik_hari", "v_vendor_rapor", "v_outstanding_do_ringkas", "v_os_do_toko" }, new[] { "lacak_cari", "dashboard_toko_monthly_v2" }),
         ["harga-produk"] = new(new[] { "v_harga_produk" }, Array.Empty<string>()),
         ["efektivitas"] = new(new[] { "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_ongkos_info" }, Array.Empty<string>()),
-        ["rekap-harian"] = new(new[] { "v_distributor_summary", "v_monthly_totals", "produk", "v_target_dist" }, new[] { "dashboard_daily_matrix" }),
+        ["rekap-harian"] = new(new[] { "v_distributor_summary", "v_monthly_totals", "produk", "v_target_dist", "v_hari_libur" }, new[] { "dashboard_daily_matrix" }),
         ["tim-sales"] = new(new[] { "v_salesman_performance", "distributor_target_salesman" }, Array.Empty<string>()),
         ["peta-toko"] = new(new[] { "v_monthly_totals" }, new[] { "dashboard_toko_monthly_v2" }),
         ["daftar-toko"] = new(new[] { "v_monthly_totals", "toko" }, new[] { "dashboard_toko_monthly_v2" }),

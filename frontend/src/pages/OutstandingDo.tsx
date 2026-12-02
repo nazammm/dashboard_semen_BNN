@@ -1,3 +1,5 @@
+import { MultiSelect } from '../components/MultiSelect';
+import { cocok, daftar, rapikan, semua, teks, SEMEN_BAWAAN } from '../lib/saring';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChartConfiguration } from 'chart.js';
@@ -100,7 +102,7 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
   /* ---------- filter ---------- */
   const [region, setRegion] = useState('all');
   const [dist, setDist] = useState('all');
-  const [semen, setSemen] = useBersama('semen', 'all');
+  const [semen, setSemen] = useBersama('semen2', SEMEN_BAWAAN);
   const [status, setStatus] = useState('open');
   /* rentang tanggal order: kosong = semua order */
   const { first, last } = useMemo(() => {
@@ -115,7 +117,7 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
     const regions = new Map<string, number>(), dists = new Map<string, { nama: string; ton: number }>();
     recs.forEach(r => {
       regions.set(r.region, (regions.get(r.region) || 0) + r.ton);
-      if (region === 'all' || r.region === region) {
+      if (cocok(region, r.region)) {
         const d = dists.get(r.distributor) || { nama: r.dist_nama, ton: 0 }; d.ton += r.ton; dists.set(r.distributor, d);
       }
     });
@@ -124,13 +126,13 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
       dists: [...dists.entries()].sort((a, b) => b[1].ton - a[1].ton).map(([k, v]) => ({ value: k, label: v.nama })),
     };
   }, [recs, region]);
-  const changeRegion = (v: string) => { setRegion(v); if (v !== 'all' && dist !== 'all' && !recs.some(r => r.region === v && r.distributor === dist)) setDist('all'); };
-  const filterActive = region !== 'all' || dist !== 'all' || semen !== 'all' || status !== 'open' || !!rng;
-  const resetFilter = () => { setRegion('all'); setDist('all'); setSemen('all'); setStatus('open'); setRange(EMPTY_RANGE); };
+  const changeRegion = (v: string) => { setRegion(v); setDist(x => rapikan(x, recs.filter(r => cocok(v, r.region)).map(r => r.distributor))); };
+  const filterActive = region !== 'all' || dist !== 'all' || semen !== SEMEN_BAWAAN || status !== 'open' || !!rng;
+  const resetFilter = () => { setRegion('all'); setDist('all'); setSemen(SEMEN_BAWAAN); setStatus('open'); setRange(EMPTY_RANGE); };
 
   const v = useMemo(() => {
     const wanted = new Set(statusList(status));
-    const base = recs.filter(r => (region === 'all' || r.region === region) && (dist === 'all' || r.distributor === dist) && (semen === 'all' || r.semen === semen) && wanted.has(r.status));
+    const base = recs.filter(r => cocok(region, r.region) && cocok(dist, r.distributor) && cocok(semen, r.semen) && wanted.has(r.status));
     const cur = rng ? base.filter(r => inRange(r.tanggal_order, rng)) : base;
     const of = (jalurs: string[]) => cur.filter(r => jalurs.includes(r.jalur));
     const byDist = new Map<string, { label: string; recs: OutRec[] }>();
@@ -147,7 +149,7 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
   const monthly = useMemo(() => {
     const byM = new Map<string, { kirim: number; out: number; nv: number }>();
     bulanan.forEach(r => {
-      if ((region !== 'all' && parentOf(r.region) !== region) || (dist !== 'all' && r.distributor !== dist) || (semen !== 'all' && r.semen !== semen)) return;
+      if (!cocok(region, parentOf(r.region)) || !cocok(dist, r.distributor) || !cocok(semen, r.semen)) return;
       const k = `${r.tahun}-${String(r.bulan).padStart(2, '0')}`;
       const x = byM.get(k) || { kirim: 0, out: 0, nv: 0 };
       x.kirim += Number(r.terkirim_ton || 0); x.out += Number(r.outstanding_ton || 0); x.nv += Number(r.belum_verifikasi_ton || 0);
@@ -163,8 +165,8 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
   }, [bulanan, region, dist, semen, parentOf, rng?.from, rng?.to]);
 
   /* ---------- daftar order (dimuat per filter) ---------- */
-  const subs = region === 'all' ? undefined : [...new Set(recs.filter(r => r.region === region).map(r => String(r.sub)))];
-  const listFilter = { regions: subs, distributor: dist === 'all' ? undefined : dist, semen: semen === 'all' ? undefined : semen, status: statusList(status), dari: rng?.from, sampai: rng?.to };
+  const subs = region === 'all' ? undefined : [...new Set(recs.filter(r => cocok(region, r.region)).map(r => String(r.sub)))];
+  const listFilter = { regions: subs, distributor: semua(dist) ? undefined : daftar(dist), semen: semua(semen) ? undefined : daftar(semen), status: statusList(status), dari: rng?.from, sampai: rng?.to };
   const list = useAsync(() => DataSource.outstandingList(listFilter, LIST_LIMIT), [region, dist, semen, status, rng?.from, rng?.to]);
   const [busy, setBusy] = useState(false);
   const [dlErr, setDlErr] = useState<string | null>(null);
@@ -190,7 +192,7 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
 
   const s = v.sum;
   const statusLabel = STATUS_OPTS.find(o => o.value === status)!.label;
-  const scope = [dist !== 'all' ? opts.dists.find(o => o.value === dist)?.label : region !== 'all' && region, semen !== 'all' && semen, rng && `order ${fmtRange(rng)}`].filter(Boolean).join(' · ') || 'Semua';
+  const scope = [dist !== 'all' ? teks(dist, d => opts.dists.find(o => o.value === d)?.label || d) : region !== 'all' && teks(region), semen !== 'all' && teks(semen), rng && `order ${fmtRange(rng)}`].filter(Boolean).join(' · ') || 'Semua';
 
   return (
     <>
@@ -207,11 +209,11 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
         <div className="min-w-[230px] max-[880px]:col-span-2 max-[880px]:min-w-0">
           <DateRangePicker label="Periode order" value={range} onChange={setRange} min={first} max={last} presets={presets} allowClear placeholder="Semua tanggal order" />
         </div>
-        <Select label="Region" value={region} onChange={e => changeRegion(e.target.value)} style={{ minWidth: 130 }}
-          options={[{ value: 'all', label: 'Semua Region' }, ...opts.regions.map(r => ({ value: r, label: r }))]} />
-        <Select label="Distributor" value={dist} onChange={e => setDist(e.target.value)} className="min-w-[200px] max-[880px]:min-w-0"
-          options={[{ value: 'all', label: 'Semua Distributor' }, ...opts.dists]} />
-        <Select label="Tipe semen" value={semen} onChange={e => setSemen(e.target.value)} style={{ minWidth: 120 }} options={SEMEN_OPTS} />
+        <MultiSelect label="Region" value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
+          options={opts.regions.map(r => ({ value: r, label: r }))} />
+        <MultiSelect label="Distributor" value={dist} onChange={setDist} semuaLabel="Semua distributor" minWidth={200}
+          options={opts.dists} />
+        <MultiSelect label="Tipe semen" value={semen} onChange={setSemen} semuaLabel="Semua tipe" minWidth={130} options={SEMEN_OPTS.filter(o => o.value !== 'all')} />
         {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={resetFilter}>Reset filter</button>}
       </FilterBar>
 

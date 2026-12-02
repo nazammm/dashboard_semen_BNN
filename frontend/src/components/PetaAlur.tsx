@@ -11,6 +11,7 @@ import { todayWIB } from './DataStatus';
 import type { Row } from '../lib/types';
 import { ErrorBox, cx } from './ui';
 import { jalurAir } from '../lib/petaLaut';
+import { cocok, daftar } from '../lib/saring';
 
 /* ============================================================================
    Peta alur barang: pabrik / terminal Indocement → truk → pelabuhan / gudang distributor → kapal → gudang → toko.
@@ -125,9 +126,10 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
   const [lapisan, setLapisan] = useState<Set<Lapisan>>(new Set(awal));
   const [atur, setAtur] = useState(false);
   const tampilan = TAMPILAN.find(t => t.lapisan.length === lapisan.size && t.lapisan.every(l => lapisan.has(l)));
-  const [region, setRegion] = useState(regionAwal);
+  const regionSatu = daftar(regionAwal).length === 1 ? regionAwal : 'all';   // pemilih region peta hanya satu
+  const [region, setRegion] = useState(regionSatu);
   const [dist, setDist] = useState('all');
-  useEffect(() => setRegion(regionAwal), [regionAwal]);
+  useEffect(() => setRegion(regionSatu), [regionSatu]);
   const tokoOn = lapisan.has('toko'), antarOn = lapisan.has('antar');
   const perluToko = tokoOn || antarOn || lapisan.has('langsung');
   const toko = useAsync(async () => {
@@ -146,7 +148,7 @@ export default function PetaAlur({ awal = ['pabrik', 'truk', 'laut', 'pelabuhan'
     // gudang + stok
     const per = new Map<string, Gudang>();
     stok.forEach(r => {
-      if (jenisSemen !== 'all' && r.jenis !== jenisSemen) return;
+      if (!cocok(jenisSemen, r.jenis)) return;
       const k = `${r.dist_code}|${r.gudang_kode}`;
       const g = per.get(k) || { kunci: k, nama: String(r.gudang), dist: String(r.dist_code), daerah: r.daerah ? String(r.daerah) : null,
         region: r.region ? String(r.region) : null, ton: 0, jenis: {}, pos: r.lat != null && r.lng != null ? [Number(r.lat), Number(r.lng)] as LL : null };
