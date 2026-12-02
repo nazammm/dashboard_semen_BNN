@@ -89,7 +89,10 @@ export interface J073Stats {
   byMonth: Record<string, { ton: number; rows: number }>;
   dateOrder?: DateOrderInfo;
 }
-export interface J073ParseResult { ok: boolean; error?: string; missing?: string[]; rows: J073Row[]; stats: J073Stats }
+/** Baris non-semen (barang lain di DO yang sama): untuk muatan truk & rencana kirim, tidak masuk penjualan semen.
+ *  [dist, tgl, do_no, customer_code, customer_name, product_code, product_name, category, order_qty, qty_sisa, warehouse, zona_kirim, delivery_type, cust_group] */
+export type J073NonRow = (string | number | null)[];
+export interface J073ParseResult { ok: boolean; error?: string; missing?: string[]; rows: J073Row[]; non?: J073NonRow[]; stats: J073Stats }
 
 const up = (v: unknown) => String(v ?? '').trim().toUpperCase();
 /** Kode di sel angka (4094, 107, 2517332) → teks tanpa ".0". */
@@ -99,6 +102,8 @@ export const j073Ton = (qty: number, productName: unknown) => qty * kgPerZak(pro
 
 export class J073Collector implements RowCollector<J073ParseResult> {
   rows: J073Row[] = [];
+  non: J073NonRow[] = [];
+  private nonRaw: unknown[] = [];
   stats: J073Stats = { rowsRead: 0, rowsUsed: 0, skippedProduk: 0, proyek: 0, kolomKirim: false, invalid: 0, issues: [], dateFrom: null, dateTo: null, ton: 0, distNames: {}, groups: [], byMonth: {} };
   private cols: number[] = [];
   private missing: string[] = [];
@@ -137,7 +142,20 @@ export class J073Collector implements RowCollector<J073ParseResult> {
     if (get('dist_code') == null && get('do_no') == null && get('product_code') == null) return;   // baris kosong
     const st = this.stats;
     st.rowsRead++;
-    if (!J073_CATEGORIES.includes(up(get('category')))) { st.skippedProduk++; return; }
+    if (!J073_CATEGORIES.includes(up(get('category')))) {
+      st.skippedProduk++;
+      // non-semen disimpan terpisah (muatan truk / rencana kirim); baris rusak dilewati diam-diam
+      const tg = toISODate(get('do_date')), q = this.angka(get('order_qty')), qs = get('qty_sisa');
+      if (tg && code(get('dist_code')) && code(get('do_no')) && up(get('product_code')) && q != null) {
+        this.dates.note(get('do_date'));
+        this.nonRaw.push(get('do_date'));
+        this.non.push([code(get('dist_code')), tg, code(get('do_no')), this.angkaErp ? code(get('customer_code')).replace(/^0+(?=\d)/, '') : code(get('customer_code')),
+          String(get('customer_name') ?? '').trim() || null, up(get('product_code')), String(get('product_name') ?? '').trim() || null, up(get('category')) || null,
+          q, qs == null || ['', '-'].includes(String(qs).trim()) ? null : this.angka(qs), up(get('warehouse')) || null,
+          String(get('zona_kirim') ?? '').trim() || null, String(get('delivery_type') ?? '').trim() || null, up(get('cust_group')) || null]);
+      }
+      return;
+    }
     const grup = up(get('cust_group'));
 
     const rawDate = get('do_date');
@@ -184,7 +202,10 @@ export class J073Collector implements RowCollector<J073ParseResult> {
     if (this.missing.length) return { ok: false, error: 'Kolom wajib tidak ditemukan di baris judul.', missing: this.missing, rows: [], stats: this.stats };
     if (!this.cols.length) return { ok: false, error: 'Baris judul tidak ditemukan.', rows: [], stats: this.stats };
     const st = this.stats, info = st.dateOrder = this.dates.decide(this.order);
-    if (info.used === 'mdy') for (const [r, raw] of this.recheck) this.rows[r][1] = toISODate(raw, 'mdy');
+    if (info.used === 'mdy') {
+      for (const [r, raw] of this.recheck) this.rows[r][1] = toISODate(raw, 'mdy');
+      this.nonRaw.forEach((raw, i) => { if (isAmbiguousDate(raw)) this.non[i][1] = toISODate(raw, 'mdy'); });
+    }
     const g = new Map<string, J073Group>();
     st.ton = 0; st.byMonth = {};
     this.rows.forEach((row, i) => {
@@ -199,6 +220,6 @@ export class J073Collector implements RowCollector<J073ParseResult> {
       x.rows++; x.ton += ton; g.set(k, x);
     });
     st.groups = [...g.values()].sort((a, b) => a.dist.localeCompare(b.dist) || b.ton - a.ton);
-    return { ok: true, rows: this.rows, stats: st };
+    return { ok: true, rows: this.rows, non: this.non, stats: st };
   }
 }

@@ -23,8 +23,7 @@ FOLDER = mesin.FOLDER
 LOG = FOLDER / "log.txt"
 SETELAN = DASAR / "pengaturan.json"
 NAMA_TUGAS = "Nazam Auto Task"
-BAGIAN = [("J028", "J028 + J028B", "Transaksi toko (Kelola Data → Transaksi)"),
-          ("J073", "J073", "Gudang INSA & PKB (Sell Out BNN)"),
+BAGIAN = [("J073", "J073", "Transaksi semua distributor: toko, sell out, bonus & promo (pengganti J028)"),
           ("SUBDIST", "Sub ERP", "Penjualan subdist (Sell Out BNN)"),
           ("SELLIN", "Sell In", "TIRO, per tanggal pengiriman"),
           ("OSDO", "OS DO", "Outstanding DO dari TIRO, per tanggal order"),
@@ -33,16 +32,16 @@ BAGIAN = [("J028", "J028 + J028B", "Transaksi toko (Kelola Data → Transaksi)")
           ("KAPAL", "Kapal", "Jadwal & progres kapal + PO semen ke Indocement (ERP)"),
           ("ONGKOS", "Ongkos kirim", "J073 + ORDB019 + J082 + J078 semua distributor, seminggu sekali"),
           ("HARGA", "Harga ERP", "Harga Loco & tarif kirim per zona (OS DO, ongkos kirim), seminggu sekali")]
-KELOMPOK = [("Penjualan", ["J028", "J073", "SUBDIST", "DOFAS"]),
+KELOMPOK = [("Penjualan", ["J073", "SUBDIST", "DOFAS"]),
             ("Pesanan, stok & kapal", ["SELLIN", "OSDO", "STOCK", "KAPAL"]),
             ("Biaya & harga (cukup seminggu sekali)", ["ONGKOS", "HARGA"])]
-HALAMAN_WEB = {"J028": "Toko, Sell Out, Tim Sales", "J073": "Sell Out (INSA, PKB), Logistik", "SUBDIST": "Sell Out (subdist ERP)",
-               "DOFAS": "Sell Out (subdist korin)", "SELLIN": "Sell In, Logistik", "OSDO": "Logistik → Pesanan ke pabrik",
+HALAMAN_WEB = {"J073": "Toko, Sell Out, Tim Sales, Logistik", "SUBDIST": "Sell Out (subdist ERP)",
+               "DOFAS": "Sell Out (subdist korin), Logistik → Rekap DO", "SELLIN": "Sell In, Logistik", "OSDO": "Logistik → Pesanan ke pabrik",
                "STOCK": "Logistik → Stok gudang, Ringkasan", "KAPAL": "Logistik → Kapal", "ONGKOS": "Biaya & Harga",
                "HARGA": "Biaya & Harga, nilai OS DO"}
 BATAS_HARI = {"ONGKOS": 8, "HARGA": 8}      # selain ini: dianggap tertinggal kalau berhasil terakhir lebih dari 1 hari lalu
 NAMA_RIWAYAT = {"J028": "J028", "J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock", "KAPAL": "Kapal", "ONGKOS": "Ongkos kirim", "HARGA": "Harga Loco"}   # nama bagian di riwayat.json (mesin)
-BAWAAN = {"jadwal_aktif": False, "tiap_jam": 4, "jam_mulai": "07:00", "bagian": ["J028", "J073", "SUBDIST"],
+BAWAAN = {"jadwal_aktif": False, "tiap_jam": 4, "jam_mulai": "07:00", "bagian": ["J073", "SUBDIST", "DOFAS"],
           "tampilkan_browser": False, "paksa_subdist": False}
 
 # warna
@@ -80,9 +79,14 @@ def perintah_dasar() -> list[str]:
 
 def baca_setelan() -> dict:
     try:
-        return {**BAWAAN, **json.loads(SETELAN.read_text(encoding="utf-8"))}
+        s = {**BAWAAN, **json.loads(SETELAN.read_text(encoding="utf-8"))}
     except (OSError, ValueError):
         return dict(BAWAAN)
+    if "J028" in s.get("bagian", []):          # J028 tidak dipakai lagi: diganti J073
+        s["bagian"] = [b for b in s["bagian"] if b != "J028"]
+        if "J073" not in s["bagian"]:
+            s["bagian"].insert(0, "J073")
+    return s
 
 
 def simpan_setelan(s: dict) -> None:
@@ -666,12 +670,12 @@ def jalankan_aplikasi() -> None:
 
             # 1. ulang rentang tanggal
             f = kartu(0, 0, "Ulang data penjualan untuk rentang tanggal",
-                      "J028, J073, Sub ERP, DO FAS, Sell In, OS DO dari tanggal pilihan. Data di rentang itu diganti dengan yang terbaru di ERP/TIRO.")
+                      "J073, Sub ERP, DO FAS, Sell In, OS DO dari tanggal pilihan. Data di rentang itu diganti dengan yang terbaru di ERP/TIRO.")
             pilih = tk.Frame(f, bg=C["card"])
             pilih.pack(anchor="w")
             self.v_ulang = {}
-            for i, kode in enumerate(["J028", "J073", "SUBDIST", "DOFAS", "SELLIN", "OSDO"]):
-                v = tk.BooleanVar(value=kode == "J028")
+            for i, kode in enumerate(["J073", "SUBDIST", "DOFAS", "SELLIN", "OSDO"]):
+                v = tk.BooleanVar(value=kode == "J073")
                 ttk.Checkbutton(pilih, text=dict((k, j) for k, j, _ in BAGIAN)[kode], variable=v).grid(row=i // 3, column=i % 3, sticky="w", padx=(0, 14), pady=1)
                 self.v_ulang[kode] = v
             t = tk.Frame(f, bg=C["card"])
@@ -882,11 +886,15 @@ def jalankan_aplikasi() -> None:
 
             f = bagian(kanan, "Data")
             tk.Label(f, text="Distributor J073", bg=C["card"], fg=C["muted"]).grid(row=1, column=0, sticky="nw", padx=(0, 12), pady=4)
-            self.v_akun["J073_DIST"] = tk.StringVar(value=akun.get("J073_DIST", ",".join(mesin.J073_DIST)) or ",".join(mesin.J073_DIST))
+            semua_j073 = ",".join(k for k, _ in mesin.DAFTAR_DIST)
+            lama = (akun.get("J073_DIST") or "").strip()
+            if not lama or sorted(x.strip().upper() for x in lama.split(",") if x.strip()) == ["4094", "9575"]:
+                lama = semua_j073          # bawaan lama (INSA + PKB) naik ke semua distributor
+            self.v_akun["J073_DIST"] = tk.StringVar(value=lama)
             kotak_j = PilihDist(f, self, self.v_akun["J073_DIST"].get().split(","), kolom=2)
             kotak_j.grid(row=1, column=1, columnspan=2, sticky="w", pady=4)
             kotak_j.saat_berubah = lambda pilihan: self.v_akun["J073_DIST"].set(",".join(pilihan))
-            tk.Label(f, text="J073 harian untuk Sell Out BNN (bawaan INSA dan PKB).", bg=C["card"], fg=C["muted"],
+            tk.Label(f, text="J073 harian = transaksi semua daerah (bawaan semua distributor; J028 tidak dipakai lagi).", bg=C["card"], fg=C["muted"],
                      font=self.f_kecil, wraplength=240, justify="left").grid(row=2, column=1, columnspan=2, sticky="w")
             isian(f, 4, "File DO FAS", "DOFAS_FILE", nilai=akun.get("DOFAS_FILE", mesin.DOFAS_FILE_BAWAAN))
             pilih = tk.Label(f, text="Pilih…", bg=C["card"], fg=C["pri"], cursor="hand2")
@@ -1331,7 +1339,7 @@ def jalankan_aplikasi() -> None:
 
         # ---------- Windows ----------
         def perintah_tugas(self) -> str:
-            bagian = ",".join(self.setelan["bagian"]) or "J028,J073,SUBDIST"
+            bagian = ",".join(self.setelan["bagian"]) or "J073,SUBDIST,DOFAS"
             argumen = f'--bagian {bagian} --jadwal --tanpa-layar --tanpa-jeda --log "{LOG}"' + (" --paksa" if self.setelan.get("paksa_subdist") else "")
             return " ".join(f'"{x}"' for x in perintah_dasar()) + " " + argumen
 
