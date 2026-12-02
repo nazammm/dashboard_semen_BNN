@@ -386,3 +386,11 @@ a.kartu-angka:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.
 .catatan-data[open] > summary::after{ content:' ▴'; }
 .catatan-data:not(:has(.upl-note)){ display:none; }
 .catatan-data .upl-note{ margin-top:8px; }
+
+/* pilihan ganda (MultiSelect) */
+.ms-tombol{ @apply flex items-center justify-between gap-2 h-9 px-2.5 rounded-sm border border-line-strong bg-surface font-sans text-[13px] text-ink text-left max-w-[260px] cursor-pointer transition-colors hover:border-[#9AA3AF]; }
+.ms-tombol:focus-visible{ @apply outline-none border-accent; box-shadow:0 0 0 3px rgba(1,114,189,.12); }
+.ms-panel{ position:absolute; z-index:60; top:100%; left:0; margin-top:4px; min-width:230px; max-width:320px; background:#fff; border:1px solid #E5E7EB; border-radius:8px; box-shadow:0 8px 24px rgba(17,24,39,.12); padding:8px; }
+.ms-opsi{ display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:4px; font-size:13px; cursor:pointer; color:#111827; }
+.ms-opsi:hover{ background:#F3F4F6; }
+.ms-opsi input{ width:15px; height:15px; accent-color:#0172BD; flex:none; }
