@@ -42,7 +42,7 @@ function Guard() {
 function PageGate({ id }: { id: string }) {
   const { session, pageAllowed } = useAuth();
   if (!session) return null;
-  const boleh = id === 'lacak' ? ['lacak', 'outstanding-do', 'os-do-toko'].some(pageAllowed) : pageAllowed(id);
+  const boleh = id === 'lacak' ? ['lacak', 'outstanding-do', 'os-do-toko', 'ongkos-kirim', 'efektivitas', 'harga-produk'].some(pageAllowed) : pageAllowed(id);
   if (!boleh) {
     const home = ROLE_HOME[session.role].slice(1);
     const target = pageAllowed(home) ? home : ['overview', 'beranda'].find(p => pageAllowed(p)) ?? null;
