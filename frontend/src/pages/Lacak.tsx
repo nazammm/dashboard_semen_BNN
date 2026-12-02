@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataSource } from '../lib/data';
 import { useAsync, useDocTitle } from '../lib/hooks';
@@ -12,6 +12,10 @@ import PetaAlur from '../components/PetaAlur';
 import Stock, { KapalBagian } from './Stock';
 import OutstandingDo from './OutstandingDo';
 import OsDoToko from './OsDoToko';
+import RencanaKirim from './RencanaKirim';
+import OngkosKirim from './OngkosKirim';
+import Efektivitas from './Efektivitas';
+import HargaProduk from './HargaProduk';
 
 /* ============================================================================
    Lacak Pesanan (30_lacak.sql)
@@ -243,17 +247,22 @@ const CONTOH: [string, string][] = [
 ];
 
 /* ============================================================================
-   Halaman Logistik: satu tempat untuk alur barang. Tab: Ringkasan, Pesanan ke pabrik (OS DO), Kapal, Stok gudang,
-   Pesanan toko (OS DO toko), Vendor angkutan. Tiap tab tampil kalau akun punya izin halaman asalnya.
+   Halaman Logistik: satu tempat untuk alur barang, dikelompokkan: Pabrik & gudang (OS DO, stok), Laut (kapal),
+   Darat (OS DO toko, rencana kirim, vendor), Biaya & harga (ongkos kirim, efektivitas, harga produk).
+   Tiap tab tampil kalau akun punya izin halaman asalnya.
    Kolom lacak dokumen di kepala halaman; hasilnya menggantikan isi tab sampai ditutup.
 ============================================================================ */
 const TAB = [
-  { id: 'ringkasan', label: 'Ringkasan', izin: 'lacak' },
-  { id: 'pabrik', label: 'Pesanan ke pabrik', izin: 'outstanding-do' },
-  { id: 'kapal', label: 'Kapal', izin: 'lacak' },
-  { id: 'stok', label: 'Stok gudang', izin: 'lacak' },
-  { id: 'toko', label: 'Pesanan toko', izin: 'os-do-toko' },
-  { id: 'vendor', label: 'Vendor angkutan', izin: 'lacak' },
+  { id: 'ringkasan', label: 'Ringkasan', izin: 'lacak', grup: '' },
+  { id: 'pabrik', label: 'Pesanan ke pabrik', izin: 'outstanding-do', grup: 'Pabrik & gudang' },
+  { id: 'stok', label: 'Stok gudang', izin: 'lacak', grup: 'Pabrik & gudang' },
+  { id: 'kapal', label: 'Kapal', izin: 'lacak', grup: 'Laut' },
+  { id: 'toko', label: 'Pesanan toko', izin: 'os-do-toko', grup: 'Darat' },
+  { id: 'rencana', label: 'Rencana kirim', izin: 'lacak', grup: 'Darat' },
+  { id: 'vendor', label: 'Vendor angkutan', izin: 'lacak', grup: 'Darat' },
+  { id: 'ongkos', label: 'Ongkos kirim', izin: 'ongkos-kirim', grup: 'Biaya & harga' },
+  { id: 'efektivitas', label: 'Efektivitas', izin: 'efektivitas', grup: 'Biaya & harga' },
+  { id: 'harga', label: 'Harga produk', izin: 'harga-produk', grup: 'Biaya & harga' },
 ] as const;
 type TabId = typeof TAB[number]['id'];
 const kode = (s: unknown) => String(s ?? '').split(' - ')[0].trim();
@@ -591,9 +600,12 @@ export default function Lacak() {
       ) : (
         <>
           {tabs.length > 1 && (
-            <div className="tab-bar mb-4" role="tablist" aria-label="Bagian logistik">
-              {tabs.map(t => (
-                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={cx(tab === t.id && 'on')} onClick={() => pindah(t.id)}>{t.label}</button>
+            <div className="tab-bar bergrup mb-4" role="tablist" aria-label="Bagian logistik">
+              {tabs.map((t, i) => (
+                <Fragment key={t.id}>
+                  {t.grup && t.grup !== tabs[i - 1]?.grup && <span className="tab-grup" aria-hidden="true">{t.grup}</span>}
+                  <button type="button" role="tab" aria-selected={tab === t.id} className={cx(tab === t.id && 'on')} onClick={() => pindah(t.id)}>{t.label}</button>
+                </Fragment>
               ))}
             </div>
           )}
@@ -604,6 +616,10 @@ export default function Lacak() {
             {tab === 'stok' && <Stock tertanam />}
             {tab === 'toko' && <OsDoToko />}
             {tab === 'vendor' && <TabVendor />}
+            {tab === 'rencana' && <RencanaKirim />}
+            {tab === 'ongkos' && <OngkosKirim />}
+            {tab === 'efektivitas' && <Efektivitas />}
+            {tab === 'harga' && <HargaProduk />}
           </Tertanam.Provider>
         </>
       )}

@@ -12,6 +12,7 @@ import { JENIS_PROMO } from '../lib/promoImport';
 import { DataBadge } from '../components/DataStatus';
 import { Card, ChartBox, ErrorBox, FileIcon, FilterBar, Kpi, PageHeader, PageSkeleton, Select, TableWrap, Th, cx } from '../components/ui';
 import { exportRowsToExcel } from '../lib/xlsx';
+import EfekKecamatan from '../components/EfekKecamatan';
 
 /* ============================================================================
    Efektivitas Ongkos & Promo (25_efektivitas.sql). Tiga pertanyaan:
@@ -45,6 +46,7 @@ export default function Efektivitas() {
   const isi = useAsync(() => DataSource.isiTruk(dari, sampai), [dari, sampai]);
   const promo = useAsync(() => DataSource.promoBulanan(dari, sampai), [dari, sampai]);
   const efek = useAsync(() => DataSource.promoEfek(), []);
+  const kec = useAsync(() => DataSource.angkutLokasi(dari, sampai).catch(() => [] as Row[]), [dari, sampai]);
   const [dist, setDist] = useState('all');
   const [semenSaja, setSemenSaja] = useState(true);
   const bulanOpts = useMemo(() => {
@@ -75,15 +77,15 @@ export default function Efektivitas() {
           options={dists.map(d => ({ value: d, label: nama.get(d) || d, ket: nama.get(d) && nama.get(d) !== d ? d : undefined }))} />
       </FilterBar>
       {loading ? <PageSkeleton /> : (
-        <Isi zona={zona.data!.filter(pakai)} isi={isi.data!.filter(pakai)} promo={promo.data!.filter(pakai)} efek={efek.data!.filter(pakai)}
+        <Isi zona={zona.data!.filter(pakai)} kec={(kec.data || []).filter(pakai)} isi={isi.data!.filter(pakai)} promo={promo.data!.filter(pakai)} efek={efek.data!.filter(pakai)}
           nama={nama} semua={dist === 'all' || dist.includes(',')} semenSaja={semenSaja} judulPeriode={dari === sampai ? bln(dari) : `${bln(dari)} – ${bln(sampai)}`} />
       )}
     </>
   );
 }
 
-function Isi({ zona, isi, promo, efek, nama, semua, semenSaja, judulPeriode }: {
-  zona: Row[]; isi: Row[]; promo: Row[]; efek: Row[]; nama: Map<string, string>; semua: boolean; semenSaja: boolean; judulPeriode: string;
+function Isi({ zona, kec, isi, promo, efek, nama, semua, semenSaja, judulPeriode }: {
+  zona: Row[]; kec: Row[]; isi: Row[]; promo: Row[]; efek: Row[]; nama: Map<string, string>; semua: boolean; semenSaja: boolean; judulPeriode: string;
 }) {
   const { canDownload } = useAuth();
   const nm = (d: unknown) => nama.get(String(d)) || String(d);
@@ -96,7 +98,8 @@ function Isi({ zona, isi, promo, efek, nama, semua, semenSaja, judulPeriode }: {
       const k = `${r.dist_code}|${r.zona}|${r.tipe_kirim}`;
       const x = m.get(k) || { dist: String(r.dist_code), zona: String(r.zona), tipe: String(r.tipe_kirim || ''), jalur: String(r.jalur || ''), ton: 0, tonMargin: 0, margin: 0, tonTagih: 0, tagih: 0, tonLengkap: 0, biaya: 0, tonSubsidi: 0, subsidi: 0, doN: 0 };
       x.ton += n(r.ton); x.tonMargin += n(r.ton_margin); x.margin += n(r.margin); x.tonTagih += n(r.ton_tagih); x.tagih += n(r.tagih);
-      x.tonLengkap += n(r.ton_lengkap); x.biaya += n(r.biaya_lengkap); x.tonSubsidi += n(r.ton_subsidi); x.subsidi -= n(r.subsidi);   // di tarif ERP subsidi ditulis minus (memotong ongkir): dibalik jadi biaya positif x.doN += n(r.jumlah_do);
+      x.tonLengkap += n(r.ton_lengkap); x.biaya += n(r.biaya_lengkap); x.tonSubsidi += n(r.ton_subsidi); x.subsidi -= n(r.subsidi);   // di tarif ERP subsidi ditulis minus (memotong ongkir): dibalik jadi biaya positif
+      x.doN += n(r.jumlah_do);
       if (!x.jalur && r.jalur) x.jalur = String(r.jalur);
       m.set(k, x);
     });
@@ -244,6 +247,9 @@ function Isi({ zona, isi, promo, efek, nama, semua, semenSaja, judulPeriode }: {
         </table>
       </TableWrap>
       {z.rows.length > 25 && <button type="button" className="btn mt-2" onClick={() => setSemuaZona(v => !v)}>{semuaZona ? 'Tampilkan 25 saja' : `Tampilkan semua ${fmt(z.rows.length)} zona`}</button>}
+
+      <h3 className="text-[14px] font-semibold mt-5 mb-1.5">Per kecamatan</h3>
+      <EfekKecamatan rows={kec} nm={nm} semua={semua} />
 
       {/* ---------- 2 ---------- */}
       <h2 className="section-title">2. Isi truk · {judulPeriode}</h2>
