@@ -10,6 +10,12 @@ Memperbarui aplikasi: tutup Nazam Auto Task (juga dari ikon di pojok kanan bawah
 salin dist\Nazam Auto Task.exe ke folder exe lama (timpa). Versi tampil di kiri bawah aplikasi dan di baris "Mulai ..."
 pada log; kalau versinya belum berubah, exe yang dijalankan masih yang lama.
 
+Versi 2026.12.02.3 - J028 tidak dipakai lagi
+  Semua transaksi dari J073 (semua distributor, INSA-E dipisah dari J073 INSA). Bagian J028 hilang dari aplikasi; setelan
+  lama yang mencentang J028 otomatis diganti J073. Distributor J073 bawaan: semua. Butuh 43_j073_semua.sql di web.
+  Upload J073 sekarang juga menyimpan barang non-semen (untuk muatan truk & rencana kirim; butuh 44_muatan.sql).
+  Sekali saja: jalankan --unggah-ulang-j073 supaya salesman, bonus, promo, dan non-semen 2026 ikut terisi.
+
 Versi 2026.12.02.2 - Rekap DO Harian otomatis
   Bagian DO FAS sekarang juga membaca sheet KAPAL, DARAT, DO TERMINAL DAERAH di file Rekap DO Harian yang sama
   (folder korin, DOFAS_FILE) termasuk warna baris status dari admin, lalu mengirimnya ke web (Logistik -> Rekap DO).
