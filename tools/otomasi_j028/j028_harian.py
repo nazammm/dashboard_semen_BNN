@@ -93,7 +93,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.02.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.02.3"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -2741,7 +2741,8 @@ def main() -> None:
         if not bagian or bagian - SEMUA_BAGIAN:
             sys.exit("--bagian hanya boleh " + ", ".join(sorted(SEMUA_BAGIAN)))
     else:
-        bagian = {"J028", "J073", "SUBDIST"} if a.semua else {"SUBDIST"} if a.subdist else {"J073"} if a.j073 else {"J028"}
+        # J028 tidak dipakai lagi (transaksi dari J073, 43_j073_semua.sql); --bagian J028 masih bisa kalau perlu
+        bagian = {"J073", "SUBDIST"} if a.semua else {"SUBDIST"} if a.subdist else {"J073"}
     if a.unggah_ulang_j073:
         a.ongkos_dist = [d for d in (k.strip().upper() for k in (a.ongkos_dist or "").split(",")) if d] or None
         bagian = {"ONGKOS"}

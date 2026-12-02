@@ -146,6 +146,8 @@ export const DataSource = {
     apiGetAll('v_stock_semen', `?select=*&tanggal=in.(${tanggal.map(enc).join(',')})&order=urutan.asc,daerah.asc,produk.asc`)),
   /** Ongkos kirim ke toko (ORDB019 + J073): bulan x distributor yang tersedia, perjalanan, dan DO pada filter. */
   /** OS DO toko: DO J073 yang belum dikirim (Qty Remains) + harga sekarang (21_os_do_toko.sql). */
+  /** DO non-semen belum dikirim (44_muatan.sql). */
+  osDoTokoNon: () => getData('osdotoko:non', () => apiGetAll('v_os_do_toko_non', '?select=*&order=dist_code.asc,do_date.asc')),
   osDoToko: () => getData('osdotoko', () => apiGetAll('v_os_do_toko', '?select=*&order=dist_code.asc,do_date.asc')),
   ongkosInfo: () => getData('ongkos:info', () => apiGetAll('v_ongkos_info', '?select=*&order=periode.desc,dist_code.asc')),
   ongkosTrip: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:trip:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
@@ -157,6 +159,9 @@ export const DataSource = {
   /** Ongkos per kemasan sebenarnya (36_ongkos_kemasan.sql): zak 40 kg / 50 kg per zona & tipe kirim. */
   ongkosKemasan: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:kemasan:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
     apiGetAll('v_ongkos_kemasan', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}&order=dist_code.asc,kemasan_kg.asc`)),
+  /** Muatan truk semen + non-semen, biaya bagian semen (44_muatan.sql). */
+  muatanBulanan: (dari: string, sampai: string) => getData(`muatan:${dari}:${sampai}`, () =>
+    apiGetAll('v_muatan_bulanan', `?select=*&periode=gte.${dari}&periode=lte.${sampai}&order=dist_code.asc,periode.asc`)),
   /** Rekap DO Harian admin BNN + status TIRO / PO ERP (42_rekap_do.sql). */
   rekapDo: (tahun: number) => getData(`rekapdo:${tahun}`, () => apiGetAll('v_rekap_do', `?select=*&tahun=eq.${tahun}&order=tgl_do.desc,baris.desc`)),
   /** Angkutan per lokasi (39_rencana_kirim.sql): per dist x bulan x kecamatan x zona x transporter. */

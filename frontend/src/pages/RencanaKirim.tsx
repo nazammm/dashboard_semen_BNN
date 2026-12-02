@@ -32,7 +32,8 @@ const jarakKm = (a: Titik, b: Titik) => {
 };
 const awalBulan = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 
-type Toko = Titik & { kode: string; nama: string; ton: number; doN: number; umur: number; gudang: string };
+type Toko = Titik & { kode: string; nama: string; ton: number; tonNon: number; doN: number; umur: number; gudang: string };
+const SEMEN = /^(CMT|RJW|CWC)/i;
 type Henti = { toko: Toko; ton: number };
 type Truk = { no: number; henti: Henti[]; ton: number; kmLurus: number; km?: number; menit?: number; garis?: [number, number][] };
 
@@ -40,11 +41,12 @@ export default function RencanaKirim() {
   const enamBulan = useMemo(() => { const d = new Date(); d.setMonth(d.getMonth() - 5); return awalBulan(d) < '2026-01-01' ? '2026-01-01' : awalBulan(d); }, []);
   const kini = awalBulan(new Date());
   const load = useAsync(async () => {
-    const [os, angkut, gudang, stok, toko, kapal] = await Promise.all([
+    const [os, angkut, gudang, stok, toko, kapal, non] = await Promise.all([
       DataSource.osDoToko(), DataSource.angkutLokasi(enamBulan, kini).catch(() => [] as Row[]), DataSource.gudangTitik(),
       DataSource.stockPetaTerakhir().catch(() => [] as Row[]), DataSource.tokoMaster(), DataSource.kapalRiwayat().catch(() => [] as Row[]),
+      DataSource.osDoTokoNon().catch(() => [] as Row[]),
     ]);
-    return { os, angkut, gudang, stok, toko, kapal };
+    return { os, angkut, gudang, stok, toko, kapal, non };
   }, [enamBulan, kini]);
 
   const [dist, setDist] = useState('');
@@ -53,6 +55,7 @@ export default function RencanaKirim() {
   const [asal, setAsal] = useState('');
   const [kapPilih, setKapPilih] = useState('');
   const [vendor, setVendor] = useState('');
+  const [ikutNon, setIkutNon] = useState(true);
 
   const d = load.data;
   const namaDist = useMemo(() => {
@@ -68,6 +71,9 @@ export default function RencanaKirim() {
   } }, [dists, dist, d]);
 
   const osDist = useMemo(() => (d?.os || []).filter(r => String(r.dist_code) === dist && n(r.ton_sisa) > 0), [d, dist]);
+  // DO non-semen yang belum dikirim (J073, 44_muatan.sql); yang beratnya belum diketahui dihitung terpisah
+  const nonDist = useMemo(() => (d?.non || []).filter(r => String(r.dist_code) === dist && n(r.qty_sisa) > 0).map(r => Object.assign({}, r, { _non: true }) as Row), [d, dist]);
+  const nonTanpaBerat = nonDist.filter(r => r.ton_sisa == null && zonaCocok(r.zona_kirim)).length;
   const zonaOpsi = useMemo(() => {
     const ton = new Map<string, number>();
     osDist.forEach(r => { const z = String(r.zona_kirim || '(tanpa zona)'); ton.set(z, (ton.get(z) || 0) + n(r.ton_sisa)); });
@@ -82,14 +88,15 @@ export default function RencanaKirim() {
     const posisi = new Map<string, Titik & { nama: string }>();
     (d?.toko || []).forEach(t => { const lat = n(t.latitude), lng = n(t.longitude); if (lat && lng) posisi.set(String(t.cust_code), { lat, lng, nama: String(t.cust_name || '') }); });
     const m = new Map<string, Toko>(); let tanpaTitik = 0, tonTanpa = 0;
-    osDist.filter(r => zonaCocok(r.zona_kirim)).forEach(r => {
+    [...osDist, ...(ikutNon ? nonDist.filter(r => n(r.ton_sisa) > 0) : [])].filter(r => zonaCocok(r.zona_kirim)).forEach(r => {
       const k = String(r.customer_code), p = posisi.get(k);
       if (!p) { tanpaTitik++; tonTanpa += n(r.ton_sisa); return; }
-      const x = m.get(k) || { kode: k, nama: String(r.customer_name || p.nama), lat: p.lat, lng: p.lng, ton: 0, doN: 0, umur: 0, gudang: String(r.warehouse || '') };
-      x.ton += n(r.ton_sisa); x.doN++; x.umur = Math.max(x.umur, n(r.umur_hari)); m.set(k, x);
+      const x = m.get(k) || { kode: k, nama: String(r.customer_name || p.nama), lat: p.lat, lng: p.lng, ton: 0, tonNon: 0, doN: 0, umur: 0, gudang: String(r.warehouse || '') };
+      x.ton += n(r.ton_sisa); if (r._non || !SEMEN.test(String(r.product_code ?? ''))) x.tonNon += n(r.ton_sisa); x.doN++; x.umur = Math.max(x.umur, n(r.umur_hari)); m.set(k, x);
     });
     return { toko: [...m.values()].sort((a, b) => b.umur - a.umur), tanpaTitik, tonTanpa };
-  }, [osDist, d, zona]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [osDist, nonDist, d, zona, ikutNon]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tonNonOs = tokoMenunggu.toko.reduce((a, t) => a + t.tonNon, 0);
   const tonOs = tokoMenunggu.toko.reduce((a, t) => a + t.ton, 0) + tokoMenunggu.tonTanpa;
   const tonRencana = tonIsi.trim() ? Math.max(0, Number(tonIsi.replace(',', '.')) || 0) : tonOs;
 
@@ -217,10 +224,11 @@ export default function RencanaKirim() {
           <Control label="Isi per truk (ton)">
             <input type="number" min={1} step={1} value={kapPilih} onChange={e => setKapPilih(e.target.value)} placeholder={String(kapTruk)} style={{ width: 90 }} />
           </Control>
+          <label className="flex items-center gap-2 text-[13px] pb-2"><input type="checkbox" checked={ikutNon} onChange={e => setIkutNon(e.target.checked)} />Ikut muat non-semen</label>
         </div>
         <p className="text-[12px] text-faint mt-2">
-          Ton bawaan = DO toko yang belum dikirim di zona itu ({fmtTon(tonOs)} t{tokoMenunggu.tanpaTitik ? `, ${fmt(tokoMenunggu.tanpaTitik)} DO / ${fmtTon(tokoMenunggu.tonTanpa)} t tokonya belum punya titik peta` : ''}).
-          Toko dengan DO paling lama didahulukan. Isi per truk bawaan = rata-rata ton per rit transporter terpilih.
+          Ton bawaan = DO toko yang belum dikirim di zona itu ({fmtTon(tonOs)} t{ikutNon && tonNonOs > 0 ? `, termasuk ${fmtTon(tonNonOs)} t non-semen` : ''}{ikutNon && nonTanpaBerat > 0 ? `, ${fmt(nonTanpaBerat)} DO non-semen beratnya belum diketahui` : ''}{tokoMenunggu.tanpaTitik ? `, ${fmt(tokoMenunggu.tanpaTitik)} DO / ${fmtTon(tokoMenunggu.tonTanpa)} t tokonya belum punya titik peta` : ''}).
+          Toko dengan DO paling lama didahulukan. Berat non-semen dari nama barang ("20 KG") atau berat per unit yang dipelajari dari J082. Isi per truk bawaan = rata-rata ton per rit transporter terpilih.
         </p>
       </div>
 
