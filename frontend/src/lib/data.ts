@@ -157,6 +157,8 @@ export const DataSource = {
   /** Ongkos per kemasan sebenarnya (36_ongkos_kemasan.sql): zak 40 kg / 50 kg per zona & tipe kirim. */
   ongkosKemasan: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:kemasan:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
     apiGetAll('v_ongkos_kemasan', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}&order=dist_code.asc,kemasan_kg.asc`)),
+  /** Rekap DO Harian admin BNN + status TIRO / PO ERP (42_rekap_do.sql). */
+  rekapDo: (tahun: number) => getData(`rekapdo:${tahun}`, () => apiGetAll('v_rekap_do', `?select=*&tahun=eq.${tahun}&order=tgl_do.desc,baris.desc`)),
   /** Angkutan per lokasi (39_rencana_kirim.sql): per dist x bulan x kecamatan x zona x transporter. */
   angkutLokasi: (dari: string, sampai: string) => getData(`angkut:lokasi:${dari}:${sampai}`, () =>
     apiGetAll('v_angkut_lokasi', `?select=*&periode=gte.${dari}&periode=lte.${sampai}&order=dist_code.asc,periode.asc`)),
