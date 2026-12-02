@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { cx } from './ui';
 
 /**
@@ -14,6 +14,9 @@ export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Sem
   const [buka, setBuka] = useState(false);
   const [cari, setCari] = useState('');
   const ref = useRef<HTMLDivElement>(null);
+  const tombol = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [posisi, setPosisi] = useState<CSSProperties>({});
   const id = useId();
   const pilih = useMemo(() => new Set(value && value !== 'all' ? value.split(',') : []), [value]);
   const ada = options.filter(o => pilih.has(o.value));
@@ -23,8 +26,14 @@ export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Sem
     if (!buka) return;
     const luar = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setBuka(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setBuka(false); };
+    // panel memakai position:fixed supaya tidak terpotong kartu (overflow hidden); tutup kalau halaman di-scroll
+    const gulir = (e: Event) => { if (!panel.current || !panel.current.contains(e.target as Node)) setBuka(false); };
     document.addEventListener('mousedown', luar); document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', luar); document.removeEventListener('keydown', esc); };
+    window.addEventListener('scroll', gulir, true); window.addEventListener('resize', gulir);
+    return () => {
+      document.removeEventListener('mousedown', luar); document.removeEventListener('keydown', esc);
+      window.removeEventListener('scroll', gulir, true); window.removeEventListener('resize', gulir);
+    };
   }, [buka]);
 
   const ubah = (v: string) => {
@@ -38,11 +47,20 @@ export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Sem
     <div className={cx('control relative', className)} ref={ref}>
       <label id={id + 'l'}>{label}</label>
       <button type="button" className="ms-tombol" style={{ minWidth }} aria-haspopup="listbox" aria-expanded={buka} aria-labelledby={id + 'l ' + id + 'v'}
-        onClick={() => setBuka(b => !b)}>
+        ref={tombol} onClick={() => {
+          if (!buka && tombol.current) {
+            const r = tombol.current.getBoundingClientRect(), tinggi = 380;
+            const left = Math.max(8, Math.min(r.left, window.innerWidth - 330));
+            setPosisi(window.innerHeight - r.bottom < tinggi && r.top > tinggi
+              ? { position: 'fixed', left, bottom: window.innerHeight - r.top + 4, top: 'auto', marginTop: 0 }
+              : { position: 'fixed', left, top: r.bottom + 4, marginTop: 0 });
+          }
+          setBuka(b => !b);
+        }}>
         <span id={id + 'v'} className="truncate">{ringkas}</span><span aria-hidden="true" className="text-faint">▾</span>
       </button>
       {buka && (
-        <div className="ms-panel" role="listbox" aria-multiselectable="true" aria-labelledby={id + 'l'}>
+        <div className="ms-panel" ref={panel} style={posisi} role="listbox" aria-multiselectable="true" aria-labelledby={id + 'l'}>
           {options.length > 8 && (
             <input type="search" className="!w-full !text-[13px] mb-1.5" placeholder="Cari…" value={cari} onChange={e => setCari(e.target.value)} autoFocus aria-label={`Cari ${label}`} />
           )}
