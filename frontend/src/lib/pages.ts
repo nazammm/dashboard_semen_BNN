@@ -67,8 +67,9 @@ export const MENU: { label: string; items: MenuItem[] }[] = [
   ] },
   { label: 'Operasional', items: [
     { key: 'logistik', label: 'Logistik', icon: ICONS.lacak, dalam: true, tabs: [
-      { id: 'lacak', label: 'Logistik' }, { id: 'outstanding-do', label: 'Pesanan ke pabrik', to: '/lacak?tab=pabrik' }, { id: 'os-do-toko', label: 'Pesanan toko', to: '/lacak?tab=toko' }] },
-    { key: 'biaya', label: 'Biaya & Harga', icon: ICONS.truk, tabs: [{ id: 'ongkos-kirim', label: 'Ongkos kirim' }, { id: 'efektivitas', label: 'Efektivitas' }, { id: 'harga-produk', label: 'Harga produk' }] },
+      { id: 'lacak', label: 'Logistik' }, { id: 'outstanding-do', label: 'Pesanan ke pabrik', to: '/lacak?tab=pabrik' }, { id: 'os-do-toko', label: 'Pesanan toko', to: '/lacak?tab=toko' },
+      { id: 'ongkos-kirim', label: 'Ongkos kirim', to: '/lacak?tab=ongkos' }, { id: 'efektivitas', label: 'Efektivitas', to: '/lacak?tab=efektivitas' },
+      { id: 'harga-produk', label: 'Harga produk', to: '/lacak?tab=harga' }] },
   ] },
   { label: '', items: [
     { key: 'pengaturan', label: 'Pengaturan', icon: ICONS.kelola, tabs: [{ id: 'kelola-data', label: 'Kelola data' }, { id: 'kelola-akses', label: 'Akses akun' }, { id: 'interaksi-web', label: 'Interaksi web' }] },
