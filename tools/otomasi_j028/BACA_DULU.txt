@@ -10,6 +10,11 @@ Memperbarui aplikasi: tutup Nazam Auto Task (juga dari ikon di pojok kanan bawah
 salin dist\Nazam Auto Task.exe ke folder exe lama (timpa). Versi tampil di kiri bawah aplikasi dan di baris "Mulai ..."
 pada log; kalau versinya belum berubah, exe yang dijalankan masih yang lama.
 
+Versi 2026.12.02.1 - J073 semua distributor
+  J073 sekarang ditarik untuk semua distributor tiap hari (sebelumnya INSA + PKB saja), karena transaksi web
+  sekarang dari J073 (bonus qty, promo, salesman). Setelan lama "4094,9575" otomatis naik ke semua distributor.
+  Setelah update web (38_j073_penuh.sql): jalankan sekali --unggah-ulang-j073 supaya kolom baru terisi.
+
 Versi 2026.12.01.4 - Ton kapal
 - PO ke prinsipal ditarik 3 bulan terakhir (sebelumnya bulan berjalan saja), jadi kapal yang PO-nya dibuat bulan lalu
   tetap punya ton. Kalau PO tetap tidak ada, ton diambil dari muatan di Voyage Detail (Quantity zak x kg per zak).
@@ -94,7 +99,7 @@ Ongkos kirim (halaman Ongkos Kirim di SEMENTRACK)
 - Antrian ERP paling banyak 2 job/laporan sekaligus. Submit yang ditolak ERP (antrian penuh dll.) dicoba lagi 1 menit kemudian.
 - Baris perintah: python j028_harian.py --bagian ONGKOS   |   --isi-ulang 2026-01 [--ongkos-dist 9575,4403]
   |   --ongkos-dari 2026-08-01 --ongkos-sampai 2026-10-31 --ongkos-dist 9575
-  |   --unggah-ulang-j073 [--ongkos-dist 4094,9575]
+  |   --unggah-ulang-j073 [--ongkos-dist 4094,9575]   (tanpa --ongkos-dist: semua distributor)
 
 Harga ERP (perkiraan nilai di halaman Outstanding DO, tarif ongkir per zona di halaman Ongkos Kirim)
 - Centang "Harga ERP" di Hari ini (dan ikut jadwal). Dari jadwal bagian ini hanya jalan seminggu sekali.
