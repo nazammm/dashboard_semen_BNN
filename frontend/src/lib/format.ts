@@ -80,7 +80,8 @@ export function uniqueTokoStats(rows: Row[], hasGeoFn: (r: Row) => boolean) {
 }
 
 // Hari libur nasional (SKB 3 Menteri), hanya libur nasional, tanpa cuti bersama.
-// Tahun baru: tambahkan satu baris setelah SKB terbit (biasanya September tahun sebelumnya).
+// Daftar bawaan 2026-2027; tahun berikutnya diisi di Kelola Data → Tabel → Hari libur (37_tahun_berikut.sql)
+// dan ditambahkan ke daftar ini saat halaman memuat (tambahLibur).
 const HOLIDAYS_ID = new Set([
   // 2026
   '2026-01-01', '2026-01-16', '2026-02-17', '2026-03-19', '2026-03-21', '2026-03-22', '2026-04-03', '2026-04-05',
@@ -89,6 +90,10 @@ const HOLIDAYS_ID = new Set([
   '2027-01-01', '2027-01-05', '2027-02-06', '2027-03-08', '2027-03-10', '2027-03-11', '2027-03-26', '2027-03-28', '2027-05-01',
   '2027-05-06', '2027-05-17', '2027-05-20', '2027-06-01', '2027-06-06', '2027-08-15', '2027-08-17', '2027-12-25', '2027-12-26',
 ]);
+/** Tambah libur dari database (v_hari_libur). */
+export function tambahLibur(tanggal: string[]) { tanggal.forEach(t => HOLIDAYS_ID.add(String(t).slice(0, 10))); }
+/** Tahun yang sudah punya daftar libur (selain Minggu). */
+export const adaLibur = (year: number) => [...HOLIDAYS_ID].some(t => t.startsWith(year + '-'));
 export function isWorkingDay(year: number, month: number, day: number) {
   if (new Date(year, month - 1, day).getDay() === 0) return false;
   return !HOLIDAYS_ID.has(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);

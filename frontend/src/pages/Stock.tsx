@@ -1,3 +1,5 @@
+import { MultiSelect } from '../components/MultiSelect';
+import * as saring from '../lib/saring';
 import { useMemo, useState } from 'react';
 import PetaAlur from '../components/PetaAlur';
 import { Link } from 'react-router-dom';
@@ -69,12 +71,12 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
   const [tgl, setTgl] = useState(() => String(info.tanggal_terakhir).slice(0, 10));
   const prev = dates[dates.indexOf(tgl) + 1] || null;
   const [region, setRegion] = useState('all');
-  const [jenis, setJenis] = useBersama('semen', 'all');
+  const [jenis, setJenis] = useBersama('semen2', saring.SEMEN_BAWAAN);
   const [satuan, setSatuan] = useState<'ton' | 'zak'>('ton');
 
   const detail = useAsync(() => DataSource.stockTanggal(prev ? [tgl, prev] : [tgl]), [tgl, prev]);
   const rows = detail.data || [];
-  const cocok = (r: Row) => (region === 'all' || r.region === region) && (jenis === 'all' || r.jenis === jenis);
+  const cocok = (r: Row) => saring.cocok(region, r.region) && saring.cocok(jenis, r.jenis);
 
   // urutan region mengikuti urutan daerah di file stok
   const regionOrder = useMemo(() => {
@@ -115,9 +117,9 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
     };
   }, [rows, tgl, prev, region, jenis, satuan, regionOrder]);
 
-  const scope = [region !== 'all' && region, jenis !== 'all' && JENIS.find(j => j.value === jenis)?.label].filter(Boolean).join(' · ') || 'Semua region';
+  const scope = [region !== 'all' && saring.teks(region), jenis !== 'all' && saring.teks(jenis, x => JENIS.find(j => j.value === x)?.label || x)].filter(Boolean).join(' · ') || 'Semua region';
   const prevLabel = prev ? fmtDate(prev) : null;
-  const filterActive = region !== 'all' || jenis !== 'all';
+  const filterActive = region !== 'all' || jenis !== saring.SEMEN_BAWAAN;
   const nilai = (x: number) => (satuan === 'ton' ? fmtTon(x) : fmt(x));
 
   const [buka, setBuka] = useState<Set<string>>(() => new Set());
@@ -157,11 +159,11 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
           options={[{ value: 'ton', label: 'Ton' }, { value: 'zak', label: 'Zak' }]} />}>
         <Select label="Tanggal" value={tgl} onChange={e => setTgl(e.target.value)} style={{ minWidth: 140 }}
           options={dates.map(d => ({ value: d, label: fmtDate(d) }))} />
-        <Select label="Region" value={region} onChange={e => setRegion(e.target.value)} style={{ minWidth: 140 }}
-          options={[{ value: 'all', label: 'Semua Region' }, ...regions.map(r => ({ value: r, label: r }))]} />
-        <Select label="Tipe semen" value={jenis} onChange={e => setJenis(e.target.value)} style={{ minWidth: 150 }}
-          options={[{ value: 'all', label: 'Semua Tipe' }, ...JENIS.map(j => ({ value: j.value, label: j.label }))]} />
-        {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={() => { setRegion('all'); setJenis('all'); }}>Reset filter</button>}
+        <MultiSelect label="Region" value={region} onChange={setRegion} semuaLabel="Semua region" minWidth={140}
+          options={regions.map(r => ({ value: r, label: r }))} />
+        <MultiSelect label="Tipe semen" value={jenis} onChange={setJenis} semuaLabel="Semua tipe" minWidth={150}
+          options={JENIS.map(j => ({ value: j.value, label: j.label }))} />
+        {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={() => { setRegion('all'); setJenis(saring.SEMEN_BAWAAN); }}>Reset filter</button>}
       </FilterBar>
 
       {detail.error && <div className="mb-3"><ErrorBox error={detail.error} /></div>}
@@ -203,7 +205,7 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
             {detail.data && !v.daerah.length && <tr><td colSpan={v.produk.length + 3} className="!text-center !text-faint !p-5">Tidak ada stok pada filter ini.</td></tr>}
             {v.grup.map(g => (
               <RegionRows key={g.region} g={g} produk={v.produk} prev={!!prev} nilai={nilai}
-                buka={region !== 'all' || buka.has(g.region)} onToggle={region === 'all' ? () => toggle(g.region) : undefined} />
+                buka={saring.daftar(region).length === 1 || buka.has(g.region)} onToggle={saring.daftar(region).length === 1 ? undefined : () => toggle(g.region)} />
             ))}
           </tbody>
           {v.grup.length > 1 && (
@@ -249,7 +251,7 @@ export function KapalBagian({ region, totalStok, scope }: { region: string; tota
     if (!load.data) return null;
     const today = hariIni();
     const batasJadwal = new Date(Date.now() + 14 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-    const rows = load.data.kapal.filter((r: Row) => (region === 'all' || r.region === region) && r.tahap !== 'f_selesai')
+    const rows = load.data.kapal.filter((r: Row) => saring.cocok(region, r.region) && r.tahap !== 'f_selesai')
       // jadwal lama yang tidak pernah berangkat tidak ditampilkan
       .filter((r: Row) => r.tahap !== 'b_terjadwal' || String(r.est_berangkat || r.est_muat || '').slice(0, 10) >= new Date(Date.now() - 7 * 864e5).toLocaleDateString('en-CA'))
       .sort((a: Row, b: Row) => String(a.tahap).localeCompare(String(b.tahap)) * -1 || String(a.perkiraan_tiba || '9').localeCompare(String(b.perkiraan_tiba || '9')));

@@ -3,7 +3,7 @@ import { DataBadge } from '../components/DataStatus';
 import { DataSource, dailyMatrix } from '../lib/data';
 import { useAsync, useDocTitle } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
-import { COLORS, MONTHS_ID, fmt, isWorkingDay, weekBucketsForMonth } from '../lib/format';
+import { COLORS, MONTHS_ID, adaLibur, fmt, isWorkingDay, tambahLibur, weekBucketsForMonth } from '../lib/format';
 import type { Row } from '../lib/types';
 import { CellLink, ErrorBox, ExportButton, FilterBar, PageHeader, PageSkeleton, Select, TableWrap } from '../components/ui';
 
@@ -15,9 +15,11 @@ interface Base { monthly: Row[]; dists: Row[]; produk: Row[]; targetDist: Row[];
 export default function RekapHarian() {
   useDocTitle('Rekap Harian');
   const { data, error } = useAsync<Base>(async () => {
-    const [monthly, dists, produk, targetDist, freshnessData] = await Promise.all([
+    const [monthly, dists, produk, targetDist, freshnessData, libur] = await Promise.all([
       DataSource.monthlyTotals(), DataSource.distributors(), DataSource.produk(), DataSource.targetDist(), DataSource.dataFreshness(),
+      DataSource.hariLibur(),
     ]);
+    tambahLibur(libur.map(r => String(r.tanggal)));   // libur tahun berikutnya dari Kelola Data
     return { monthly, dists, produk, targetDist, freshnessData };
   }, []);
   if (error) return <ErrorBox error={error} />;
@@ -152,6 +154,7 @@ function RekapBody({ base }: { base: Base }) {
   return (
     <div>
       <PageHeader title="Rekap Harian" status={<DataBadge source="transaksi" />} />
+      {!adaLibur(year) && <p className="upl-note warn mb-3 text-[12.5px]">Libur nasional {year} belum diisi: hari kerja dihitung tanpa libur (hanya Minggu). Isi di Kelola Data → Tabel → Hari libur.</p>}
 
       <FilterBar label="Filter Rekap Harian">
         <Select label="Tahun" value={year}

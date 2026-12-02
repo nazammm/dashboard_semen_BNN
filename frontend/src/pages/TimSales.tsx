@@ -1,3 +1,5 @@
+import { MultiSelect } from '../components/MultiSelect';
+import { cocok } from '../lib/saring';
 import { useMemo, useState, type ReactNode } from 'react';
 import { DataBadge } from '../components/DataStatus';
 import { DataSource } from '../lib/data';
@@ -40,6 +42,8 @@ function TimSalesBody({ rows: allRows, freshnessData, targets }: { rows: Row[]; 
     [allRows, year]);
   const lastMonthOfYear = periods.filter(p => Math.floor(p / 100) === year).reduce((a, p) => Math.max(a, p % 100), month);
   const dists = useMemo(() => [...new Set(rows.map(r => String(r.dist_code)))].sort(), [rows]);
+  // nama distributor (bukan kode) untuk pilihan saringan
+  const namaDist = useMemo(() => new Map([...(targets || []), ...rows].filter(r => r.dist_name).map(r => [String(r.dist_code), String(r.dist_name)])), [targets, rows]);
 
   const [dist, setDist] = useState('all');
   const [topN, setTopN] = useState(10);
@@ -49,7 +53,7 @@ function TimSalesBody({ rows: allRows, freshnessData, targets }: { rows: Row[]; 
   // bulan masih berjalan: tetap dibandingkan dengan target sebulan penuh, hanya diberi keterangan
   const hari = hariBerjalan(year, month, freshnessData?.max_do_date);
   const list = useMemo<Sales[]>(() => rows.filter(r =>
-    Number(r.month) === month && (dist === 'all' || r.dist_code === dist) && (r.status === 'Sales Real' || r.status === 'Tanpa target') && !isSalesCounter(r)
+    Number(r.month) === month && cocok(dist, r.dist_code) && (r.status === 'Sales Real' || r.status === 'Tanpa target') && !isSalesCounter(r)
   ).map(r => {
     const capaian_ta = pct(r.actual_ta, r.target_ta) ?? -1;
     const capaian_tonase = pct(r.actual_tonase, r.target_tonase) ?? -1;
@@ -64,7 +68,7 @@ function TimSalesBody({ rows: allRows, freshnessData, targets }: { rows: Row[]; 
   const salesAktif = new Set(list.filter(r => r.status === 'Sales Real').map(r => `${r.dist_code}|${r.salesman_code}`)).size;
   const tanpaTarget = list.filter(r => r.status === 'Tanpa target').length;
   const omzetTim = sum(list, 'actual_omzet');
-  const targetSales = targets ? targets.filter(t => dist === 'all' || t.dist_code === dist).reduce((a, t) => a + Number(t.target_salesman || 0), 0) : 0;
+  const targetSales = targets ? targets.filter(t => cocok(dist, t.dist_code)).reduce((a, t) => a + Number(t.target_salesman || 0), 0) : 0;
 
   /* ---------- daftar salesman: urutan bawaan omzet terbesar ---------- */
   const { sorted, toggle, ariaSort } = useSort<Sales>(list, 'actual_omzet', 'desc', (r, k) => {
@@ -82,8 +86,8 @@ function TimSalesBody({ rows: allRows, freshnessData, targets }: { rows: Row[]; 
       <FilterBar label="Filter Tim Sales">
         <Select label="Periode" value={period} onChange={e => setPeriod(+e.target.value)}
           options={(periods.length ? [...periods].reverse() : [period]).map(p => ({ value: p, label: `${MONTHS_ID[p % 100]} ${Math.floor(p / 100)}` }))} />
-        <Select label="Distributor" value={dist} onChange={e => setDist(e.target.value)}
-          options={[{ value: 'all', label: 'Semua Distributor' }, ...dists.map(d => ({ value: d, label: d }))]} />
+        <MultiSelect label="Distributor" value={dist} onChange={setDist} semuaLabel="Semua distributor" minWidth={180}
+          options={dists.map(d => ({ value: d, label: namaDist.get(d) ? `${namaDist.get(d)}` : d, ket: d }))} />
       </FilterBar>
 
       <div className="grid-kpi">
@@ -175,7 +179,7 @@ function SalesmanVsTarget({ rows, targets, month, year, lastMonth, dist }: { row
     return m;
   }, [rows]);
   const dists = useMemo(() => [...new Set([...tgt.keys(), ...rows.map(r => String(r.dist_code))])].sort(), [tgt, rows]);
-  const scoped = useMemo(() => dists.filter(d => dist === 'all' || d === dist), [dists, dist]);
+  const scoped = useMemo(() => dists.filter(d => cocok(dist, d)), [dists, dist]);
   const targetTotal = scoped.reduce((a, d) => a + (tgt.get(d)?.target || 0), 0);
 
   // hanya bulan yang sudah punya transaksi (bulan depan belum terjadi)
@@ -239,7 +243,7 @@ function SalesmanVsTarget({ rows, targets, month, year, lastMonth, dist }: { row
             </tr></thead>
             <tbody>
               {sorted.map(r => (
-                <tr key={r.dist} style={dist === r.dist ? { background: 'rgba(1,129,213,.07)' } : undefined}>
+                <tr key={r.dist} style={dist !== 'all' && cocok(dist, r.dist) ? { background: 'rgba(1,129,213,.07)' } : undefined}>
                   <td><span className="tag-code">{r.dist}</span></td>
                   <td className="num font-mono whitespace-nowrap"><span className="text-faint">{r.target > 0 ? fmt(r.target) : '–'} / </span>{r.real == null ? '–' : fmt(r.real)}</td>
                   <td className="num font-mono" style={{ color: r.selisih == null ? undefined : r.selisih >= 0 ? COLORS.green : COLORS.red }}>{r.selisih == null ? '–' : signed(r.selisih)}</td>
