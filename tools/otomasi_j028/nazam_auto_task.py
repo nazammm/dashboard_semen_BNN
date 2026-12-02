@@ -37,10 +37,10 @@ KELOMPOK = [("Penjualan", ["J073", "SUBDIST", "DOFAS"]),
             ("Biaya & harga (cukup seminggu sekali)", ["ONGKOS", "HARGA"])]
 HALAMAN_WEB = {"J073": "Toko, Sell Out, Tim Sales, Logistik", "SUBDIST": "Sell Out (subdist ERP)",
                "DOFAS": "Sell Out (subdist korin), Logistik → Rekap DO", "SELLIN": "Sell In, Logistik", "OSDO": "Logistik → Pesanan ke pabrik",
-               "STOCK": "Logistik → Stok gudang, Ringkasan", "KAPAL": "Logistik → Kapal", "ONGKOS": "Biaya & Harga",
-               "HARGA": "Biaya & Harga, nilai OS DO"}
+               "STOCK": "Logistik → Stok gudang, Ringkasan", "KAPAL": "Logistik → Kapal", "ONGKOS": "Logistik → Biaya & harga, Rencana kirim",
+               "HARGA": "Logistik → Harga produk, nilai OS DO"}
 BATAS_HARI = {"ONGKOS": 8, "HARGA": 8}      # selain ini: dianggap tertinggal kalau berhasil terakhir lebih dari 1 hari lalu
-NAMA_RIWAYAT = {"J028": "J028", "J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock", "KAPAL": "Kapal", "ONGKOS": "Ongkos kirim", "HARGA": "Harga Loco"}   # nama bagian di riwayat.json (mesin)
+NAMA_RIWAYAT = {"J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock", "KAPAL": "Kapal", "ONGKOS": "Ongkos kirim", "HARGA": "Harga Loco"}   # nama bagian di riwayat.json (mesin)
 BAWAAN = {"jadwal_aktif": False, "tiap_jam": 4, "jam_mulai": "07:00", "bagian": ["J073", "SUBDIST", "DOFAS"],
           "tampilkan_browser": False, "paksa_subdist": False}
 
