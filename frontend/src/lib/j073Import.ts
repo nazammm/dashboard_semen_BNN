@@ -8,7 +8,7 @@
    dilakukan di database (sementrack.sellout_j073_aturan), bukan di sini.
    Murni (tanpa DOM) supaya bisa jalan di Web Worker dan diuji di Node.
    Urutan kolom yang dikirim = urutan argumen sementrack.sellout_j073_simpan
-   (indeks 19 = cust group, 20 = Product Price per zak).
+   (indeks 19 = cust group, 20 = Product Price per zak, 21 = Qty Remains, 22-41 = kolom lengkap untuk transaksi).
 ============================================================================ */
 import { DateOrderDetector, isAmbiguousDate, kgPerZak, normHeader, toISODate, toNumber, type DateOrder, type DateOrderInfo, type RowCollector } from './sellin';
 
@@ -40,12 +40,37 @@ const COLS = [
   // hanya untuk saringan, tidak dikirim
   { key: 'category', header: 'Product Category', required: true },
   { key: 'dist_name', header: 'Distributor Name' },
+  // indeks 22-41: kolom J073 lengkap untuk transaksi (pengganti J028: bonus, promo, salesman, ...); opsional (file lama)
+  { key: 'product_qty', header: 'Product Qty' },
+  { key: 'bonus_qty', header: 'Bonus Qty' },
+  { key: 'salesman_code', header: 'Salesman Code' },
+  { key: 'salesman_name', header: 'Salesman Name' },
+  { key: 'do_status', header: 'DO Status' },
+  { key: 'payment', header: 'Payment' },
+  { key: 'mss_no_order', header: 'No. Order MSS' },
+  { key: 'tiro_no_order', header: 'No. Order TIRO' },
+  { key: 'customer_tiro_code', header: 'Customer TIRO Code' },
+  { key: 'parent_code', header: 'Parent Code' },
+  { key: 'parent_name', header: 'Parent Name' },
+  { key: 'promo_id', header: 'Promo ID' },
+  { key: 'bonus_amount', header: 'Bonus Amount' },
+  { key: 'discount_amount', header: 'Discount Amount' },
+  { key: 'cash_back_amount', header: 'Cash Back Amount' },
+  { key: 'promo_amount', header: 'Promo Amount' },
+  { key: 'sales_tim', header: 'salesTim', alias: ['Sales Tim'] },
+  { key: 'pelunasan_hari', header: 'Pelunasan (hari)' },
+  { key: 'destination', header: 'Destination Toko' },
 ] as const;
 type Key = (typeof COLS)[number]['key'];
 const KIRIM: Key[] = ['delivery_type', 'zona_kirim', 'harga_kirim', 'diskon_kirim', 'tambah_kirim', 'handling', 'qty_kirim', 'kecamatan', 'kabupaten'];
 const ANGKA_KIRIM = new Set<Key>(['harga_kirim', 'diskon_kirim', 'tambah_kirim', 'handling', 'qty_kirim']);
 
 export const J073_CATEGORIES = ['SEMEN', 'WHITE CEMENT'];
+/** Kolom lengkap (indeks 22-41 baris yang dikirim): teks atau angka. dist_name ikut di akhir. */
+const LENGKAP: Key[] = ['product_qty', 'bonus_qty', 'salesman_code', 'salesman_name', 'do_status', 'payment', 'mss_no_order', 'tiro_no_order',
+  'customer_tiro_code', 'parent_code', 'parent_name', 'promo_id', 'bonus_amount', 'discount_amount', 'cash_back_amount', 'promo_amount',
+  'sales_tim', 'pelunasan_hari', 'destination', 'dist_name'];
+const ANGKA_LENGKAP = new Set<Key>(['product_qty', 'bonus_qty', 'bonus_amount', 'discount_amount', 'cash_back_amount', 'promo_amount', 'pelunasan_hari']);
 export type J073Row = (string | number | null)[];
 export interface J073Group { dist: string; gudang: string; rows: number; ton: number }
 export interface J073Stats {
@@ -143,6 +168,11 @@ export class J073Collector implements RowCollector<J073ParseResult> {
     out.push(hp == null || ['', '-'].includes(String(hp).trim()) ? null : this.angka(hp));
     const qs = get('qty_sisa');
     out.push(qs == null || ['', '-'].includes(String(qs).trim()) ? null : this.angka(qs));
+    for (const k of LENGKAP) {
+      const v = get(k);
+      const kosong = v == null || ['', '-'].includes(String(v).trim());
+      out.push(kosong ? null : ANGKA_LENGKAP.has(k) ? this.angka(v) : String(v).trim());
+    }
     if (grup !== 'RETAIL') st.proyek++;
     this.rows.push(out);
     this.tons.push(j073Ton(qty!, name));
