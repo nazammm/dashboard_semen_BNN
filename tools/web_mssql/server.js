@@ -602,6 +602,8 @@ async function handleOutstanding(req, res, url, p, m) {
     }
     if (p === '/admin/outstanding/commit') {
       const r = await one('EXEC sementrack.sellin_po_commit @p1', [scalar(b.upload_id)]);
+      // Rekap DO (42_rekap_do.sql): status TIRO / kapal ERP ikut diperbarui; belum ada prosedurnya -> dilewati
+      try { await q('EXEC sementrack.rekapdo_hitung'); } catch (e) { logDbError('rekapdo_hitung', e); }
       cache.clear(); return send(res, 200, r);
     }
     if (p === '/admin/outstanding/abort') { await q('EXEC sementrack.sellin_po_abort @p1', [scalar(b.upload_id)]); return send(res, 200, { ok: true }); }
@@ -729,6 +731,8 @@ async function handleKelola(req, res, url, p, m) {
         if (!Array.isArray(b.voyage) && !Array.isArray(b.jadwal) && !Array.isArray(b.po)) return err(res, 400, 'baris tidak valid');
         const r = await one('EXEC sementrack.kapal_simpan @p1, @p2, @p3, @p4, @p5, @p6, @p7',
           [json(arr(b.voyage)), json(arr(b.jadwal)), json(arr(b.po)), scalar(b.po_dari) || null, scalar(b.po_sampai) || null, s.username, scalar(b.file_name) || null]);
+        // Rekap DO (42_rekap_do.sql): status TIRO / kapal ERP ikut diperbarui; belum ada prosedurnya -> dilewati
+        try { await q('EXEC sementrack.rekapdo_hitung'); } catch (e) { logDbError('rekapdo_hitung', e); }
         cache.clear(); return send(res, 200, r);
       }
       case '/admin/data/logistik': {

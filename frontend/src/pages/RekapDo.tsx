@@ -25,8 +25,10 @@ const NADA: Record<string, string> = {
   'Terkirim': 'good', 'Terkirim sebagian': 'neutral', 'Belum dikirim': 'neutral', 'Belum verifikasi ITP': 'warn',
   'Ditolak ITP': 'bad', 'Belum ada di TIRO': 'warn', 'Menunggu data TIRO': 'neutral', 'Tanpa no. order': 'neutral', 'Batal': 'neutral',
 };
-const URUT_STATUS = ['Belum verifikasi ITP', 'Belum ada di TIRO', 'Menunggu data TIRO', 'Ditolak ITP', 'Belum dikirim', 'Terkirim sebagian', 'Terkirim', 'Tanpa no. order', 'Batal'];
+const URUT_STATUS = ['Belum verifikasi ITP', 'Belum ada di TIRO', 'Menunggu data TIRO', 'Ditolak ITP', 'Belum dikirim', 'Terkirim sebagian', 'Terkirim', 'Tanpa no. order', 'Belum dicocokkan', 'Batal'];
 type R = Row & { _m: string[] };
+/** Masih berjalan = belum selesai terkirim dan tidak batal. */
+const DALAM_PROSES = URUT_STATUS.filter(x => x !== 'Terkirim' && x !== 'Batal').join(',');
 const warnaCss = (w: unknown) => (typeof w === 'string' && /^FF[0-9A-F]{6}$/i.test(w) ? '#' + w.slice(2) : null);
 
 /** Kenapa baris ini perlu dilihat (kosong = aman). */
@@ -54,10 +56,10 @@ export default function RekapDo() {
   const tahunKini = new Date().getFullYear();
   const [tahun, setTahun] = useState(tahunKini);
   const load = useAsync(() => DataSource.rekapDo(tahun), [tahun]);
-  const [bulan, setBulan] = useState(String(new Date().getMonth() + 1));
+  const [bulan, setBulan] = useState('all');
   const [jenis, setJenis] = useState('all');
   const [wilayah, setWilayah] = useState('all');
-  const [status, setStatus] = useState('all');
+  const [status, setStatus] = useState(DALAM_PROSES);   // bawaan: semua yang masih berjalan, semua bulan
   const [perhatian, setPerhatian] = useState(false);
   const [semuaBaris, setSemuaBaris] = useState(false);
 
@@ -110,6 +112,10 @@ export default function RekapDo() {
           <MultiSelect label="Jalur" value={jenis} onChange={setJenis} options={Object.entries(JENIS).map(([value, label]) => ({ value, label }))} semuaLabel="Kapal, darat, terminal" minWidth={170} />
           <MultiSelect label="Wilayah / tujuan" value={wilayah} onChange={setWilayah} options={wilayahOpsi} semuaLabel="Semua" minWidth={170} />
           <MultiSelect label="Status TIRO" value={status} onChange={setStatus} options={URUT_STATUS.map(x => ({ value: x, label: x }))} semuaLabel="Semua status" minWidth={160} />
+          <div className="flex gap-1.5 pb-1">
+            <button type="button" className={cx('btn btn-sm', status === DALAM_PROSES && 'btn-primary')} onClick={() => setStatus(DALAM_PROSES)}>Masih berjalan</button>
+            <button type="button" className={cx('btn btn-sm', status === 'all' && 'btn-primary')} onClick={() => setStatus('all')}>Semua</button>
+          </div>
           <label className="flex items-center gap-2 text-[13px] pb-2"><input type="checkbox" checked={perhatian} onChange={e => setPerhatian(e.target.checked)} />Hanya yang perlu dilihat</label>
           {canDownload('outstanding-do') && <button type="button" className="btn ml-auto" onClick={unduh}><FileIcon />Download Excel</button>}
         </div>
