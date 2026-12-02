@@ -65,7 +65,7 @@ Harga Loco. Dari jadwal: paling sering sekali seminggu (HARGA_HARI).
 
 Satu bagian gagal tidak menghentikan bagian lain; semua kegagalan dilaporkan di akhir.
 Sub ERP: hanya bulan yang diambil yang diganti; tidak disimpan kalau ada angka yang turun (kecuali --paksa).
-J073: distributor diatur J073_DIST (bawaan 4094 = INSA, 9575 = PKB).
+J073: distributor diatur J073_DIST (bawaan semua distributor; transaksi semua daerah dari J073).
 
 Jadwal otomatis (mis. tiap 4 jam): jadwal_pasang.bat mendaftarkan jalan_terjadwal.bat ke Task Scheduler.
 Yang dijalankan: --semua --sampai-hari-ini --tanpa-layar --tanpa-jeda, hasilnya dicatat di unduhan/log.txt.
@@ -109,7 +109,7 @@ BULAN_ID = ["JANUARI", "FEBRUARI", "MARET", "APRIL", "MEI", "JUNI", "JULI", "AGU
 TUNGGU_JOB_MENIT = 45            # batas menunggu semua job selesai di View Job
 MAKS_ANTRIAN = int(os.environ.get("MAKS_ANTRIAN", "2"))   # ERP menerima paling banyak 2 job menunggu per user
 JEDA_CEK_DETIK = int(os.environ.get("JEDA_CEK_DETIK", "180"))   # View Job dicek ulang tiap 3 menit
-# J073: distributor yang diunduh (kode ERP). INSA = 4094, PKB = 9575. Bisa diubah lewat J073_DIST=4094,9575
+# J073: distributor yang diunduh (kode ERP). Bawaan semua distributor DAFTAR_DIST. Bisa diubah lewat J073_DIST=4094,9575,...
 JEDA_CEK_PENDEK = int(os.environ.get("JEDA_CEK_PENDEK", "60"))  # tanpa J028 di antrian: J073 / ORDB019 cepat selesai
 # distributor ongkos kirim: kode ERP dan nama di dashboard. INSA-E (4094E) di ERP kosong: datanya ikut INSA (4094)
 DAFTAR_DIST = [("4094", "INSA"), ("9575", "PKB"), ("6980", "BKP"), ("6984", "BMM"), ("4708", "CBS"), ("6983", "GMD"), ("9757", "JMB"),
@@ -140,7 +140,12 @@ POLA_KODE = re.compile(r"^(J028B?|J073|J078|J082|ORDB\d+)$", re.I)
 
 
 def j073_dist() -> list[str]:
-    return [k.strip() for k in os.environ.get("J073_DIST", "4094,9575").split(",") if k.strip()]
+    # Sejak Des 2026 transaksi semua daerah dari J073 (docs/mssql/38_j073_penuh.sql), jadi bawaannya semua distributor.
+    # Setelan lama "4094,9575" (bawaan versi sebelumnya) ikut dinaikkan ke semua distributor.
+    v = [k.strip() for k in os.environ.get("J073_DIST", "").split(",") if k.strip()]
+    if not v or sorted(k.upper() for k in v) == ["4094", "9575"]:
+        return [k for k, _ in DAFTAR_DIST]
+    return v
 
 
 def ongkos_dist() -> list[str]:
