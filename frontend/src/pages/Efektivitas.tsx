@@ -13,6 +13,7 @@ import { DataBadge } from '../components/DataStatus';
 import { Card, ChartBox, ErrorBox, FileIcon, FilterBar, Kpi, PageHeader, PageSkeleton, Select, TableWrap, Th, cx } from '../components/ui';
 import { exportRowsToExcel } from '../lib/xlsx';
 import EfekKecamatan from '../components/EfekKecamatan';
+import MuatanCampur from '../components/MuatanCampur';
 
 /* ============================================================================
    Efektivitas Ongkos & Promo (25_efektivitas.sql). Tiga pertanyaan:
@@ -47,6 +48,7 @@ export default function Efektivitas() {
   const promo = useAsync(() => DataSource.promoBulanan(dari, sampai), [dari, sampai]);
   const efek = useAsync(() => DataSource.promoEfek(), []);
   const kec = useAsync(() => DataSource.angkutLokasi(dari, sampai).catch(() => [] as Row[]), [dari, sampai]);
+  const muatan = useAsync(() => DataSource.muatanBulanan(dari, sampai).catch(() => [] as Row[]), [dari, sampai]);
   const [dist, setDist] = useState('all');
   const [semenSaja, setSemenSaja] = useState(true);
   const bulanOpts = useMemo(() => {
@@ -77,15 +79,15 @@ export default function Efektivitas() {
           options={dists.map(d => ({ value: d, label: nama.get(d) || d, ket: nama.get(d) && nama.get(d) !== d ? d : undefined }))} />
       </FilterBar>
       {loading ? <PageSkeleton /> : (
-        <Isi zona={zona.data!.filter(pakai)} kec={(kec.data || []).filter(pakai)} isi={isi.data!.filter(pakai)} promo={promo.data!.filter(pakai)} efek={efek.data!.filter(pakai)}
+        <Isi zona={zona.data!.filter(pakai)} kec={(kec.data || []).filter(pakai)} muatan={(muatan.data || []).filter(pakai)} isi={isi.data!.filter(pakai)} promo={promo.data!.filter(pakai)} efek={efek.data!.filter(pakai)}
           nama={nama} semua={dist === 'all' || dist.includes(',')} semenSaja={semenSaja} judulPeriode={dari === sampai ? bln(dari) : `${bln(dari)} – ${bln(sampai)}`} />
       )}
     </>
   );
 }
 
-function Isi({ zona, kec, isi, promo, efek, nama, semua, semenSaja, judulPeriode }: {
-  zona: Row[]; kec: Row[]; isi: Row[]; promo: Row[]; efek: Row[]; nama: Map<string, string>; semua: boolean; semenSaja: boolean; judulPeriode: string;
+function Isi({ zona, kec, muatan, isi, promo, efek, nama, semua, semenSaja, judulPeriode }: {
+  zona: Row[]; kec: Row[]; muatan: Row[]; isi: Row[]; promo: Row[]; efek: Row[]; nama: Map<string, string>; semua: boolean; semenSaja: boolean; judulPeriode: string;
 }) {
   const { canDownload } = useAuth();
   const nm = (d: unknown) => nama.get(String(d)) || String(d);
@@ -253,6 +255,9 @@ function Isi({ zona, kec, isi, promo, efek, nama, semua, semenSaja, judulPeriode
 
       {/* ---------- 2 ---------- */}
       <h2 className="section-title">2. Isi truk · {judulPeriode}</h2>
+      <h3 className="text-[14px] font-semibold mb-1.5">Muatan semen + non-semen</h3>
+      <MuatanCampur rows={muatan} nm={nm} semua={semua} />
+      <h3 className="text-[14px] font-semibold mt-5 mb-1.5">Kapasitas terpakai (J082)</h3>
       {t.trip === 0 ? <p className="text-soft text-[13px]">Belum ada data tipe & kapasitas truk. Datanya dari job ERP J082 (Nazam Auto Task, bagian Ongkos kirim), atau upload J082 di <Link to="/kelola-data?data=ongkos&menu=logistik">Kelola Data</Link>.</p> : (
         <>
           <div className="grid-kpi">

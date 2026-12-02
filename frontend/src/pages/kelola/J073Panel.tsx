@@ -29,7 +29,7 @@ export function J073Upload({ onChanged }: { onChanged: () => void }) {
   const save = async () => {
     if (phase.kind !== 'preview') return;
     const { res, name } = phase;
-    const body = { dataset: 'j073', rows: res.rows, file_name: phase.source === 'file' ? name : null };
+    const body = { dataset: 'j073', rows: res.rows, non: res.non || [], file_name: phase.source === 'file' ? name : null };
     if (JSON.stringify(body).length > MAX_JSON) {
       imp.setError(`File terlalu besar untuk sekali simpan (${fmt(res.rows.length)} baris). Pecah per beberapa bulan lalu upload bergantian.`);
       return;
@@ -158,7 +158,7 @@ function J073Preview({ phase, peta, onSave, onCancel, onDateOrder }: {
               <ul className="mt-1.5 text-[12.5px] list-none p-0 m-0 flex flex-col gap-0.5">
                 {peta.map(p => <li key={String(p.id)}><b className="font-semibold">{String(p.nama)}</b> <span className="text-soft">· {String(p.sumber)}</span>{p.jenis === 'subdist' && <span className="text-faint"> (subdist)</span>}</li>)}
               </ul>
-              <div className="text-[12px] text-soft mt-1.5">INSA-E dipisah dari nomor DO yang tercatat di transaksi J028 INSA-E, jadi pastikan transaksi J028 sudah terbaru.</div>
+              <div className="text-[12px] text-soft mt-1.5">INSA-E dipisah dari salesman (ISAE…) dan toko milik INSA-E (Kelola Data → Tabel → Sumber transaksi).</div>
             </Note>
           )}
           <InvalidRows invalid={st.invalid} issues={st.issues} what="baris dilewati" />
