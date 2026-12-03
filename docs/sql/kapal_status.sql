@@ -54,18 +54,16 @@ with h as (select (now() at time zone 'Asia/Jakarta')::date as hari_ini)
 select k.dist_code, k.kode, k.nama, k.region, k.schedule_code, k.voyage_code, k.kapal, k.muatan, k.port_asal, k.port_tujuan,
        k.est_muat, k.est_berangkat, k.est_tiba, k.status_jadwal, k.sandar, k.berangkat, k.tiba, k.selesai_bongkar, k.perkiraan_tiba,
        case when k.tahap <> 'f_selesai' and coalesce(k.ton, 0) > 0 and coalesce(k.ton_os, 0) <= 0.5 then 'f_selesai'
-            when k.tahap = 'e_bongkar' and coalesce(k.jumlah_po, 0) = 0 and k.tiba < h.hari_ini - 7 then 'f_selesai'
             when k.tahap in ('b_terjadwal', 'c_muat', 'd_berlayar') and k.perkiraan_tiba < h.hari_ini - 7 then 'e_bongkar'
             else k.tahap end as tahap,
-       k.ton, k.ton_grr,
-       case when coalesce(k.jumlah_po, 0) = 0 and k.tiba < h.hari_ini - 7 then 0 else k.ton_os end as ton_os, k.jumlah_po, k.tahap as tahap_erp,
+       k.ton, k.ton_grr, k.ton_os, k.jumlah_po, k.tahap as tahap_erp,
        case when k.tahap <> 'f_selesai' and coalesce(k.ton, 0) > 0 and coalesce(k.ton_os, 0) <= 0.5 and k.tahap in ('b_terjadwal', 'c_muat', 'd_berlayar')
                  and k.perkiraan_tiba >= h.hari_ini then 'GRR penuh sebelum perkiraan tiba'
             when k.tahap <> 'f_selesai' and coalesce(k.ton, 0) > 0 and coalesce(k.ton_os, 0) <= 0.5 then 'Sudah diterima gudang, status ERP belum selesai bongkar'
             when k.tahap = 'd_berlayar' and k.perkiraan_tiba < h.hari_ini - 3 then 'Berlayar, perkiraan tiba lewat ' || (h.hari_ini - k.perkiraan_tiba) || ' hari'
             when k.tahap = 'b_terjadwal' and k.est_muat < h.hari_ini - 2 then 'Masih terjadwal, rencana muat lewat ' || (h.hari_ini - k.est_muat) || ' hari'
             when k.tahap = 'c_muat' and k.est_berangkat < h.hari_ini - 3 then 'Masih muat, rencana berangkat lewat ' || (h.hari_ini - k.est_berangkat) || ' hari'
-            when k.tahap = 'e_bongkar' and k.tiba < h.hari_ini - 10 then 'Bongkar sudah ' || (h.hari_ini - k.tiba) || ' hari, belum selesai' || case when coalesce(k.jumlah_po, 0) = 0 then ' (tanpa PO di ERP, dianggap sudah diterima)' else '' end
+            when k.tahap = 'e_bongkar' and k.tiba < h.hari_ini - 10 then 'Bongkar sudah ' || (h.hari_ini - k.tiba) || ' hari, belum selesai' || case when coalesce(k.jumlah_po, 0) = 0 then ' (tanpa PO di ERP, penerimaan gudang tidak bisa dicek)' else '' end
             when coalesce(k.ton_grr, 0) > 0.5 and k.tahap in ('b_terjadwal', 'c_muat', 'd_berlayar') and k.perkiraan_tiba >= h.hari_ini
                  then 'Sebagian sudah GRR sebelum tiba' end as perlu_update
 from sementrack.v_kapal_erp k cross join h;
