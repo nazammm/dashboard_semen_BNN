@@ -94,12 +94,13 @@ export default function RekapDo() {
 
   const unduh = () => exportRowsToExcel([{
     name: 'Rekap DO', header: ['Tgl DO', 'Jenis', 'Daerah', 'Wilayah / tujuan', 'Kapal', 'Semen', 'Ton', 'No. order', 'Status Rekap', 'Status admin', 'Status TIRO',
-      'Kode TIRO', 'Ton order TIRO', 'Ton terkirim TIRO', 'Ton ditolak', 'Alasan tolak', 'Kirim terakhir', 'BNN', 'PR', 'PO', 'SDO', 'Kapal ERP', 'SDO ERP', 'Perlu dilihat', 'Ket'],
+      'Kode TIRO', 'Ton order TIRO', 'Ton terkirim TIRO', 'Ton ditolak', 'Alasan tolak', 'Kirim terakhir', 'BNN', 'PR', 'PO', 'SDO awal (TIRO)', 'SDO akhir (TIRO)', 'Jumlah SDO', 'Truk', 'Kirim pertama', 'Kapal ERP', 'Schedule ERP', 'Perlu dilihat', 'Ket'],
     rows: s.sorted.map(r => [tgl(r.tgl_do), JENIS[String(r.jenis)] || String(r.jenis), r.daerah as string, r.wilayah as string, r.kapal as string, r.semen as string, n(r.ton),
       r.no_order as string, r.status as string, r.status_admin as string, r.status_tiro as string, r.tiro_kode as string, r.tiro_ton == null ? null : n(r.tiro_ton),
       r.tiro_kirim == null ? null : n(r.tiro_kirim), r.tiro_tolak == null ? null : n(r.tiro_tolak), r.alasan_tolak as string, tgl(r.kirim_terakhir), r.bnn as string,
-      r.pr as string, r.po as string, r.sdo as string, r.erp_kapal as string, r.erp_sdo as string, r._m.join('; '), r.ket as string]),
-    widths: [11, 10, 12, 26, 24, 7, 8, 13, 9, 30, 18, 8, 10, 10, 9, 30, 11, 20, 10, 10, 11, 24, 11, 40, 20],
+      r.pr as string, r.po as string, r.sdo_awal as string, r.sdo_akhir as string, r.sdo_jumlah == null ? null : n(r.sdo_jumlah),
+      r.truk_jumlah == null ? null : n(r.truk_jumlah), tgl(r.kirim_pertama), r.erp_kapal as string, r.erp_sdo as string, r._m.join('; '), r.ket as string]),
+    widths: [11, 10, 12, 26, 24, 7, 8, 13, 9, 30, 18, 8, 10, 10, 9, 30, 11, 20, 10, 10, 12, 12, 8, 6, 11, 24, 11, 40, 20],
   }], `Rekap_DO_${tahun}.xlsx`, 'outstanding-do');
 
   return (
@@ -146,7 +147,7 @@ export default function RekapDo() {
             <Th sortable ariaSort={s.ariaSort('wil')} onSort={() => s.toggle('wil')}>Wilayah / tujuan</Th><Th>Kapal / ket</Th><Th>Semen</Th>
             <Th num sortable ariaSort={s.ariaSort('ton')} onSort={() => s.toggle('ton')}>Ton</Th><Th>No. order</Th>
             <Th sortable ariaSort={s.ariaSort('status')} onSort={() => s.toggle('status')}>Status TIRO</Th>
-            <Th num sortable ariaSort={s.ariaSort('kirim')} onSort={() => s.toggle('kirim')}>Terkirim / order TIRO</Th><Th>PR / PO / SDO</Th><Th className="min-w-[230px]">Perlu dilihat</Th>
+            <Th num sortable ariaSort={s.ariaSort('kirim')} onSort={() => s.toggle('kirim')}>Terkirim / order TIRO</Th><Th title="SDO dari Sell In TIRO (barang sudah keluar pabrik); kolom SDO di file Rekap tidak dipakai">SDO (TIRO)</Th><Th>PR / PO</Th><Th className="min-w-[230px]">Perlu dilihat</Th>
           </tr></thead>
           <tbody>{(semuaBaris ? s.sorted : s.sorted.slice(0, 200)).map(r => {
             const w = warnaCss(r.warna);
@@ -155,13 +156,16 @@ export default function RekapDo() {
                 <td className="whitespace-nowrap" style={w ? { boxShadow: `inset 4px 0 0 ${w}` } : r.warna ? { boxShadow: 'inset 4px 0 0 #A86300' } : undefined}>{fmtDate(tgl(r.tgl_do))}</td>
                 <td className="text-[12px]">{JENIS[String(r.jenis)] || String(r.jenis)}{r.pel ? ` · ${r.pel}` : ''}</td>
                 <td className="text-[12.5px]">{String(r.wilayah ?? '–')}{r.daerah && <span className="text-faint"> · {String(r.daerah)}</span>}</td>
-                <td className="text-[12px]">{String(r.kapal ?? r.ket_do ?? '')}{r.ket && <span className="text-faint"> · {String(r.ket)}</span>}</td>
+                <td className="text-[12px] max-w-[190px]">{String(r.kapal ?? r.ket_do ?? '')}{r.ket && <span className="text-faint"> · {String(r.ket)}</span>}</td>
                 <td className="text-[12px]">{String(r.semen ?? r.tipe ?? '')}</td>
                 <td className="num font-mono">{fmtTon(n(r.ton))}</td>
                 <td className="font-mono text-[12px]">{String(r.no_order ?? '–')}{r.status === 'CANCEL' && <span className="text-red"> batal</span>}</td>
                 <td><span className={cx('badge !text-[11.5px]', NADA[String(r.status_tiro)] || 'neutral')}>{String(r.status_tiro)}</span></td>
                 <td className="num font-mono text-[12px] whitespace-nowrap">{r.tiro_ton == null ? '–' : `${fmtTon(n(r.tiro_kirim))} / ${fmtTon(n(r.tiro_ton))}`}</td>
-                <td className="text-[11.5px] text-soft whitespace-nowrap">{[r.pr, r.po, r.sdo || r.erp_sdo].filter(Boolean).join(' · ') || '–'}</td>
+                <td className="text-[11.5px] whitespace-nowrap font-mono">{r.sdo_awal
+                  ? <>{String(r.sdo_awal)}{n(r.sdo_jumlah) > 1 && <> – {String(r.sdo_akhir).slice(-5)}</>}<div className="text-faint font-sans">{fmt(n(r.sdo_jumlah))} SDO · {fmt(n(r.truk_jumlah))} truk · mulai {fmtDate(tgl(r.kirim_pertama))}</div></>
+                  : <span className="text-faint font-sans">belum keluar</span>}</td>
+                <td className="text-[11.5px] text-soft whitespace-nowrap">{[r.pr, r.po].filter(Boolean).join(' · ') || '–'}</td>
                 <td className="text-[12px]">{r._m.length ? r._m.map((x, i) => <div key={i} className={cx(i === 0 && r.status_admin ? 'text-amber' : 'text-red')}>{x}</div>) : <span className="text-faint">–</span>}</td>
               </tr>
             );
