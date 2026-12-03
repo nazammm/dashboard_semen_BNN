@@ -6,7 +6,7 @@ import { fmt, MONTHS_ID } from '../lib/format';
 import { fmtDate } from '../lib/dates';
 import type { Row } from '../lib/types';
 import { MultiSelect } from '../components/MultiSelect';
-import { cocok } from '../lib/saring';
+import { cocok, daftar, rapikan } from '../lib/saring';
 import { EmptyBox, ErrorBox, FileIcon, TableWrap, Th, cx } from '../components/ui';
 import { exportRowsToExcel } from '../lib/xlsx';
 
@@ -76,6 +76,8 @@ export default function RekapDo() {
     .map(b => ({ value: String(b), label: MONTHS_ID[b] })), [rows]);
   const lolosBulan = rows.filter(r => cocok(bulan, Number(tgl(r.tgl_do).slice(5, 7))));
   const lolosJenis = lolosBulan.filter(r => cocok(jenis, r.jenis));
+  // saling menyempit: jalur hanya yang punya wilayah terpilih
+  const jalurAda = new Set(lolosBulan.filter(r => cocok(wilayah, r.wilayah)).map(r => String(r.jenis)));
   const wilayahOpsi = useMemo(() => [...new Set(lolosJenis.map(r => String(r.wilayah ?? '')))].filter(Boolean).sort().map(w => ({ value: w, label: w })), [lolosJenis]);
   const dasar = lolosJenis.filter(r => cocok(wilayah, r.wilayah));
   const pilih = dasar.filter(r => cocok(status, r.status_tiro)).map(r => Object.assign({}, r, { _m: masalah(r) }) as R).filter(r => !perhatian || r._m.length);
@@ -118,8 +120,9 @@ export default function RekapDo() {
           <div className="control"><label>Tahun</label>
             <select value={tahun} onChange={e => setTahun(Number(e.target.value))}>{[tahunKini, tahunKini - 1].map(t => <option key={t} value={t}>{t}</option>)}</select></div>
           <MultiSelect label="Bulan DO" value={bulan} onChange={setBulan} options={bulanOpsi} semuaLabel="Semua bulan" minWidth={140} />
-          <MultiSelect label="Jalur" value={jenis} onChange={setJenis} options={Object.entries(JENIS).map(([value, label]) => ({ value, label }))} semuaLabel="Kapal, darat, terminal" minWidth={170} />
-          <MultiSelect label="Wilayah / tujuan" value={wilayah} onChange={setWilayah} options={wilayahOpsi} semuaLabel="Semua" minWidth={170} />
+          <MultiSelect label="Jalur" value={jenis} onChange={v => { setJenis(v); setWilayah(x => rapikan(x, lolosBulan.filter(r => cocok(v, r.jenis)).map(r => String(r.wilayah ?? '')))); }}
+            options={Object.entries(JENIS).filter(([value]) => jalurAda.has(value) || daftar(jenis).includes(value)).map(([value, label]) => ({ value, label }))} semuaLabel="Kapal, darat, terminal" minWidth={170} />
+          <MultiSelect label="Wilayah / tujuan" value={wilayah} onChange={v => { setWilayah(v); setJenis(x => rapikan(x, lolosBulan.filter(r => cocok(v, r.wilayah)).map(r => String(r.jenis)))); }} options={wilayahOpsi} semuaLabel="Semua" minWidth={170} />
           <MultiSelect label="Status TIRO" value={status} onChange={setStatus} options={URUT_STATUS.map(x => ({ value: x, label: x }))} semuaLabel="Semua status" minWidth={160} />
           <div className="flex gap-1.5 pb-1">
             <button type="button" className={cx('btn btn-sm', status === DALAM_PROSES && 'btn-primary')} onClick={() => setStatus(DALAM_PROSES)}>Masih berjalan</button>

@@ -116,7 +116,8 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
   const opts = useMemo(() => {
     const regions = new Map<string, number>(), dists = new Map<string, { nama: string; ton: number }>();
     recs.forEach(r => {
-      regions.set(r.region, (regions.get(r.region) || 0) + r.ton);
+      // saling menyempit: region hanya yang punya distributor terpilih, distributor hanya yang ada di region terpilih
+      if (cocok(dist, r.distributor)) regions.set(r.region, (regions.get(r.region) || 0) + r.ton);
       if (cocok(region, r.region)) {
         const d = dists.get(r.distributor) || { nama: r.dist_nama, ton: 0 }; d.ton += r.ton; dists.set(r.distributor, d);
       }
@@ -125,8 +126,9 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
       regions: sortRegions([...regions.entries()]),
       dists: [...dists.entries()].sort((a, b) => b[1].ton - a[1].ton).map(([k, v]) => ({ value: k, label: v.nama })),
     };
-  }, [recs, region]);
+  }, [recs, region, dist]);
   const changeRegion = (v: string) => { setRegion(v); setDist(x => rapikan(x, recs.filter(r => cocok(v, r.region)).map(r => r.distributor))); };
+  const changeDist = (v: string) => { setDist(v); setRegion(x => rapikan(x, recs.filter(r => cocok(v, r.distributor)).map(r => r.region))); };
   const filterActive = region !== 'all' || dist !== 'all' || semen !== SEMEN_BAWAAN || status !== 'open' || !!rng;
   const resetFilter = () => { setRegion('all'); setDist('all'); setSemen(SEMEN_BAWAAN); setStatus('open'); setRange(EMPTY_RANGE); };
 
@@ -211,7 +213,7 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
         </div>
         <MultiSelect label="Region" value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
           options={opts.regions.map(r => ({ value: r, label: r }))} />
-        <MultiSelect label="Distributor" value={dist} onChange={setDist} semuaLabel="Semua distributor" minWidth={200}
+        <MultiSelect label="Distributor" value={dist} onChange={changeDist} semuaLabel="Semua distributor" minWidth={200}
           options={opts.dists} />
         <MultiSelect label="Tipe semen" value={semen} onChange={setSemen} semuaLabel="Semua tipe" minWidth={130} options={SEMEN_OPTS.filter(o => o.value !== 'all')} />
         {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={resetFilter}>Reset filter</button>}
