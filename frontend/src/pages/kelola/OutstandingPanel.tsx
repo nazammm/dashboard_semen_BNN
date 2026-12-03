@@ -33,7 +33,7 @@ export function OutstandingUpload({ onChanged }: { onChanged: () => void }) {
       <ErrorLine error={imp.error} />
       <div hidden={phase.kind !== 'idle' && phase.kind !== 'reading'}>
         <SourcePicker key={round} id="po" reading={phase.kind === 'reading' ? phase : null} onFile={imp.readFile} onText={imp.readText} onCancel={imp.cancelRead}
-          fileHint="Export raw sell in menurut Tanggal Order (semua status: Verified, Not Verified, Reject, Delivered). Order dengan tanggal order di rentang file diganti dengan isi file."
+          fileHint="File Laporan Transaksi TIRO per Tanggal Pemesanan (report_dispatch_….xlsx) langsung, tanpa diubah; template lama juga bisa. Order dengan tanggal order di rentang file diganti dengan isi file."
           pastePlaceholder={'Distributor\tKode Customer\tNama Customer\t…\tOrder No\tTanggal Order\tStatus Order\t…\n6984 - BANGUN MITRA MAKMUR, PT\t3300000006\tGudang Way Lunik\t…'} />
       </div>
 
