@@ -51,7 +51,7 @@ export function SellinUpload({ onChanged }: { onChanged: () => void }) {
       <ErrorLine error={imp.error} />
       <div hidden={phase.kind !== 'idle' && phase.kind !== 'reading'}>
         <SourcePicker key={round} id="si" reading={phase.kind === 'reading' ? phase : null} onFile={imp.readFile} onText={imp.readText} onCancel={imp.cancelRead}
-          fileHint="Export raw sell in (.xlsx atau .csv). Data pada rentang tanggal di file akan diganti dengan isi file."
+          fileHint="File Laporan Transaksi TIRO per Tanggal Pengiriman (report_dispatch_….xlsx) langsung, tanpa diubah; template lama juga bisa. Data pada rentang tanggal di file diganti dengan isi file."
           pastePlaceholder={'Distributor\tKode Customer\tNama Customer\t…\n6984 - BANGUN MITRA MAKMUR, PT\t3300000006\tGudang Way Lunik\t…'} />
       </div>
 
