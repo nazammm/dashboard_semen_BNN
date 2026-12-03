@@ -244,7 +244,9 @@ const tglPendek = (v: unknown) => (v ? new Date(String(v).slice(0, 10) + 'T00:00
 
 export function KapalBagian({ region, totalStok, scope }: { region: string; totalStok: number; scope: string }) {
   const load = useAsync(async () => {
-    return { kapal: await DataSource.kapal() };
+    // isi kapal (45_kapal_isi.sql) opsional: kalau belum dijalankan, kolom isi memakai muatan di Voyage Detail
+    const [kapal, isi] = await Promise.all([DataSource.kapal(), DataSource.kapalIsi().catch(() => [] as Row[])]);
+    return { kapal, isi };
   }, []);
   const [semua, setSemua] = useState(false);
   const v = useMemo(() => {
@@ -260,8 +262,12 @@ export function KapalBagian({ region, totalStok, scope }: { region: string; tota
     const ada = (f: (r: Row) => boolean) => rows.filter(f).length;
     const laut = (r: Row) => r.tahap === 'd_berlayar' || r.tahap === 'e_bongkar';
     const adaPo = rows.some((r: Row) => r.ton != null);
+    // isi per jadwal kapal: semen dulu, lalu barang lain menurut ton / qty terbesar
+    const isi = new Map<string, Row[]>();
+    load.data.isi.forEach((x: Row) => { const k = `${x.dist_code}|${x.schedule_code}`; isi.set(k, [...(isi.get(k) || []), x]); });
+    isi.forEach(xs => xs.sort((a, b) => n(b.semen) - n(a.semen) || n(b.ton) - n(a.ton) || n(b.qty) - n(a.qty)));
     return {
-      rows, adaPo, today,
+      rows, adaPo, today, isi,
       tonLaut: ton(laut), kapalLaut: ada(laut),
       tonMuat: ton(r => r.tahap === 'c_muat'), kapalMuat: ada(r => r.tahap === 'c_muat'),
       kapalJadwal: ada(r => r.tahap === 'b_terjadwal' && String(r.est_berangkat || r.est_muat || '').slice(0, 10) <= batasJadwal),
@@ -300,9 +306,9 @@ export function KapalBagian({ region, totalStok, scope }: { region: string; tota
             <caption className="sr-only">Kapal per distributor</caption>
             <thead>
               <tr>
-                <th>Distributor</th><th>Kapal</th><th>Rute</th><th>Tahap</th>
+                <th>Distributor</th><th>Kapal</th><th>Rute</th><th>Tahap</th><th className="min-w-[220px]" title="Dari PO ke prinsipal di ERP (semua barang); angka ton di kartu dan kolom ton hanya semen">Isi kapal</th>
                 <th className="num">Berangkat</th><th className="num">Perkiraan tiba</th>
-                {v.adaPo && <th className="num" title="Dari PO ke prinsipal; kalau PO tidak ada, dari muatan di Voyage Detail">Ton muatan</th>}{v.adaPo && <th className="num">Belum diterima</th>}
+                {v.adaPo && <th className="num" title="Semen saja. Dari PO ke prinsipal; kalau PO tidak ada, dari muatan di Voyage Detail">Ton semen</th>}{v.adaPo && <th className="num">Belum diterima</th>}
               </tr>
             </thead>
             <tbody>
@@ -315,6 +321,7 @@ export function KapalBagian({ region, totalStok, scope }: { region: string; tota
                     <td>{String(r.kapal || '–')}<span className="text-faint text-[11.5px]"> · {String(r.schedule_code || '')}</span></td>
                     <td className="text-[12px] text-soft">{[r.port_asal, r.port_tujuan].filter(Boolean).map(x => String(x).replace(/^PEL\.\s*/, '')).join(' → ') || '–'}</td>
                     <td className={cx('text-[12.5px]', t.cls)}>{t.label}</td>
+                    <td className="text-[12px]"><IsiKapal isi={v.isi.get(`${r.dist_code}|${r.schedule_code}`)} muatan={r.muatan} /></td>
                     <td className="num font-mono">{tglPendek(r.berangkat || r.est_berangkat)}{!r.berangkat && r.est_berangkat ? <span className="text-faint"> (rencana)</span> : null}</td>
                     <td className={cx('num font-mono', telat && 'text-[#b42318] font-semibold')} title={telat ? 'Melewati perkiraan tiba' : undefined}>
                       {r.tiba ? tglPendek(r.tiba) : tglPendek(r.perkiraan_tiba)}{!r.tiba && r.perkiraan_tiba ? <span className="text-faint"> (perkiraan)</span> : null}
@@ -330,6 +337,23 @@ export function KapalBagian({ region, totalStok, scope }: { region: string; tota
       )}
       {v.rows.length > 15 && <button type="button" className="btn mt-2" onClick={() => setSemua(x => !x)}>{semua ? 'Tampilkan 15 saja' : `Tampilkan semua ${fmt(v.rows.length)} kapal`}</button>}
 
+    </>
+  );
+}
+
+/** Isi satu kapal: semen per merek + barang lain (ton kalau beratnya diketahui, kalau tidak qty). */
+function IsiKapal({ isi, muatan }: { isi?: Row[]; muatan?: unknown }) {
+  if (!isi || !isi.length) return <span className="text-faint">{muatan ? String(muatan) : '–'}</span>;
+  const teks = (x: Row) => `${String(x.label)} ${x.ton != null ? `${fmtTon(Number(x.ton))} t` : `${fmt(Number(x.qty))} unit`}`;
+  const semen = isi.filter(x => Number(x.semen) === 1), lain = isi.filter(x => Number(x.semen) !== 1);
+  return (
+    <>
+      {semen.length > 0 && <div>{semen.map(teks).join(' · ')}</div>}
+      {lain.length > 0 && (
+        <div className="text-[#A86300]" title={lain.map(teks).join('\n')}>
+          + {lain.slice(0, 2).map(teks).join(' · ')}{lain.length > 2 ? ` · ${lain.length - 2} barang lain` : ''}
+        </div>
+      )}
     </>
   );
 }
