@@ -4,7 +4,6 @@
    - v_kapal: sama, tetapi
        * semen sudah diterima penuh (ton belum diterima = 0)            -> f_selesai ("Selesai bongkar")
        * perkiraan tiba sudah lewat > 7 hari, belum tercatat tiba        -> e_bongkar (dianggap sudah tiba)
-       * tanpa PO di ERP (ton dari muatan Voyage Detail, tidak ada GRR), tiba > 7 hari -> f_selesai, belum diterima 0
      dan kolom tambahan: tahap_erp (tahap asli), perlu_update (alasan status kapal perlu diperbarui admin logistik). */
 SET NOCOUNT ON;
 GO
@@ -67,11 +66,9 @@ WITH h AS (SELECT CAST(SWITCHOFFSET(SYSDATETIMEOFFSET(), '+07:00') AS date) AS h
 SELECT k.dist_code, k.kode, k.nama, k.region, k.schedule_code, k.voyage_code, k.kapal, k.muatan, k.port_asal, k.port_tujuan,
        k.est_muat, k.est_berangkat, k.est_tiba, k.status_jadwal, k.sandar, k.berangkat, k.tiba, k.selesai_bongkar, k.perkiraan_tiba,
        CASE WHEN k.tahap <> N'f_selesai' AND ISNULL(k.ton, 0) > 0 AND ISNULL(k.ton_os, 0) <= 0.5 THEN N'f_selesai'
-            WHEN k.tahap = N'e_bongkar' AND ISNULL(k.jumlah_po, 0) = 0 AND k.tiba < DATEADD(day, -7, h.hari_ini) THEN N'f_selesai'
             WHEN k.tahap IN (N'b_terjadwal', N'c_muat', N'd_berlayar') AND k.perkiraan_tiba < DATEADD(day, -7, h.hari_ini) THEN N'e_bongkar'
             ELSE k.tahap END AS tahap,
-       k.ton, k.ton_grr,
-       CASE WHEN ISNULL(k.jumlah_po, 0) = 0 AND k.tiba < DATEADD(day, -7, h.hari_ini) THEN 0 ELSE k.ton_os END AS ton_os, k.jumlah_po, k.tahap AS tahap_erp,
+       k.ton, k.ton_grr, k.ton_os, k.jumlah_po, k.tahap AS tahap_erp,
        CASE WHEN k.tahap <> N'f_selesai' AND ISNULL(k.ton, 0) > 0 AND ISNULL(k.ton_os, 0) <= 0.5 AND k.tahap IN (N'b_terjadwal', N'c_muat', N'd_berlayar')
                  AND k.perkiraan_tiba >= h.hari_ini THEN N'GRR penuh sebelum perkiraan tiba'
             WHEN k.tahap <> N'f_selesai' AND ISNULL(k.ton, 0) > 0 AND ISNULL(k.ton_os, 0) <= 0.5 THEN N'Sudah diterima gudang, status ERP belum selesai bongkar'
@@ -82,7 +79,7 @@ SELECT k.dist_code, k.kode, k.nama, k.region, k.schedule_code, k.voyage_code, k.
             WHEN k.tahap = N'c_muat' AND k.est_berangkat < DATEADD(day, -3, h.hari_ini)
                  THEN CONCAT(N'Masih muat, rencana berangkat lewat ', DATEDIFF(day, k.est_berangkat, h.hari_ini), N' hari')
             WHEN k.tahap = N'e_bongkar' AND k.tiba < DATEADD(day, -10, h.hari_ini)
-                 THEN CONCAT(N'Bongkar sudah ', DATEDIFF(day, k.tiba, h.hari_ini), N' hari, belum selesai', CASE WHEN ISNULL(k.jumlah_po, 0) = 0 THEN N' (tanpa PO di ERP, dianggap sudah diterima)' ELSE N'' END)
+                 THEN CONCAT(N'Bongkar sudah ', DATEDIFF(day, k.tiba, h.hari_ini), N' hari, belum selesai', CASE WHEN ISNULL(k.jumlah_po, 0) = 0 THEN N' (tanpa PO di ERP, penerimaan gudang tidak bisa dicek)' ELSE N'' END)
             WHEN ISNULL(k.ton_grr, 0) > 0.5 AND k.tahap IN (N'b_terjadwal', N'c_muat', N'd_berlayar') AND k.perkiraan_tiba >= h.hari_ini
                  THEN N'Sebagian sudah GRR sebelum tiba' END AS perlu_update
 FROM sementrack.v_kapal_erp k CROSS JOIN h;
