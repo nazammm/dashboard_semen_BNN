@@ -319,8 +319,8 @@ export function KapalBagian({ region = 'all', cocok, totalStok, scope }: { regio
             <thead>
               <tr>
                 <th>Distributor</th><th>Kapal</th><th>Rute</th><th>Tahap</th><th className="min-w-[220px]" title="Dari PO ke prinsipal di ERP (semua barang); angka ton di kartu dan kolom ton hanya semen">Isi kapal</th>
-                <th className="num">Berangkat</th><th className="num">Perkiraan tiba</th>
-                {v.adaPo && <th className="num" title="Semen saja. Dari PO ke prinsipal; kalau PO tidak ada, dari muatan di Voyage Detail">Ton semen</th>}{v.adaPo && <th className="num">Belum diterima</th>}
+                <th className="num" title="Tanggal hitam = sudah terjadi. Abu-abu = rencana / perkiraan.">Berangkat</th><th className="num" title="Tanggal hitam = sudah terjadi. Abu-abu = rencana / perkiraan.">Tiba</th>
+                {v.adaPo && <th className="num" title="Semen saja. Dari PO ke prinsipal; kalau PO tidak ada, dari muatan di Voyage Detail">Ton semen</th>}{v.adaPo && <th className="num" title="Ton PO ke prinsipal dikurangi yang sudah GRR di ERP">Belum diterima</th>}
               </tr>
             </thead>
             <tbody>
@@ -334,12 +334,14 @@ export function KapalBagian({ region = 'all', cocok, totalStok, scope }: { regio
                     <td className="text-[12px] text-soft">{[r.port_asal, r.port_tujuan].filter(Boolean).map(x => String(x).replace(/^PEL\.\s*/, '')).join(' → ') || '–'}</td>
                     <td className={cx('text-[12.5px]', t.cls)}>{t.label}</td>
                     <td className="text-[12px]"><IsiKapal isi={v.isi.get(`${r.dist_code}|${r.schedule_code}`)} muatan={r.muatan} /></td>
-                    <td className="num font-mono">{tglPendek(r.berangkat || r.est_berangkat)}{!r.berangkat && r.est_berangkat ? <span className="text-faint"> (rencana)</span> : null}</td>
-                    <td className={cx('num font-mono', telat && 'text-[#b42318] font-semibold')} title={telat ? 'Melewati perkiraan tiba' : undefined}>
-                      {r.tiba ? tglPendek(r.tiba) : tglPendek(r.perkiraan_tiba)}{!r.tiba && r.perkiraan_tiba ? <span className="text-faint"> (perkiraan)</span> : null}
-                    </td>
+                    <td className="num"><TglKapal aktual={r.berangkat} rencana={r.est_berangkat} kataRencana="rencana" today={v.today} /></td>
+                    <td className="num"><TglKapal aktual={r.tiba} rencana={r.est_tiba || r.perkiraan_tiba} kataRencana={r.berangkat ? 'perkiraan' : 'rencana'} today={v.today} telat={telat} /></td>
                     {v.adaPo && <td className="num font-mono">{r.ton != null ? fmtTon(Number(r.ton)) : '–'}</td>}
-                    {v.adaPo && <td className="num font-mono">{r.ton_os != null ? fmtTon(Number(r.ton_os)) : '–'}</td>}
+                    {v.adaPo && (
+                      <td className="num font-mono" title={Number(r.jumlah_po) ? 'Ton PO ke prinsipal dikurangi yang sudah GRR di ERP' : 'Tidak ada PO di ERP: muatan dari Voyage Detail, belum ada GRR untuk dicek'}>
+                        {r.ton_os != null ? fmtTon(Number(r.ton_os)) : '–'}{!Number(r.jumlah_po) && <div className="text-[10.5px] text-faint font-sans">tanpa PO</div>}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -378,6 +380,28 @@ export function KapalBagian({ region = 'all', cocok, totalStok, scope }: { regio
         </div>
       )}
 
+    </>
+  );
+}
+
+/** Tanggal kapal: hitam = sudah terjadi (dengan selisih dari rencana kalau ada), abu-abu = rencana / perkiraan. */
+function TglKapal({ aktual, rencana, kataRencana, today, telat }: { aktual: unknown; rencana: unknown; kataRencana: string; today: string; telat?: boolean }) {
+  const a = aktual ? String(aktual).slice(0, 10) : '', r = rencana ? String(rencana).slice(0, 10) : '';
+  if (a) {
+    const sel = r ? Math.round((Date.parse(a) - Date.parse(r)) / 864e5) : 0;
+    return (
+      <>
+        <span className="font-mono font-medium text-ink">{tglPendek(a)}</span>
+        {r && sel !== 0 && <div className={cx('text-[11px]', sel > 0 ? 'text-[#b42318]' : 'text-[#1d6b4f]')}>{sel > 0 ? `${sel} hari lebih lambat` : `${-sel} hari lebih cepat`}</div>}
+      </>
+    );
+  }
+  if (!r) return <span className="text-faint">–</span>;
+  const lewat = r < today;
+  return (
+    <>
+      <span className={cx('font-mono', telat || lewat ? 'text-[#b42318]' : 'text-soft')}>{tglPendek(r)}</span>
+      <div className={cx('text-[11px]', telat || lewat ? 'text-[#b42318]' : 'text-faint')}>{kataRencana}{lewat ? `, lewat ${Math.round((Date.parse(today) - Date.parse(r)) / 864e5)} hari` : ''}</div>
     </>
   );
 }
