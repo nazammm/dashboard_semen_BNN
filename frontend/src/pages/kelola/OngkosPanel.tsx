@@ -57,7 +57,7 @@ export function OngkosUpload({ onChanged }: { onChanged: () => void }) {
       )}
 
       {phase.kind === 'done' && (
-        <DoneCard actions={<><Link to="/lacak?tab=ongkos" className="btn btn-primary no-underline">Lihat Ongkos Kirim</Link><button type="button" className="btn" onClick={imp.reset}>Upload lagi</button></>}>
+        <DoneCard actions={<><Link to="/logistik-biaya?tab=ongkos" className="btn btn-primary no-underline">Lihat Ongkos Kirim</Link><button type="button" className="btn" onClick={imp.reset}>Upload lagi</button></>}>
           {fmt(phase.result.rows_saved)} baris ORDB019 ({fmtTon(Number(phase.result.ton))} ton semen, ongkos {fmtIDR(phase.result.biaya)})
           {' '}untuk {daftarDist(phase.result.dist_codes).join(', ') || '–'} · {bulan(String(phase.result.periode_dari).slice(0, 10))}
           {String(phase.result.periode_sampai).slice(0, 10) !== String(phase.result.periode_dari).slice(0, 10) ? ` s.d. ${bulan(String(phase.result.periode_sampai).slice(0, 10))}` : ''}.
