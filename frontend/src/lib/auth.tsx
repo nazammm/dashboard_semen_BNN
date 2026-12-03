@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { apiLogin, apiLogout, configureApi, type LoginResponse } from './api';
 import { clearDataCache } from './data';
 import type { PagePerm, Role, Session } from './types';
+import { IZIN_HALAMAN } from './pages';
 
 const SESSION_KEY = 'st_session';
 const IDLE_LOGOUT_MS = 10 * 60 * 1000;
@@ -99,7 +100,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthCtx>(() => ({
     session, login, logout,
     // Stok Gudang & Kapal sudah digabung ke Logistik (lacak): hak salah satunya membuka keduanya
-    pageAllowed: id => !!session && (session.pages.includes(id) || ((id === 'lacak' || id === 'stock') && (session.pages.includes('lacak') || session.pages.includes('stock')))),
+    // halaman Logistik yang dipisah (logistik-pabrik, ...) memakai izin halaman lama (lib/pages.ts IZIN_HALAMAN)
+    pageAllowed: id => !!session && (session.pages.includes(id) || ((id === 'lacak' || id === 'stock') && (session.pages.includes('lacak') || session.pages.includes('stock')))
+      || (id.startsWith('logistik-') && (IZIN_HALAMAN[id] || []).some(x => session.pages.includes(x)))),
     canViewDetail: id => { const p = session?.pagePermissions[id]; return p ? !!p.can_view_detail : true; },
     canDownload: id => { const p = session?.pagePermissions[id]; return p ? !!p.can_download : true; },
   }), [session, login, logout]);
