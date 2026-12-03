@@ -10,6 +10,10 @@ Memperbarui aplikasi: tutup Nazam Auto Task (juga dari ikon di pojok kanan bawah
 salin dist\Nazam Auto Task.exe ke folder exe lama (timpa). Versi tampil di kiri bawah aplikasi dan di baris "Mulai ..."
 pada log; kalau versinya belum berubah, exe yang dijalankan masih yang lama.
 
+Versi 2026.12.03.2 - Isi kapal lengkap
+  Bagian Kapal sekarang juga mengirim PO barang selain semen (mortar, bigbag, OPC, GRC board, dll.). Disimpan terpisah,
+  tidak masuk angka semen; di web (Kapal -> Barang di kapal) tampil di kolom "Isi kapal". Butuh 45_kapal_isi.sql di web.
+
 Versi 2026.12.03.1 - J073 rentang panjang dipecah per 3 bulan
   ERP menolak J073 lebih dari 3 bulan (job tidak pernah muncul di View Job). Ambil data khusus J073 dengan rentang
   panjang (mis. Jan 2025 - sekarang) sekarang dikirim per 3 bulan per distributor.
