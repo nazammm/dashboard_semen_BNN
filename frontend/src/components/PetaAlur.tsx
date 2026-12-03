@@ -114,8 +114,10 @@ const TAMPILAN: { id: string; label: string; ket: string; lapisan: Lapisan[] }[]
 
 interface Gudang { kunci: string; nama: string; dist: string; daerah: string | null; region: string | null; ton: number; jenis: Record<string, number>; pos: LL | null }
 
-export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'darat', 'gudang'], tanggal, jenisSemen = 'all', regionAwal = 'all', tinggi = 520 }: {
+export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'darat', 'gudang'], tanggal, jenisSemen = 'all', regionAwal = 'all', tinggi = 520, saring }: {
   awal?: Lapisan[]; tanggal?: string; jenisSemen?: string; regionAwal?: string; tinggi?: number;
+  /** Saringan dari halaman (distributor, region mentah): kalau ada, pilihan region / distributor di peta disembunyikan. */
+  saring?: (dist: unknown, region: string | null) => boolean;
 }) {
   const { pageAllowed } = useAuth();
   const dasar = useAsync(async () => {
@@ -146,7 +148,7 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
     if (!dasar.data) return null;
     const { titik, gudangTitik, arus, kapal, stok, darat } = dasar.data;
     const today = todayWIB();
-    const cocokDist = (d: unknown) => dist === 'all' || String(d ?? '').toUpperCase().startsWith(dist);
+    const cocokDist = (d: unknown) => !!saring || dist === 'all' || String(d ?? '').toUpperCase().startsWith(dist);
     // gudang + stok
     const per = new Map<string, Gudang>();
     stok.forEach(r => {
@@ -160,7 +162,10 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
     const semuaGudang = [...per.values()].filter(g => g.ton > 0.05 && !virtual(g.nama));
     const regionDist = new Map<string, string>();
     semuaGudang.forEach(g => { if (g.region) regionDist.set(g.dist.replace(/[A-Z]$/, ''), g.region); });
-    const cocokRegion = (reg: unknown, d: unknown) => region === 'all' || reg === region || (!reg && regionDist.get(String(d ?? '').replace(/[A-Z]$/, '')) === region);
+    const cocokRegion = (reg: unknown, d: unknown) => {
+      if (saring) { const r = reg ? String(reg) : regionDist.get(String(d ?? '').replace(/[A-Z]$/, '')) || null; return saring(d, r); }
+      return region === 'all' || reg === region || (!reg && regionDist.get(String(d ?? '').replace(/[A-Z]$/, '')) === region);
+    };
     const gudang = semuaGudang.filter(g => cocokDist(g.dist) && cocokRegion(g.region, g.dist));
     // gudang utama per distributor (dihitung, stok terbanyak) = tujuan cadangan
     const utama = new Map<string, LL>();
@@ -225,7 +230,7 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
     const tHari = Date.parse(today);
     const daratRute = new Map<string, { dari: LL; ke: LL; asal: string; tujuan: string; ton: number; truk: Set<string>; kirim: number; maju: number; tiba: string; dist: Set<string> }>();
     let tonDaratTanpaTitik = 0;
-    darat.filter(r => cocokDist(r.dist_code) && cocokRegion(null, r.dist_code)).forEach(r => {
+    darat.filter(r => cocokDist(r.dist_code) && cocokRegion(r.zona_group, r.dist_code)).forEach(r => {
       const asal = cocokTitik(r.asal, titik, ['pabrik', 'terminal', 'gudang_itp']);
       const dari = ll(asal), ke = tujuanGudang(String(r.tujuan ?? ''), String(r.dist_code ?? ''));
       if (!dari || !ke) { tonDaratTanpaTitik += n(r.ton); return; }
@@ -265,7 +270,7 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
       tanpaTitik: gudang.filter(g => !g.pos && g.daerah),
       tanggalStok: stok[0] ? String(stok[0].tanggal).slice(0, 10) : null,
     };
-  }, [dasar.data, region, dist, jenisSemen]);
+  }, [dasar.data, region, dist, jenisSemen, saring]);
 
   /* ---------- peta ---------- */
   const el = useRef<HTMLDivElement>(null);
@@ -513,13 +518,13 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
         <button type="button" className="btn btn-sm" title="Perbesar ke semua titik yang tampil, dari asal sampai tujuan"
           onClick={pas}>⤢ Pas ke pilihan</button>
         <div className="flex gap-2 ml-auto">
-          {isi && isi.regions.length > 1 && (
+          {isi && !saring && isi.regions.length > 1 && (
             <select aria-label="Region" value={region} onChange={e => setRegion(e.target.value)} className="!min-w-0">
               <option value="all">Semua region</option>
               {isi.regions.map(r => <option key={r} value={r}>{r}</option>)}
             </select>
           )}
-          {isi && isi.dists.length > 1 && (
+          {isi && !saring && isi.dists.length > 1 && (
             <select aria-label="Distributor" value={dist} onChange={e => setDist(e.target.value)} className="!min-w-0">
               <option value="all">Semua distributor</option>
               {isi.dists.map(d => <option key={d} value={d}>{d}</option>)}

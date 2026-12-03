@@ -168,16 +168,17 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
     const regions = new Map<string, number>(), subs = new Map<string, number>(), produks = new Map<string, number>();
     recs.forEach(r => {
       const reg = geo.parentOf(r.sub);
-      regions.set(reg, (regions.get(reg) || 0) + r.ton);
+      if (cocok(sub, r.sub)) regions.set(reg, (regions.get(reg) || 0) + r.ton);   // region hanya induk sub region terpilih
       if (cocok(region, reg)) subs.set(r.sub, (subs.get(r.sub) || 0) + r.ton);
       if (semenMatch(semen, r.semen)) produks.set(r.produk, (produks.get(r.produk) || 0) + r.ton);
     });
     const byTon = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
     return { regions: byTon(regions), subs: byTon(subs), produks: byTon(produks) };
-  }, [recs, geo, region, semen]);
+  }, [recs, geo, region, sub, semen]);
 
   // berjenjang: sub region / produk yang tidak ada di pilihan region / tipe semen dibuang
   const changeRegion = (v: string) => { setRegion(v); setSub(x => rapikan(x, daftar(x).filter(s => cocok(v, geo.parentOf(s))))); };
+  const changeSub = (v: string) => { setSub(v); setRegion(x => rapikan(x, daftar(v).length ? daftar(v).map(s => geo.parentOf(s)) : daftar(x))); };
   const changeSemen = (v: string) => { setSemen(v); setProduk(x => rapikan(x, daftar(x).filter(p => semenMatch(v, semenOf(p))))); };
   const filterActive = region !== 'all' || sub !== 'all' || semen !== SEMEN_BAWAAN || produk !== 'all';
   const resetFilter = () => { setRegion('all'); setSub('all'); setSemen(SEMEN_BAWAAN); setProduk('all'); };
@@ -344,7 +345,7 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
         </div>
         <MultiSelect label="Region" value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
           options={opts.regions.map(r => ({ value: r, label: r }))} />
-        <MultiSelect label="Sub region" value={sub} onChange={setSub} semuaLabel="Semua sub region" minWidth={150}
+        <MultiSelect label="Sub region" value={sub} onChange={changeSub} semuaLabel="Semua sub region" minWidth={150}
           options={opts.subs.map(s => ({ value: s, label: geo.nameOf(s) }))} />
         <MultiSelect label="Tipe semen" value={semen} onChange={changeSemen} semuaLabel="Semua tipe" minWidth={130}
           options={SEMEN_OPTS.filter(o => o.value !== 'all')} />
