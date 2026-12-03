@@ -25,6 +25,7 @@ const pages: Record<string, ComponentType> = {
   lacak: lazy(() => import('./pages/Lacak')),
   'logistik-pabrik': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="pabrik" /> }))),
   'logistik-kapal': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="kapal" /> }))),
+  'logistik-darat': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="darat" /> }))),
   'logistik-stok': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="stok" /> }))),
   'logistik-toko': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="toko" /> }))),
   'logistik-biaya': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="biaya" /> }))),
