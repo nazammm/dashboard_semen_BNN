@@ -591,7 +591,7 @@ async function handleOutstanding(req, res, url, p, m) {
   try {
     if (m === 'GET' && p === '/admin/outstanding/impact') return send(res, 200, (await one('EXEC sementrack.sellin_po_impact @p1, @p2', [url.searchParams.get('from'), url.searchParams.get('to')])) || {});
     if (m !== 'POST') return err(res, 404, 'not found');
-    const b = await readBody(req, p === '/admin/outstanding/stage' ? 12 * 1024 * 1024 : 256 * 1024);
+    const b = await readBody(req, p === '/admin/outstanding/stage' || p === '/admin/outstanding/mortar' ? 12 * 1024 * 1024 : 256 * 1024);
     if (b.__tooBig) return err(res, 413, 'paket terlalu besar');
     if (p === '/admin/outstanding/begin') {
       const r = await one('EXEC sementrack.sellin_po_begin @p1, @p2, @p3, @p4, @p5, @p6', [s.username, scalar(b.source), scalar(b.file_name), scalar(b.date_from), scalar(b.date_to), scalar(b.rows_read) || '0']);
@@ -607,6 +607,12 @@ async function handleOutstanding(req, res, url, p, m) {
       // Rekap DO (42_rekap_do.sql): status TIRO / kapal ERP ikut diperbarui; belum ada prosedurnya -> dilewati
       try { await q('EXEC sementrack.rekapdo_hitung'); } catch (e) { logDbError('rekapdo_hitung', e); }
       cache.clear(); return send(res, 200, r);
+    }
+    if (p === '/admin/outstanding/mortar') {
+      // order mortar / thinbed (45 / 42_rekap_do.sql): hanya untuk Rekap DO
+      if (!Array.isArray(b.rows)) return err(res, 400, 'paket baris tidak valid');
+      const r = await one('EXEC sementrack.sellin_po_mortar_simpan @p1, @p2, @p3', [scalar(b.date_from), scalar(b.date_to), json(b.rows)]);
+      cache.clear(); return send(res, 200, r || {});
     }
     if (p === '/admin/outstanding/abort') { await q('EXEC sementrack.sellin_po_abort @p1', [scalar(b.upload_id)]); return send(res, 200, { ok: true }); }
     return err(res, 404, 'not found');
