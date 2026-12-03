@@ -93,7 +93,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.03.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.03.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -1469,17 +1469,19 @@ def ambil_inquiry(pw, tampil: bool, hari: date, stok: bool, kapal: bool, kapal_b
                 b0 = b1 + timedelta(days=1)
             dists = sorted({x[1] for x in v["rows"] + j["rows"] if x[1]})
             po = page.evaluate(JS_INQUIRY, {"jenis": "po", "rentang": rentang, "dist": dists}) if dists else {"rows": [], "log": []}
-            # PO semen saja (Tiga Roda, Rajawali, semen putih); mortar dan barang lain tidak dihitung
+            # PO semen (Tiga Roda, Rajawali, semen putih) untuk angka kapal; barang lain (mortar, bigbag, GRC, dll.)
+            # dikirim terpisah, hanya untuk menampilkan isi kapal (45_kapal_isi.sql)
             po_semen = [x for x in po["rows"] if re.match(r"^(CMT|RJW|CWC)\d", x[5] or "")]
+            po_lain = [x for x in po["rows"] if not re.match(r"^(CMT|RJW|CWC)\d", x[5] or "")]
             # voyage yang masih jalan muncul di dua bulan (bulan lalu dan bulan ini): ambil baris terakhir per kode
             v["rows"] = list({(x[0] or "").strip().upper(): x for x in v["rows"] if x[0]}.values())
             j["rows"] = list({(x[0] or "").strip().upper(): x for x in j["rows"] if x[0]}.values())
             if v["rows"] or j["rows"] or po_semen:
-                data_kapal = {"voyage": v["rows"], "jadwal": j["rows"], "po": po_semen,
+                data_kapal = {"voyage": v["rows"], "jadwal": j["rows"], "po": po_semen, "po_lain": po_lain, "po_dist": dists,
                               "po_dari": po_awal.isoformat(), "po_sampai": hari.isoformat()}
             gagal = [x for x in v["log"] + j["log"] + po["log"] if "gagal" in x]
             catatan += gagal
-            print(f"  Kapal: {len(v['rows'])} voyage, {len(j['rows'])} jadwal, {len(po_semen)} baris PO semen ({len(dists)} distributor)"
+            print(f"  Kapal: {len(v['rows'])} voyage, {len(j['rows'])} jadwal, {len(po_semen)} baris PO semen + {len(po_lain)} PO barang lain ({len(dists)} distributor)"
                   + (f", gagal: {'; '.join(gagal[:4])}" if gagal else ""))
     finally:
         browser.close()
