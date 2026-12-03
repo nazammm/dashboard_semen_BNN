@@ -122,6 +122,8 @@ export const DataSource = {
   stockInfo: () => getData<Row | null>('stock:info', async () => (await apiGet<Row[]>('v_stock_info?select=*'))[0] || null),
   kapal: () => getData('stock:kapal', () => apiGetAll('v_kapal', '?select=*&order=dist_code.asc,perkiraan_tiba.asc')),
   /** Isi tiap kapal dari PO ERP: semen + barang lain (45_kapal_isi.sql). */
+  /** Semen di jalan darat menuju gudang (46_darat.sql): kiriman Sell In TIRO yang menurut lama perjalanan belum sampai. */
+  daratJalan: () => getData('stock:darat', () => apiGetAll('v_darat_jalan', '?select=*&order=tanggal.desc')),
   kapalIsi: () => getData('stock:kapal-isi', () => apiGetAll('v_kapal_isi', '?select=*')),
   /** Riwayat pelayaran per voyage (33_kapal_riwayat.sql). */
   kapalRiwayat: () => getData('stock:kapal-riwayat', () => apiGetAll('v_kapal_riwayat', '?select=*&order=berangkat.desc')),
