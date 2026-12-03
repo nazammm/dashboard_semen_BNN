@@ -121,6 +121,8 @@ export const DataSource = {
   /** Stock semen: info tanggal, ringkasan harian (tanggal x region x jenis), dan isi per daerah untuk tanggal tertentu. */
   stockInfo: () => getData<Row | null>('stock:info', async () => (await apiGet<Row[]>('v_stock_info?select=*'))[0] || null),
   kapal: () => getData('stock:kapal', () => apiGetAll('v_kapal', '?select=*&order=dist_code.asc,perkiraan_tiba.asc')),
+  /** Isi tiap kapal dari PO ERP: semen + barang lain (45_kapal_isi.sql). */
+  kapalIsi: () => getData('stock:kapal-isi', () => apiGetAll('v_kapal_isi', '?select=*')),
   /** Riwayat pelayaran per voyage (33_kapal_riwayat.sql). */
   kapalRiwayat: () => getData('stock:kapal-riwayat', () => apiGetAll('v_kapal_riwayat', '?select=*&order=berangkat.desc')),
   kapalWaktu: () => getData('stock:kapal-waktu', () => apiGetAll('v_kapal_waktu', '?select=*&order=periode.asc,dist_code.asc')),
