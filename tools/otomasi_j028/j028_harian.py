@@ -93,7 +93,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.02.4"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.03.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -548,6 +548,8 @@ def kirim_job(page: Page, menu: str, dari: date, sampai: date) -> None:
 
 def kirim_j073(page: Page, dist: str, dari: date, sampai: date) -> None:
     """J073 per distributor, format TXT. Distributor dipilih dulu (pilihan ini bisa memuat ulang halaman)."""
+    if len(jendela_3bulan(dari, sampai)) > 1:
+        raise SystemExit(f"J073 {dist}: {dari} s.d. {sampai} lebih dari 3 bulan (batas ERP); dipecah dulu per 3 bulan.")
     buka_form(page, "J073", "#ContentPlaceHolder1_ddDist")
     nilai = pilih_dist(page, "#ContentPlaceHolder1_ddDist", dist)
     # format file TXT (di rekaman: klik sel "TXT")
@@ -1883,8 +1885,11 @@ def ambil_erp(pw, bagian: set[str], dari: date, sampai: date, daftar_bulan: list
         if "J073" in bagian:
             # distributor yang juga ada di Ongkos kirim tidak dikirim dua kali: J073 3 bulan ongkos sudah mencakup bulan ini
             dobel = {k["dist"].upper() for k in semua_ongkos if k["jenis"] == "J073" and k["sampai"] >= sampai and k["dari"] <= dari}
-            antre += [dict(bagian="J073", label=f"J073 {d}", kode="J073", jenis="job", dist=d.upper(), kirim=(lambda d=d: kirim_j073(page, d, dari, sampai)))
-                      for d in j073_dist() if d.upper() not in dobel]
+            # ERP menolak J073 lebih dari 3 bulan (job tidak pernah muncul di View Job): rentang panjang dipecah per 3 bulan
+            jendela = jendela_3bulan(dari, sampai)
+            antre += [dict(bagian="J073", label=f"J073 {d}" + (f" {a:%b %Y}–{b:%b %Y}" if len(jendela) > 1 else ""), kode="J073", jenis="job",
+                           dist=d.upper(), kirim=(lambda d=d, a=a, b=b: kirim_j073(page, d, a, b)))
+                      for d in j073_dist() if d.upper() not in dobel for a, b in jendela]
         for k in ongkos:
             if k["jenis"] == "J073":
                 antre.append(dict(bagian="ONGKOS", label=label_kiriman(k), kode="J073", jenis="job", ongkos=k, dist=k["dist"].upper(),
