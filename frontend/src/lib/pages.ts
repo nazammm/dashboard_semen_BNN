@@ -67,7 +67,7 @@ export const MENU: { label: string; items: MenuItem[] }[] = [
     { key: 'sales', label: 'Tim Sales', icon: ICONS.timsales, tabs: [{ id: 'tim-sales', label: 'Tim Sales' }] },
   ] },
   { label: 'Logistik', items: [
-    { key: 'log-ringkas', label: 'Ringkasan logistik', icon: ICONS.lacak, dalam: true, tabs: [{ id: 'lacak', label: 'Ringkasan logistik' }] },
+    { key: 'log-ringkas', label: 'Stok', icon: ICONS.lacak, dalam: true, tabs: [{ id: 'lacak', label: 'Stok' }] },
     { key: 'log-pabrik', label: 'Order ke pabrik', icon: ICONS.outstanding, dalam: true, tabs: [{ id: 'logistik-pabrik', label: 'Order ke pabrik' }] },
     { key: 'log-kapal', label: 'Kapal', icon: ICONS.kapal, dalam: true, tabs: [{ id: 'logistik-kapal', label: 'Kapal' }] },
     { key: 'log-stok', label: 'Stok gudang', icon: ICONS.stock, dalam: true, tabs: [{ id: 'logistik-stok', label: 'Stok gudang' }] },
@@ -104,6 +104,6 @@ export const PAGE_LABEL: Record<string, string> = {
   'transaksi-detail': 'Detail Transaksi',
   'toko-detail': 'Detail Toko',
   stock: 'Stok Gudang (pindah ke Logistik)',
-  lacak: 'Ringkasan Logistik',
+  lacak: 'Stok',
   'logistik-pabrik': 'Order ke Pabrik', 'logistik-kapal': 'Kapal', 'logistik-stok': 'Stok Gudang', 'logistik-toko': 'Kirim ke Toko', 'logistik-biaya': 'Biaya & Harga',
 };

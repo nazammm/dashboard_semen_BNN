@@ -396,3 +396,23 @@ a.kartu-angka:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.
 .ms-opsi{ display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:4px; font-size:13px; cursor:pointer; color:#111827; }
 .ms-opsi:hover{ background:#F3F4F6; }
 .ms-opsi input{ width:15px; height:15px; accent-color:#0172BD; flex:none; }
+
+/* ---------- Stok: pemandangan posisi semen (components/PosisiSemen.tsx) ---------- */
+.posisi-wadah{ border-radius:10px; overflow:hidden; border:1px solid #E3E7EC; background:#F8FAFC; }
+.posisi-svg{ display:block; width:100%; height:auto; }
+.ps-awan{ animation:ps-awan 40s linear infinite alternate; }
+@keyframes ps-awan{ from{ transform:translateX(-30px); } to{ transform:translateX(40px); } }
+.ps-ombak{ animation:ps-ombak 4s linear infinite; }
+@keyframes ps-ombak{ from{ transform:translateX(0); } to{ transform:translateX(-60px); } }
+.ps-asap circle{ transform-box:fill-box; transform-origin:center; animation:ps-asap 3.6s ease-out infinite; }
+.ps-asap circle:nth-child(2){ animation-delay:-1.2s; } .ps-asap circle:nth-child(3){ animation-delay:-2.4s; }
+@keyframes ps-asap{ 0%{ transform:translate(0,14px) scale(.5); opacity:0; } 25%{ opacity:.95; } 100%{ transform:translate(10px,-14px) scale(1.25); opacity:0; } }
+.ps-kapal-jalan{ animation:ps-kapal-jalan 14s ease-in-out infinite alternate; }
+@keyframes ps-kapal-jalan{ from{ transform:translateX(-40px); } to{ transform:translateX(50px); } }
+.ps-kapal-ayun{ transform-box:fill-box; transform-origin:center bottom; animation:ps-ayun 3s ease-in-out infinite; }
+@keyframes ps-ayun{ 0%,100%{ transform:translateY(0) rotate(-1deg); } 50%{ transform:translateY(3px) rotate(1deg); } }
+.ps-truk{ animation:ps-truk 6s ease-in-out infinite; }
+@keyframes ps-truk{ 0%{ transform:translateX(-14px); } 45%,55%{ transform:translateX(22px); } 100%{ transform:translateX(-14px); } }
+.posisi-batang{ display:block; height:100%; transform-origin:left; animation:ps-tumbuh .7s ease-out both; }
+@keyframes ps-tumbuh{ from{ transform:scaleX(0); } to{ transform:scaleX(1); } }
+@media (prefers-reduced-motion: reduce){ .ps-awan,.ps-ombak,.ps-asap circle,.ps-kapal-jalan,.ps-kapal-ayun,.ps-truk,.posisi-batang{ animation:none; } }
