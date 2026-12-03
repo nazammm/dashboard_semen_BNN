@@ -5,6 +5,7 @@ import Layout from './components/Layout';
 import { PageSkeleton, ErrorBox } from './components/ui';
 import Login from './pages/Login';
 import ErrorBoundary from './components/ErrorBoundary';
+import { IZIN_HALAMAN } from './lib/pages';
 
 const pages: Record<string, ComponentType> = {
   overview: lazy(() => import('./pages/Overview')),
@@ -19,14 +20,19 @@ const pages: Record<string, ComponentType> = {
   'kelola-akses': lazy(() => import('./pages/KelolaAkses')),
   'sell-in-bnn': lazy(() => import('./pages/SellInBnn')),
   // Pesanan ke pabrik / toko sekarang tab di Logistik (izin halamannya tetap sendiri-sendiri)
-  'outstanding-do': () => <Navigate to="/lacak?tab=pabrik" replace />,
-  'os-do-toko': () => <Navigate to="/lacak?tab=toko" replace />,
+  'outstanding-do': () => <Navigate to="/logistik-pabrik?tab=pabrik" replace />,
+  'os-do-toko': () => <Navigate to="/logistik-toko?tab=toko" replace />,
   lacak: lazy(() => import('./pages/Lacak')),
-  'harga-produk': lazy(() => import('./pages/HargaProduk')),
-  'efektivitas': lazy(() => import('./pages/Efektivitas')),
+  'logistik-pabrik': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="pabrik" /> }))),
+  'logistik-kapal': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="kapal" /> }))),
+  'logistik-stok': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="stok" /> }))),
+  'logistik-toko': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="toko" /> }))),
+  'logistik-biaya': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="biaya" /> }))),
+  'harga-produk': () => <Navigate to="/logistik-biaya?tab=harga" replace />,
+  'efektivitas': () => <Navigate to="/logistik-biaya?tab=efektivitas" replace />,
   'sell-out-bnn': lazy(() => import('./pages/SellOutBnn')),
-  stock: () => <Navigate to="/lacak?tab=stok" replace />,
-  'ongkos-kirim': lazy(() => import('./pages/OngkosKirim')),
+  stock: () => <Navigate to="/logistik-stok" replace />,
+  'ongkos-kirim': () => <Navigate to="/logistik-biaya?tab=ongkos" replace />,
   'tanya-data': lazy(() => import('./pages/TanyaData')),
   'kelola-data': lazy(() => import('./pages/KelolaData')),
 };
@@ -42,7 +48,7 @@ function Guard() {
 function PageGate({ id }: { id: string }) {
   const { session, pageAllowed } = useAuth();
   if (!session) return null;
-  const boleh = id === 'lacak' ? ['lacak', 'outstanding-do', 'os-do-toko', 'ongkos-kirim', 'efektivitas', 'harga-produk'].some(pageAllowed) : pageAllowed(id);
+  const boleh = (IZIN_HALAMAN[id] || [id]).some(pageAllowed);
   if (!boleh) {
     const home = ROLE_HOME[session.role].slice(1);
     const target = pageAllowed(home) ? home : ['overview', 'beranda'].find(p => pageAllowed(p)) ?? null;

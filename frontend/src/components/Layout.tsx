@@ -4,7 +4,7 @@ import { useAuth } from '../lib/auth';
 import { logActivity } from '../lib/api';
 import { ROLE_LABEL } from '../lib/format';
 import { DataStatusPanel } from './DataStatus';
-import { MENU, PAGE_LABEL, menuDari, type MenuItem } from '../lib/pages';
+import { IZIN_HALAMAN, MENU, PAGE_LABEL, menuDari, type MenuItem } from '../lib/pages';
 
 function Icon({ d }: { d: string }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="w-[17px] h-[17px] shrink-0 opacity-85" dangerouslySetInnerHTML={{ __html: d }} />;
@@ -15,14 +15,14 @@ export default function Layout() {
   const loc = useLocation();
 
   // menu tampil kalau minimal satu tab-nya boleh dibuka; tautan = tab pertama yang boleh
-  const tabBoleh = (m: MenuItem) => m.tabs.filter(t => pageAllowed(t.id) || (t.id === 'lacak' && pageAllowed('stock')));
+  const tabBoleh = (m: MenuItem) => m.tabs.filter(t => (IZIN_HALAMAN[t.id] || [t.id]).some(pageAllowed));
   const groups = MENU.map(g => ({ ...g, items: g.items.filter(m => tabBoleh(m).length) })).filter(g => g.items.length);
   const mobItems = groups.flatMap(g => g.items);
   const ke = (m: MenuItem) => { const t = tabBoleh(m)[0]; return t.to || '/' + t.id; };
 
   // catat page_view + judul tab + scroll ke atas
   const pageId = loc.pathname.replace(/^\/+|\/+$/g, '') || 'overview';
-  const menuAktif = menuDari({ 'toko-detail': 'beranda', 'transaksi-detail': 'beranda', stock: 'lacak' }[pageId] || pageId);
+  const menuAktif = menuDari({ 'toko-detail': 'beranda', 'transaksi-detail': 'beranda', stock: 'logistik-stok' }[pageId] || pageId);
   const tabHub = menuAktif && !menuAktif.dalam ? tabBoleh(menuAktif) : [];
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
