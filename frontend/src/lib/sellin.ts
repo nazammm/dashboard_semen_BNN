@@ -252,7 +252,10 @@ export class SellinCollector implements RowCollector<SellinParseResult> {
   private tons: number[] = [];                                  // ton per baris tersimpan (untuk ringkasan per bulan)
   private dates = new DateOrderDetector();
   private recheck: [number, number, string][] = [];             // [baris, kolom, teks] tanggal yang bisa dibaca dua arah
+  private salahJenis: string | null = null;
   constructor(private order?: DateOrder | null) {}
+
+  info(label: string, value: string) { this.salahJenis ??= cekJenisTiro(label, value, 'Pengiriman'); }
 
   header(cells: unknown[]) {
     const { cols, missing } = mapHeaders(cells);
@@ -319,6 +322,7 @@ export class SellinCollector implements RowCollector<SellinParseResult> {
   }
 
   result(): SellinParseResult {
+    if (this.salahJenis) return { ok: false, error: this.salahJenis, rows: [], stats: this.stats };
     if (this.missing.length) return { ok: false, error: 'Kolom wajib tidak ditemukan di baris judul.', missing: this.missing, rows: [], stats: this.stats };
     if (!this.cols.length) return { ok: false, error: 'Baris judul tidak ditemukan.', rows: [], stats: this.stats };
     // urutan tanggal diputuskan dari seluruh kolom, lalu tanggal yang bisa dibaca dua arah dihitung ulang
@@ -391,6 +395,24 @@ export interface RowCollector<R> {
   header(cells: unknown[]): boolean; push(cells: unknown[], rowNumber: number): void; result(): R;
   /** File TXT mentah ERP (berpemisah "|"): angka memakai titik desimal, "100.000" = 100 (bukan seratus ribu). */
   angkaErp?: boolean;
+  /** Baris keterangan di atas tabel (mis. "Tipe Pencarian : Tanggal Pengiriman" di export Laporan Transaksi TIRO). */
+  info?(label: string, value: string): void;
+}
+
+/** Baris "Label | : Nilai" di atas tabel laporan → kirim ke collector. */
+function infoBaris<R>(col: RowCollector<R>, cells: unknown[]) {
+  if (!col.info) return;
+  const isi = cells.map(x => String(x ?? '').trim()).filter(Boolean);
+  if (isi.length === 2 && isi[1].startsWith(':')) col.info(isi[0], isi[1].replace(/^:\s*/, ''));
+}
+
+/** Export Laporan Transaksi TIRO: "Tipe Pencarian" menentukan jenis file (Pengiriman = Sell In, Tanggal Pemesanan = OS DO). */
+export function cekJenisTiro(label: string, value: string, harus: 'Pengiriman' | 'Pemesanan'): string | null {
+  if (!/^tipe pencarian$/i.test(label)) return null;
+  const pemesanan = /pemesanan/i.test(value), pengiriman = /pengiriman/i.test(value);
+  if (harus === 'Pengiriman' && pemesanan) return 'File ini Laporan Transaksi TIRO per Tanggal Pemesanan, itu untuk Outstanding DO. Sell In memakai laporan per Tanggal Pengiriman.';
+  if (harus === 'Pemesanan' && pengiriman && !pemesanan) return 'File ini Laporan Transaksi TIRO per Tanggal Pengiriman, itu untuk Sell In. Outstanding DO memakai laporan per Tanggal Pemesanan.';
+  return null;
 }
 
 export function parseSellinText(text: string): SellinParseResult { return parseTextWith(text, new SellinCollector()); }
@@ -406,6 +428,7 @@ export function parseTextWith<R>(text: string, col: RowCollector<R>): R {
       if (cells.every(x => x.trim() === '')) return;        // baris kosong di atas judul
       if (pertama === null) pertama = cells;
       coba++;
+      infoBaris(col, cells);
       if (col.header(cells)) { headerDone = true; return; } // judul lengkap ditemukan
       if (coba >= 25) { col.header(pertama); headerDone = true; }   // menyerah: pakai baris pertama agar pesan "kolom kurang" muncul
       return;                                               // baris di atas judul (laporan/judul laporan) dilewati
@@ -482,6 +505,10 @@ function parseSharedStrings(xml: string): string[] {
   return out;
 }
 
+/** Hapus awalan namespace di nama elemen (<x:row> → <row>): export TIRO memakai SpreadsheetML berawalan "x:". */
+const reNsPrefix = /<(\/?)[A-Za-z][\w.-]*:(?=[A-Za-z])/g;
+const tanpaNs = (t: string) => (t.indexOf(':') < 0 ? t : t.replace(reNsPrefix, '<$1'));
+
 const colIndex = (ref: string) => { let n = 0; for (let i = 0; i < ref.length; i++) { const c = ref.charCodeAt(i); if (c < 65 || c > 90) break; n = n * 26 + (c - 64); } return n - 1; };
 
 /** Cari sheet pertama dari workbook.xml + relasinya; cadangan: xl/worksheets/sheet1.xml. */
@@ -490,7 +517,7 @@ async function firstSheetName(buf: Uint8Array, entries: ZipEntry[]) {
   try {
     const wb = byName.get('xl/workbook.xml'), rels = byName.get('xl/_rels/workbook.xml.rels');
     if (wb && rels) {
-      const wbx = await entryText(buf, wb), rx = await entryText(buf, rels);
+      const wbx = tanpaNs(await entryText(buf, wb)), rx = tanpaNs(await entryText(buf, rels));
       const rid = /<sheet\b[^>]*\br:id="([^"]+)"/.exec(wbx)?.[1];
       const target = rid ? new RegExp(`<Relationship\\b[^>]*Id="${rid}"[^>]*Target="([^"]+)"`).exec(rx)?.[1]
         ?? new RegExp(`<Relationship\\b[^>]*Target="([^"]+)"[^>]*Id="${rid}"`).exec(rx)?.[1] : undefined;
@@ -517,10 +544,12 @@ export async function parseXlsxWith<R>(data: ArrayBuffer, col: RowCollector<R>, 
   const entries = readZipEntries(buf);
   const byName = new Map(entries.map(e => [e.name, e]));
   const ssEntry = byName.get('xl/sharedStrings.xml');
-  const shared = ssEntry ? parseSharedStrings(await entryText(buf, ssEntry)) : [];
+  const shared = ssEntry ? parseSharedStrings(tanpaNs(await entryText(buf, ssEntry))) : [];
   const sheetEntry = byName.get(await firstSheetName(buf, entries))!;
 
-  let headerDone = false, rowNo = 0;
+  // Baris judul dicari (export TIRO "Laporan Transaksi" punya 8 baris keterangan di atas tabel), sama seperti file teks.
+  let headerDone = false, rowNo = 0, coba = 0;
+  let pertama: unknown[] | null = null;
   let readBytes = 0, lastReport = 0;
   const reader = entryStream(buf, sheetEntry, n => {
     readBytes += n;
@@ -564,7 +593,12 @@ export async function parseXlsxWith<R>(data: ArrayBuffer, col: RowCollector<R>, 
     }
     if (!headerDone) {
       if (!cells.some(x => x != null && String(x).trim() !== '')) return;
-      headerDone = true; col.header(cells); return;
+      if (pertama === null) pertama = cells;
+      coba++;
+      infoBaris(col, cells);
+      if (col.header(cells)) { headerDone = true; return; }
+      if (coba >= 25) { col.header(pertama); headerDone = true; }
+      return;
     }
     col.push(cells, rowNo);
   };
@@ -572,7 +606,7 @@ export async function parseXlsxWith<R>(data: ArrayBuffer, col: RowCollector<R>, 
   let buffer = '';
   for (;;) {
     const { done, value } = await reader.read();
-    if (value) buffer += value;
+    if (value) buffer = tanpaNs(buffer + value);
     // proses semua baris yang sudah lengkap di buffer
     let consumed = 0;
     reRowStart.lastIndex = 0;

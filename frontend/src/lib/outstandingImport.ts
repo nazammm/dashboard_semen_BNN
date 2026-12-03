@@ -7,7 +7,7 @@
    Murni (tanpa DOM) supaya bisa jalan di Web Worker dan diuji di Node.
 ============================================================================ */
 import {
-  DateOrderDetector, isAmbiguousDate, isMortar, kgPerZak, normHeader, passesRule, toISODate, toNumber,
+  cekJenisTiro, DateOrderDetector, isAmbiguousDate, isMortar, kgPerZak, normHeader, passesRule, toISODate, toNumber,
   type DateOrder, type DateOrderInfo, type RowCollector,
 } from './sellin';
 
@@ -140,8 +140,12 @@ export class PoCollector implements RowCollector<PoParseResult> {
     st.rowsUsed++;
   }
 
+  private salahJenis: string | null = null;
+  info(label: string, value: string) { this.salahJenis ??= cekJenisTiro(label, value, 'Pemesanan'); }
+
   result(): PoParseResult {
     const st = this.stats;
+    if (this.salahJenis) return { ok: false, error: this.salahJenis, rows: [], stats: st };
     if (this.missing.length) return { ok: false, error: 'Kolom wajib tidak ditemukan di baris judul.', missing: this.missing, rows: [], stats: st };
     if (!this.cols.length) return { ok: false, error: 'Baris judul tidak ditemukan.', rows: [], stats: st };
     const info = st.dateOrder = this.dates.decide(this.order);
