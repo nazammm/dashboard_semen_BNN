@@ -24,15 +24,7 @@ export function OutstandingUpload({ onChanged }: { onChanged: () => void }) {
     const { res, source, name } = phase;
     const ok = await imp.save('admin/outstanding', res.rows,
       { source, file_name: source === 'file' ? name : null, date_from: res.stats.dateFrom, date_to: res.stats.dateTo, rows_read: res.stats.rowsRead });
-    if (ok) {
-      // order mortar / thinbed: disimpan terpisah, hanya untuk mencocokkan Rekap DO (tidak masuk angka OS DO semen)
-      try {
-        await adminApi('POST', 'admin/outstanding/mortar', { date_from: res.stats.dateFrom, date_to: res.stats.dateTo, rows: res.mortar ?? [] });
-      } catch (e) {
-        imp.setError('OS DO semen tersimpan, tetapi order mortar gagal disimpan: ' + (e instanceof Error ? e.message : String(e)));
-      }
-      setRound(r => r + 1); onChanged();
-    }
+    if (ok) { setRound(r => r + 1); onChanged(); }
   };
 
   return (
@@ -103,7 +95,7 @@ function OutstandingPreview({ phase, onSave, onCancel, onDateOrder }: {
           <div className="card-title">Tidak dipakai</div>
           <div className="upl-fact">{fmt(skipped)}</div>
           <div className="upl-sub">
-            {[st.skippedTokoProject && `${fmt(st.skippedTokoProject)} toko/project`, st.skippedMortar && `${fmt(st.skippedMortar)} mortar/thinbed (disimpan terpisah untuk Rekap DO)`, st.skippedOther && `${fmt(st.skippedOther)} tipe lain`].filter(Boolean).join(' · ') || 'Semua baris memenuhi aturan'}
+            {[st.skippedTokoProject && `${fmt(st.skippedTokoProject)} toko/project`, st.skippedMortar && `${fmt(st.skippedMortar)} mortar/thinbed`, st.skippedOther && `${fmt(st.skippedOther)} tipe lain`].filter(Boolean).join(' · ') || 'Semua baris memenuhi aturan'}
           </div>
         </div>
       </div>

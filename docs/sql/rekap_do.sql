@@ -38,7 +38,8 @@ begin
     nullif(btrim(x->>'no_order'), ''), nullif(nullif(btrim(x->>'ket'), ''), '-'), nullif(nullif(btrim(x->>'bnn'), ''), '-'), nullif(nullif(btrim(x->>'pr'), ''), '-'),
     nullif(nullif(btrim(x->>'po'), ''), '-'), nullif(nullif(btrim(x->>'sdo'), ''), '-'), nullif(nullif(btrim(x->>'mdo'), ''), '-'),
     case when x->>'bulan' ~ '^[0-9]+$' then (x->>'bulan')::int end, nullif(btrim(x->>'status'), ''), nullif(x->>'warna', ''), nullif(btrim(x->>'status_admin'), '')
-  from json_array_elements(p_rows) x;
+  from json_array_elements(p_rows) x
+  where sementrack.rekapdo_produk_ok(x->>'tipe');
   get diagnostics v_new = row_count;
   insert into sementrack.kelola_log (dataset, aksi, created_by, source, file_name, date_from, date_to, rows_read, rows_saved, rows_deleted, status, finished_at)
   values ('rekapdo', 'upload', p_user, 'file', p_file, (select min(r.tgl_do) from sementrack.rekap_do r where r.tahun = p_tahun),
@@ -48,63 +49,29 @@ begin
     (select max(r.tgl_do) from sementrack.rekap_do r where r.tahun = p_tahun);
 end $f$;
 
--- order mortar / thinbed (TR-30, TR-15) dari file OS DO TIRO: tidak masuk angka OS DO semen, hanya untuk mencocokkan Rekap DO
-create table if not exists sementrack.sellin_po_mortar (
-  distributor text not null, order_no text not null, tipe_produk text not null, tanggal_order date not null, estimasi_kirim date, kirim_terakhir date,
-  status_order text not null, alasan_reject text, asal_pengiriman text, tipe_pesanan text, loco_franco text,
-  order_qty numeric not null default 0, delivery_qty numeric not null default 0, kg numeric not null default 40,
-  sdo_awal text, sdo_akhir text, sdo_jumlah int not null default 0, truk_jumlah int not null default 0, kirim_pertama date,
-  diunggah timestamp not null default now(), primary key (distributor, order_no, tipe_produk)
-);
-create index if not exists sellin_po_mortar_tgl_idx on sementrack.sellin_po_mortar (tanggal_order);
+-- hanya semen CMT001/CMT002 (PCC 50/40), RJW003/RJW004 (Rajawali 50/40) dan CWC (semen putih) yang dibaca dari Rekap;
+-- mortar (TR-30/TR-15), Type II/V, OPC, bigbag tidak ada di data TIRO yang dipakai
+create or replace function sementrack.rekapdo_produk_ok(p_tipe text) returns boolean
+language sql immutable as $$
+  select p_tipe is null or regexp_replace(upper(btrim(p_tipe)), '\s*KG$', '') in
+    ('PCC', 'PCC 50', 'PCC 40', 'PCC RAJAWALI', 'PCC RAJAWALI 50', 'PCC RAJAWALI 40', 'RAJAWALI', 'RAJAWALI 50', 'RAJAWALI 40',
+     'WC', 'WC 40', 'CWC', 'CWC 40', 'WHITE CEMENT', 'WHITE CEMENT 40')
+$$;
+drop function if exists sementrack.sellin_po_mortar_simpan(date, date, jsonb);
+drop view if exists sementrack.v_tiro_order cascade;
+drop table if exists sementrack.sellin_po_mortar;
 
-create or replace function sementrack.sellin_po_mortar_simpan(p_from date, p_to date, p_rows jsonb)
-returns table(rows_saved int, rows_deleted int)
-language plpgsql security definer set search_path to 'sementrack', 'public', 'pg_temp' as $f$
-declare v_old int := 0; v_new int := 0;
-begin
-  if jsonb_typeof(p_rows) <> 'array' then raise exception 'Baris mortar tidak valid' using errcode = '22023'; end if;
-  if p_from is not null and p_to is not null then
-    delete from sementrack.sellin_po_mortar m where m.tanggal_order between p_from and p_to; get diagnostics v_old = row_count;
-  end if;
-  insert into sementrack.sellin_po_mortar as m (distributor, order_no, tipe_produk, tanggal_order, estimasi_kirim, kirim_terakhir, status_order, alasan_reject,
-    asal_pengiriman, tipe_pesanan, loco_franco, order_qty, delivery_qty, kg, sdo_awal, sdo_akhir, sdo_jumlah, truk_jumlah, kirim_pertama)
-  select x.distributor, x.order_no, x.tipe_produk, x.tanggal_order, x.estimasi_kirim, x.kirim_terakhir, x.status_order, x.alasan_reject,
-    x.asal_pengiriman, x.tipe_pesanan, x.loco_franco, coalesce(x.order_qty, 0), coalesce(x.delivery_qty, 0), coalesce(x.kg, 40),
-    x.sdo_awal, x.sdo_akhir, coalesce(x.sdo_jumlah, 0), coalesce(x.truk_jumlah, 0), x.kirim_pertama
-  from jsonb_to_recordset(p_rows) as x(distributor text, order_no text, tipe_produk text, tanggal_order date, estimasi_kirim date, kirim_terakhir date,
-    status_order text, alasan_reject text, asal_pengiriman text, tipe_pesanan text, loco_franco text, order_qty numeric, delivery_qty numeric, kg numeric,
-    sdo_awal text, sdo_akhir text, sdo_jumlah int, truk_jumlah int, kirim_pertama date)
-  where x.distributor is not null and x.order_no is not null and x.tanggal_order is not null
-  on conflict (distributor, order_no, tipe_produk) do update set tanggal_order = excluded.tanggal_order, estimasi_kirim = excluded.estimasi_kirim,
-    kirim_terakhir = excluded.kirim_terakhir, status_order = excluded.status_order, alasan_reject = excluded.alasan_reject,
-    asal_pengiriman = excluded.asal_pengiriman, tipe_pesanan = excluded.tipe_pesanan, loco_franco = excluded.loco_franco, order_qty = excluded.order_qty,
-    delivery_qty = excluded.delivery_qty, kg = excluded.kg, sdo_awal = excluded.sdo_awal, sdo_akhir = excluded.sdo_akhir, sdo_jumlah = excluded.sdo_jumlah,
-    truk_jumlah = excluded.truk_jumlah, kirim_pertama = excluded.kirim_pertama, diunggah = now();
-  get diagnostics v_new = row_count;
-  perform sementrack.rekapdo_hitung();
-  return query select v_new, v_old;
-end $f$;
-
-drop view if exists sementrack.v_tiro_order;
 create view sementrack.v_tiro_order as
-with p as (
-  select p.distributor, p.order_no, p.tanggal_order, p.estimasi_kirim, p.kirim_terakhir, p.status_order, p.alasan_reject, p.asal_pengiriman, p.tipe_pesanan,
-         p.loco_franco, p.order_qty, p.delivery_qty, sementrack.sellin_kg(p.tipe_produk) as kg, u.posisi, 0 as mortar
-  from sementrack.sellin_po p join sementrack.sellin_po_upload u on u.id = p.upload_id
-  union all
-  select m.distributor, m.order_no, m.tanggal_order, m.estimasi_kirim, m.kirim_terakhir, m.status_order, m.alasan_reject, m.asal_pengiriman, m.tipe_pesanan,
-         m.loco_franco, m.order_qty, m.delivery_qty, m.kg, null::date, 1
-  from sementrack.sellin_po_mortar m)
 select split_part(p.distributor, ' - ', 1) as kode, split_part(p.order_no, ' - ', 1) as order_no,
        min(p.tanggal_order) as tanggal_order, max(p.estimasi_kirim) as estimasi_kirim, max(p.kirim_terakhir) as kirim_terakhir,
-       round(sum(case when p.status_order <> 'Reject' then p.order_qty * p.kg / 1000 else 0 end), 3) as ton_order,
-       round(sum(coalesce(p.delivery_qty, 0) * p.kg / 1000), 3) as ton_kirim,
-       round(sum(case when p.status_order = 'Reject' then p.order_qty * p.kg / 1000 else 0 end), 3) as ton_tolak,
+       round(sum(case when p.status_order <> 'Reject' then p.order_qty * sementrack.sellin_kg(p.tipe_produk) / 1000 else 0 end), 3) as ton_order,
+       round(sum(coalesce(p.delivery_qty, 0) * sementrack.sellin_kg(p.tipe_produk) / 1000), 3) as ton_kirim,
+       round(sum(case when p.status_order = 'Reject' then p.order_qty * sementrack.sellin_kg(p.tipe_produk) / 1000 else 0 end), 3) as ton_tolak,
        max(case when p.status_order = 'Not Verified' then 1 else 0 end) as ada_belum_verifikasi,
        max(p.alasan_reject) as alasan_tolak, max(p.asal_pengiriman) as asal, max(p.tipe_pesanan) as tipe_pesanan, max(p.loco_franco) as loco_franco,
-       count(*)::int as baris, max(p.posisi) as posisi, max(p.mortar) as mortar
-from p group by 1, 2;
+       count(*)::int as baris, max(u.posisi) as posisi
+from sementrack.sellin_po p join sementrack.sellin_po_upload u on u.id = p.upload_id
+group by 1, 2;
 
 create table if not exists sementrack.rekap_do_tiro (
   tahun int not null, jenis text not null, baris int not null, tiro_kode text, tiro_tanggal date, estimasi_kirim date, kirim_terakhir date,
@@ -114,9 +81,11 @@ create table if not exists sementrack.rekap_do_tiro (
 );
 alter table sementrack.rekap_do_tiro add column if not exists sdo_awal text, add column if not exists sdo_akhir text, add column if not exists sdo_jumlah int,
   add column if not exists truk_jumlah int, add column if not exists kirim_pertama date, add column if not exists kirim_ton numeric;
--- pencocokan lebih teliti: akun TIRO lain, saran no. order (salah ketik), baris dobel, sumber Sell In, order mortar
+-- pencocokan lebih teliti: akun TIRO lain, saran no. order (salah ketik), baris dobel, sumber Sell In
 alter table sementrack.rekap_do_tiro add column if not exists kode_wilayah text, add column if not exists akun_lain int, add column if not exists dobel int,
-  add column if not exists saran_order text, add column if not exists mortar int, add column if not exists sumber text;
+  add column if not exists saran_order text, add column if not exists sumber text;
+drop view if exists sementrack.v_rekap_do;
+alter table sementrack.rekap_do_tiro drop column if exists mortar;
 
 create or replace function sementrack.rekapdo_hitung() returns void
 language plpgsql security definer set search_path to 'sementrack', 'public', 'pg_temp' set jit to off as $f$
@@ -142,7 +111,7 @@ begin
     where r.wilayah is not null group by r.wilayah, t.kode) x
   where rn = 1 and n >= 3 and n * 2 > tot;
 
-  -- SDO yang sudah keluar per order: Sell In TIRO + order mortar
+  -- SDO yang sudah keluar per order (Sell In TIRO)
   drop table if exists rdo_s;
   create temp table rdo_s on commit drop as
     select x.kode, x.o, min(x.sdo_awal) sdo_awal, max(x.sdo_akhir) sdo_akhir, sum(x.sdo_jumlah)::int sdo_jumlah, sum(x.truk_jumlah)::int truk_jumlah,
@@ -151,10 +120,7 @@ begin
                  count(distinct b.sdo)::int sdo_jumlah, count(distinct b.nomor_truk)::int truk_jumlah, min(b.tanggal) kirim_pertama, sum(b.ton) kirim_ton,
                  min(b.tanggal_order) tgl_order
           from sementrack.sellin_bnn b where b.sdo is not null and split_part(b.order_no, ' - ', 1) in (select no_order from sementrack.rekap_do) group by 1, 2
-          union all
-          select split_part(m.distributor, ' - ', 1), split_part(m.order_no, ' - ', 1), m.sdo_awal, m.sdo_akhir, m.sdo_jumlah, m.truk_jumlah, m.kirim_pertama,
-                 round(m.delivery_qty * m.kg / 1000, 3), m.tanggal_order
-          from sementrack.sellin_po_mortar m where m.sdo_jumlah > 0 and split_part(m.order_no, ' - ', 1) in (select no_order from sementrack.rekap_do)) x
+    ) x
     group by 1, 2;
   create index on rdo_s (o);
   analyze rdo_s;
@@ -162,7 +128,7 @@ begin
   delete from sementrack.rekap_do_tiro;
   insert into sementrack.rekap_do_tiro (tahun, jenis, baris, tiro_kode, tiro_tanggal, estimasi_kirim, kirim_terakhir, tiro_ton, tiro_kirim, tiro_tolak,
     alasan_tolak, tiro_asal, tiro_posisi, status_tiro, ton_order_rekap, selisih_ton, erp_kapal, erp_sdo, erp_ton, erp_ton_grr, kapal_beda,
-    sdo_awal, sdo_akhir, sdo_jumlah, truk_jumlah, kirim_pertama, kirim_ton, kode_wilayah, akun_lain, dobel, saran_order, mortar, sumber)
+    sdo_awal, sdo_akhir, sdo_jumlah, truk_jumlah, kirim_pertama, kirim_ton, kode_wilayah, akun_lain, dobel, saran_order, sumber)
   with r0 as (select r.*, coalesce(w.tiro_kode, wa.tiro_kode) kode,
                 case when coalesce(r.status, '') <> 'CANCEL' and r.no_order is not null
                      then row_number() over (partition by r.tahun, r.jenis, r.no_order, r.tgl_do, r.ton, coalesce(r.semen, ''), coalesce(r.kapal, ''), coalesce(r.wilayah, '')
@@ -173,7 +139,7 @@ begin
   -- order TIRO: utamakan akun wilayahnya; akun lain hanya kalau nomor, tanggal DAN ton sama
   -- (nomor order TIRO berurut per akun, jadi nomor yang sama di akun lain sering ada di awal bulan)
   r1 as (select r0.*, t.kode t_kode, t.order_no t_order, t.tanggal_order, t.estimasi_kirim, t.kirim_terakhir, t.ton_order, t.ton_kirim, t.ton_tolak,
-                t.alasan_tolak, t.asal, t.ada_belum_verifikasi, t.mortar
+                t.alasan_tolak, t.asal, t.ada_belum_verifikasi
          from r0 left join lateral (
            select t.* from rdo_t t
            where t.order_no = r0.no_order
@@ -220,7 +186,7 @@ begin
           and upper(replace(replace(po.kapal, ',KM', ''), ' ', '')) <> upper(replace(replace(r.kapal, ',KM', ''), ' ', '')) then 1 else 0 end,
     sx.sdo_awal, sx.sdo_akhir, sx.sdo_jumlah, sx.truk_jumlah, sx.kirim_pertama, sx.kirim_ton,
     r.kode, case when r.kode is not null and coalesce(r.t_kode, sx.kode) is not null and coalesce(r.t_kode, sx.kode) <> r.kode then 1 else 0 end,
-    case when r.pakai_unik and r.rn > 1 then 1 else 0 end, sg.order_no, coalesce(r.mortar, 0),
+    case when r.pakai_unik and r.rn > 1 then 1 else 0 end, sg.order_no,
     case when r.t_order is not null then 'OS DO' when sx.o is not null then 'Sell In' end
   from g r
   left join lateral (select sd.* from rdo_s sd
@@ -248,6 +214,7 @@ select r.tahun, r.jenis, r.baris, r.tgl_do, r.daerah, r.wilayah, r.nama_do, r.ke
        coalesce(x.status_tiro, 'Belum dicocokkan') as status_tiro, x.ton_order_rekap, x.selisih_ton,
        x.erp_kapal, x.erp_sdo, x.erp_ton, x.erp_ton_grr, coalesce(x.kapal_beda, 0) as kapal_beda,
        x.sdo_awal, x.sdo_akhir, x.sdo_jumlah, x.truk_jumlah, x.kirim_pertama, x.kirim_ton,
-       x.kode_wilayah, coalesce(x.akun_lain, 0) as akun_lain, coalesce(x.dobel, 0) as dobel, x.saran_order, coalesce(x.mortar, 0) as mortar, x.sumber
+       x.kode_wilayah, coalesce(x.akun_lain, 0) as akun_lain, coalesce(x.dobel, 0) as dobel, x.saran_order, x.sumber
 from sementrack.rekap_do r left join sementrack.rekap_do_tiro x on x.tahun = r.tahun and x.jenis = r.jenis and x.baris = r.baris;
+delete from sementrack.rekap_do where not sementrack.rekapdo_produk_ok(tipe);
 select sementrack.rekapdo_hitung();

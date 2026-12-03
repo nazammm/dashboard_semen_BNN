@@ -39,10 +39,7 @@ function masalah(r: Row): string[] {
   const m: string[] = [];
   if (r.status === 'CANCEL') return m;
   if (adminAktif(r)) m.push(String(r.status_admin));
-  if (r.status_tiro === 'Belum ada di TIRO') {
-    if (/^TR/i.test(String(r.tipe ?? ''))) m.push('Order mortar belum terbaca: unggah ulang file OS DO TIRO');
-    else m.push('No. order tidak ada di TIRO' + (r.saran_order ? `, mungkin maksudnya ${r.saran_order}` : ''));
-  }
+  if (r.status_tiro === 'Belum ada di TIRO') m.push('No. order tidak ada di TIRO' + (r.saran_order ? `, mungkin maksudnya ${r.saran_order}` : ''));
   if (n(r.dobel) === 1) m.push('Baris dobel: order & ton yang sama sudah ada di baris lain');
   if (n(r.akun_lain) === 1) m.push(`Order ada di akun TIRO ${r.tiro_kode}, bukan ${r.kode_wilayah}`);
   if (r.status_tiro === 'Ditolak ITP') m.push('Ditolak ITP' + (r.alasan_tolak ? `: ${r.alasan_tolak}` : ''));
@@ -133,7 +130,7 @@ export default function RekapDo() {
         </div>
         <p className="text-[12px] text-faint mt-2">
           Rekap DO Harian dibaca otomatis {diunggah ? `(terakhir ${fmtDate(diunggah.slice(0, 10))} ${diunggah.slice(11, 16)})` : ''} · status TIRO dari OS DO TIRO posisi {posisiTiro ? fmtDate(posisiTiro) : '–'}.
-          Satu no. order TIRO bisa beberapa baris Rekap; ton dibandingkan per order.
+          Hanya PCC 50/40, Rajawali 50/40 dan semen putih (mortar, OPC, bigbag tidak dibaca). Satu no. order TIRO bisa beberapa baris Rekap; ton dibandingkan per order.
         </p>
       </div>
 
