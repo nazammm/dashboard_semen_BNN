@@ -573,6 +573,8 @@ async function handleSellin(req, res, url, p, m) {
     }
     if (p === '/admin/sellin/commit') {
       const r = await one('EXEC sementrack.sellin_bnn_commit @p1', [scalar(b.upload_id)]);
+      // Rekap DO (42_rekap_do.sql): SDO / kiriman dari Sell In ikut diperbarui
+      try { await q('EXEC sementrack.rekapdo_hitung'); } catch (e) { logDbError('rekapdo_hitung', e); }
       cache.clear(); return send(res, 200, r);
     }
     if (p === '/admin/sellin/abort') { await q('EXEC sementrack.sellin_bnn_abort @p1', [scalar(b.upload_id)]); return send(res, 200, { ok: true }); }

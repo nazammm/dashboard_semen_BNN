@@ -125,6 +125,11 @@ CREATE TABLE sementrack.rekap_do_tiro (
   CONSTRAINT PK_rekap_do_tiro PRIMARY KEY (tahun, jenis, baris)
 );
 GO
+-- SDO dari Sell In TIRO (kolom SDO di file Rekap tidak dipakai: sering tidak diisi admin)
+IF COL_LENGTH(N'sementrack.rekap_do_tiro', N'sdo_jumlah') IS NULL
+  ALTER TABLE sementrack.rekap_do_tiro ADD sdo_awal nvarchar(50) NULL, sdo_akhir nvarchar(50) NULL, sdo_jumlah int NULL, truk_jumlah int NULL,
+    kirim_pertama date NULL, kirim_ton decimal(20,3) NULL;
+GO
 CREATE OR ALTER PROCEDURE sementrack.rekapdo_hitung
 AS
 BEGIN
@@ -134,6 +139,15 @@ BEGIN
   -- order TIRO yang dipakai Rekap saja (satu kali rangkum)
   SELECT t.* INTO #t FROM sementrack.v_tiro_order t
   WHERE EXISTS (SELECT 1 FROM sementrack.rekap_do r WHERE r.no_order = t.order_no);
+  -- SDO yang sudah keluar (Sell In TIRO) per order
+  SELECT x.kode, x.o, MIN(b.sdo) AS sdo_awal, MAX(b.sdo) AS sdo_akhir, COUNT(DISTINCT b.sdo) AS sdo_jumlah, COUNT(DISTINCT b.nomor_truk) AS truk_jumlah,
+         MIN(b.tanggal) AS kirim_pertama, SUM(b.ton) AS kirim_ton
+  INTO #s
+  FROM sementrack.sellin_bnn b
+  CROSS APPLY (SELECT LEFT(b.distributor, CHARINDEX(N' - ', b.distributor + N' - ') - 1) AS kode,
+                      LEFT(b.order_no, CHARINDEX(N' - ', b.order_no + N' - ') - 1) AS o) x
+  WHERE b.sdo IS NOT NULL AND EXISTS (SELECT 1 FROM sementrack.rekap_do r WHERE r.no_order = x.o)
+  GROUP BY x.kode, x.o;
   SELECT r.tahun, r.jenis, r.baris, r.no_order, r.status, r.ton, r.tgl_do, r.kapal, r.po, ISNULL(w.tiro_kode, wa.tiro_kode) AS kode
   INTO #r FROM sementrack.rekap_do r
   LEFT JOIN sementrack.rekapdo_wilayah w ON w.wilayah = r.wilayah
@@ -141,7 +155,8 @@ BEGIN
   BEGIN TRAN;
   DELETE FROM sementrack.rekap_do_tiro;
   INSERT INTO sementrack.rekap_do_tiro (tahun, jenis, baris, tiro_kode, tiro_tanggal, estimasi_kirim, kirim_terakhir, tiro_ton, tiro_kirim, tiro_tolak,
-    alasan_tolak, tiro_asal, tiro_posisi, status_tiro, ton_order_rekap, selisih_ton, erp_kapal, erp_sdo, erp_ton, erp_ton_grr, kapal_beda)
+    alasan_tolak, tiro_asal, tiro_posisi, status_tiro, ton_order_rekap, selisih_ton, erp_kapal, erp_sdo, erp_ton, erp_ton_grr, kapal_beda,
+    sdo_awal, sdo_akhir, sdo_jumlah, truk_jumlah, kirim_pertama, kirim_ton)
   SELECT r.tahun, r.jenis, r.baris, r.kode, t.tanggal_order, t.estimasi_kirim, t.kirim_terakhir, t.ton_order, t.ton_kirim, t.ton_tolak,
          LEFT(t.alasan_tolak, 400), LEFT(t.asal, 200), @posisi,
          CASE WHEN r.status = N'CANCEL' THEN N'Batal'
@@ -159,9 +174,11 @@ BEGIN
               THEN SUM(CASE WHEN ISNULL(r.status, N'') <> N'CANCEL' THEN r.ton END) OVER (PARTITION BY r.kode, r.no_order, r.tahun) - t.ton_order END,
          po.kapal, po.schedule_code, po.ton, po.ton_grr,
          CASE WHEN po.kapal IS NOT NULL AND r.kapal IS NOT NULL
-               AND UPPER(REPLACE(REPLACE(po.kapal, N',KM', N''), N' ', N'')) <> UPPER(REPLACE(REPLACE(r.kapal, N',KM', N''), N' ', N'')) THEN 1 ELSE 0 END
+               AND UPPER(REPLACE(REPLACE(po.kapal, N',KM', N''), N' ', N'')) <> UPPER(REPLACE(REPLACE(r.kapal, N',KM', N''), N' ', N'')) THEN 1 ELSE 0 END,
+         sd.sdo_awal, sd.sdo_akhir, sd.sdo_jumlah, sd.truk_jumlah, sd.kirim_pertama, sd.kirim_ton
   FROM #r r
   LEFT JOIN #t t ON t.kode = r.kode AND t.order_no = r.no_order
+  LEFT JOIN #s sd ON sd.kode = r.kode AND sd.o = r.no_order
   OUTER APPLY (SELECT TOP (1) p.kapal, p.schedule_code, SUM(p.ton) OVER () AS ton, SUM(p.ton_grr) OVER () AS ton_grr
                FROM sementrack.kapal_po p WHERE r.po IS NOT NULL AND p.po_code = r.po) po;
   COMMIT;
@@ -172,7 +189,8 @@ SELECT r.tahun, r.jenis, r.baris, r.tgl_do, r.daerah, r.wilayah, r.nama_do, r.ke
        r.sj, r.kelipatan, r.no_order, r.ket, r.bnn, r.pr, r.po, r.sdo, r.mdo, r.bulan, r.status, r.warna, r.status_admin, r.diunggah,
        x.tiro_kode, x.tiro_tanggal, x.estimasi_kirim, x.kirim_terakhir, x.tiro_ton, x.tiro_kirim, x.tiro_tolak, x.alasan_tolak, x.tiro_asal, x.tiro_posisi,
        ISNULL(x.status_tiro, N'Belum dicocokkan') AS status_tiro, x.ton_order_rekap, x.selisih_ton,
-       x.erp_kapal, x.erp_sdo, x.erp_ton, x.erp_ton_grr, CAST(ISNULL(x.kapal_beda, 0) AS int) AS kapal_beda
+       x.erp_kapal, x.erp_sdo, x.erp_ton, x.erp_ton_grr, CAST(ISNULL(x.kapal_beda, 0) AS int) AS kapal_beda,
+       x.sdo_awal, x.sdo_akhir, x.sdo_jumlah, x.truk_jumlah, x.kirim_pertama, x.kirim_ton
 FROM sementrack.rekap_do r
 LEFT JOIN sementrack.rekap_do_tiro x ON x.tahun = r.tahun AND x.jenis = r.jenis AND x.baris = r.baris;
 GO
