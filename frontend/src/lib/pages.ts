@@ -16,6 +16,7 @@ const ICONS = {
   harga: '<path d="M3.5 12.5 11.5 4.5H19.5V12.5L11.5 20.5Z"/><circle cx="15.5" cy="8.5" r="1.4"/>',
   efek: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8"/>',
   lacak: '<circle cx="5" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 6h7a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h7"/>',
+  kapal: '<path d="M3 15.5h18l-2.2 4H5.2Z"/><path d="M6 15.5V10h12v5.5"/><path d="M12 10V4.5M9 7h6"/>',
   truk: '<path d="M2.5 6.5h11v9h-11z"/><path d="M13.5 9.5h4l3 3.2v2.8h-7"/><circle cx="6.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/>',
 };
 
@@ -65,16 +66,36 @@ export const MENU: { label: string; items: MenuItem[] }[] = [
     { key: 'toko', label: 'Toko', icon: ICONS.daftar, tabs: [{ id: 'beranda', label: 'Penjualan per toko' }, { id: 'daftar-toko', label: 'Daftar toko' }, { id: 'peta-toko', label: 'Peta toko' }] },
     { key: 'sales', label: 'Tim Sales', icon: ICONS.timsales, tabs: [{ id: 'tim-sales', label: 'Tim Sales' }] },
   ] },
-  { label: 'Operasional', items: [
-    { key: 'logistik', label: 'Logistik', icon: ICONS.lacak, dalam: true, tabs: [
-      { id: 'lacak', label: 'Logistik' }, { id: 'outstanding-do', label: 'Pesanan ke pabrik', to: '/lacak?tab=pabrik' }, { id: 'os-do-toko', label: 'Pesanan toko', to: '/lacak?tab=toko' },
-      { id: 'ongkos-kirim', label: 'Ongkos kirim', to: '/lacak?tab=ongkos' }, { id: 'efektivitas', label: 'Efektivitas', to: '/lacak?tab=efektivitas' },
-      { id: 'harga-produk', label: 'Harga produk', to: '/lacak?tab=harga' }] },
+  { label: 'Logistik', items: [
+    { key: 'log-ringkas', label: 'Ringkasan logistik', icon: ICONS.lacak, dalam: true, tabs: [{ id: 'lacak', label: 'Ringkasan logistik' }] },
+    { key: 'log-pabrik', label: 'Order ke pabrik', icon: ICONS.outstanding, dalam: true, tabs: [{ id: 'logistik-pabrik', label: 'Order ke pabrik' }] },
+    { key: 'log-kapal', label: 'Kapal', icon: ICONS.kapal, dalam: true, tabs: [{ id: 'logistik-kapal', label: 'Kapal' }] },
+    { key: 'log-stok', label: 'Stok gudang', icon: ICONS.stock, dalam: true, tabs: [{ id: 'logistik-stok', label: 'Stok gudang' }] },
+    { key: 'log-toko', label: 'Kirim ke toko', icon: ICONS.truk, dalam: true, tabs: [{ id: 'logistik-toko', label: 'Kirim ke toko' }] },
+    { key: 'log-biaya', label: 'Biaya & harga', icon: ICONS.harga, dalam: true, tabs: [{ id: 'logistik-biaya', label: 'Biaya & harga' }] },
   ] },
   { label: '', items: [
     { key: 'pengaturan', label: 'Pengaturan', icon: ICONS.kelola, tabs: [{ id: 'kelola-data', label: 'Kelola data' }, { id: 'kelola-akses', label: 'Akses akun' }, { id: 'interaksi-web', label: 'Interaksi web' }] },
   ] },
 ];
+/**
+ * Halaman Logistik dipisah per bagian (rute sendiri), izinnya tetap memakai id halaman lama di server:
+ * halaman tampil kalau akun boleh membuka salah satu id di daftar.
+ */
+export const IZIN_HALAMAN: Record<string, string[]> = {
+  lacak: ['lacak'],
+  'logistik-pabrik': ['outstanding-do'],
+  'logistik-kapal': ['lacak'],
+  'logistik-stok': ['lacak', 'stock'],
+  'logistik-toko': ['os-do-toko', 'lacak'],
+  'logistik-biaya': ['ongkos-kirim', 'efektivitas', 'harga-produk'],
+};
+/** Bagian Logistik untuk tab lama (?tab=...) supaya tautan lama tetap jalan. */
+export const BAGIAN_TAB: Record<string, string> = {
+  pabrik: 'logistik-pabrik', rekapdo: 'logistik-pabrik', stok: 'logistik-stok', kapal: 'logistik-kapal',
+  toko: 'logistik-toko', rencana: 'logistik-toko', vendor: 'logistik-toko', ongkos: 'logistik-biaya', efektivitas: 'logistik-biaya', harga: 'logistik-biaya',
+};
+export const keLogistik = (tab: string) => `/${BAGIAN_TAB[tab] || 'lacak'}?tab=${tab}`;
 /** Menu tempat sebuah halaman berada. */
 export const menuDari = (id: string) => MENU.flatMap(g => g.items).find(m => m.tabs.some(t => t.id === id));
 
@@ -83,4 +104,6 @@ export const PAGE_LABEL: Record<string, string> = {
   'transaksi-detail': 'Detail Transaksi',
   'toko-detail': 'Detail Toko',
   stock: 'Stok Gudang (pindah ke Logistik)',
+  lacak: 'Ringkasan Logistik',
+  'logistik-pabrik': 'Order ke Pabrik', 'logistik-kapal': 'Kapal', 'logistik-stok': 'Stok Gudang', 'logistik-toko': 'Kirim ke Toko', 'logistik-biaya': 'Biaya & Harga',
 };

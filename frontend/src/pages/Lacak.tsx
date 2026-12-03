@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { BAGIAN_TAB, keLogistik } from '../lib/pages';
 import { DataSource } from '../lib/data';
 import { useAsync, useDocTitle } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
@@ -38,30 +39,6 @@ interface Simpul { kunci: string; judul: string; ton: number; sub: string; perin
 const TAHAP_KAPAL: Record<string, [string, string]> = {
   b_terjadwal: ['Terjadwal', '#B9C1CC'], c_muat: ['Muat', '#E0B84C'], d_berlayar: ['Berlayar', '#2E7D9F'], e_bongkar: ['Bongkar', '#2E7D4F'],
 };
-
-function susunAlur(rows: Row[]): Simpul[] {
-  const per = (t: string) => rows.filter(r => r.tahap === t);
-  const sum = (rs: Row[], k = 'ton') => rs.reduce((a, r) => a + n(r[k]), 0);
-  const pesan = per('pesan'), kirim = per('kirim_pabrik'), kapal = per('kapal'), stok = per('stok'), doToko = per('do_toko'), jual = per('jual_toko');
-  const lewat = sum(pesan, 'ton_lewat'), kapalTelat = sum(kapal, 'ton_lewat'), doLama = sum(doToko, 'ton_lewat');
-  const bulan = (rs: Row[]) => { const t = rs.map(r => tgl(r.tanggal)).sort().pop(); return t ? fmtDate(t).replace(/^\d+\s/, '') : ''; };
-  return [
-    { kunci: 'pesan', judul: 'Pesanan ke pabrik', ton: sum(pesan), sub: `${fmt(sum(pesan, 'jumlah'))} baris order belum terkirim`, ke: 'outstanding-do',
-      peringatan: lewat > 0.5 ? `${fmtTon(lewat)} ton lewat estimasi kirim` : undefined,
-      rincian: pesan.map((r, i) => ({ label: String(r.rincian), ton: n(r.ton), warna: ['#2E7D9F', '#7FB894', '#E0B84C', '#B9C1CC'][i % 4] })) },
-    { kunci: 'kirim', judul: 'Dikirim pabrik', ton: sum(kirim), sub: `${fmt(sum(kirim, 'jumlah'))} pengiriman · ${bulan(kirim)}`, ke: 'sell-in-bnn', aliran: true,
-      rincian: kirim.map((r, i) => ({ label: String(r.rincian), ton: n(r.ton), warna: ['#2E7D4F', '#7FB894', '#B9C1CC'][i % 3] })) },
-    { kunci: 'kapal', judul: 'Di kapal', ton: sum(kapal), sub: `${fmt(sum(kapal, 'jumlah'))} jadwal kapal aktif`, ke: 'lacak?tab=kapal',
-      peringatan: kapalTelat > 0.5 ? `${fmtTon(kapalTelat)} ton lewat perkiraan tiba` : undefined,
-      rincian: Object.entries(TAHAP_KAPAL).map(([k, [l, w]]) => ({ label: l, ton: sum(kapal.filter(r => r.rincian === k)), warna: w })) },
-    { kunci: 'stok', judul: 'Stok gudang', ton: sum(stok), sub: `posisi ${stok[0] ? fmtDate(tgl(stok[0].tanggal)) : '–'}`, ke: 'lacak?tab=stok',
-      rincian: stok.map(r => ({ label: String(r.rincian), ton: n(r.ton), warna: r.rincian === 'STR' ? '#2E7D4F' : r.rincian === 'RJW' ? '#7FB894' : '#B9C1CC' })) },
-    { kunci: 'do', judul: 'DO toko belum dikirim', ton: sum(doToko), sub: `${fmt(sum(doToko, 'jumlah'))} DO`, ke: 'os-do-toko',
-      peringatan: doLama > 0.5 ? `${fmtTon(doLama)} ton lebih dari 7 hari` : undefined },
-    { kunci: 'jual', judul: 'Terjual ke toko', ton: sum(jual), sub: bulan(jual), ke: 'sell-out-bnn', aliran: true,
-      rincian: jual.map((r, i) => ({ label: String(r.rincian), ton: n(r.ton), warna: ['#2E7D4F', '#7FB894', '#2E7D9F', '#E0B84C', '#B9C1CC'][i % 5] })) },
-  ];
-}
 
 function Alur({ simpul }: { simpul: Simpul[] }) {
   const { pageAllowed } = useAuth();
@@ -254,18 +231,27 @@ const CONTOH: [string, string][] = [
    Kolom lacak dokumen di kepala halaman; hasilnya menggantikan isi tab sampai ditutup.
 ============================================================================ */
 const TAB = [
-  { id: 'ringkasan', label: 'Ringkasan', izin: 'lacak', grup: '' },
-  { id: 'pabrik', label: 'Pesanan ke pabrik', izin: 'outstanding-do', grup: 'Pabrik & gudang' },
-  { id: 'rekapdo', label: 'Rekap DO', izin: 'outstanding-do', grup: 'Pabrik & gudang' },
-  { id: 'stok', label: 'Stok gudang', izin: 'lacak', grup: 'Pabrik & gudang' },
-  { id: 'kapal', label: 'Kapal', izin: 'lacak', grup: 'Laut' },
-  { id: 'toko', label: 'Pesanan toko', izin: 'os-do-toko', grup: 'Darat' },
-  { id: 'rencana', label: 'Rencana kirim', izin: 'lacak', grup: 'Darat' },
-  { id: 'vendor', label: 'Vendor angkutan', izin: 'lacak', grup: 'Darat' },
-  { id: 'ongkos', label: 'Ongkos kirim', izin: 'ongkos-kirim', grup: 'Biaya & harga' },
-  { id: 'efektivitas', label: 'Efektivitas', izin: 'efektivitas', grup: 'Biaya & harga' },
-  { id: 'harga', label: 'Harga produk', izin: 'harga-produk', grup: 'Biaya & harga' },
+  { id: 'ringkasan', label: 'Ringkasan', izin: 'lacak', bagian: 'ringkasan' },
+  { id: 'rekapdo', label: 'Rekap DO (admin)', izin: 'outstanding-do', bagian: 'pabrik' },
+  { id: 'pabrik', label: 'Order di TIRO (OS DO)', izin: 'outstanding-do', bagian: 'pabrik' },
+  { id: 'kapal', label: 'Kapal', izin: 'lacak', bagian: 'kapal' },
+  { id: 'stok', label: 'Stok gudang', izin: 'lacak', bagian: 'stok' },
+  { id: 'toko', label: 'Pesanan toko', izin: 'os-do-toko', bagian: 'toko' },
+  { id: 'rencana', label: 'Rencana kirim', izin: 'lacak', bagian: 'toko' },
+  { id: 'vendor', label: 'Vendor angkutan', izin: 'lacak', bagian: 'toko' },
+  { id: 'ongkos', label: 'Ongkos kirim', izin: 'ongkos-kirim', bagian: 'biaya' },
+  { id: 'efektivitas', label: 'Efektivitas', izin: 'efektivitas', bagian: 'biaya' },
+  { id: 'harga', label: 'Harga produk', izin: 'harga-produk', bagian: 'biaya' },
 ] as const;
+type Bagian = 'ringkasan' | 'pabrik' | 'kapal' | 'stok' | 'toko' | 'biaya';
+const JUDUL: Record<Bagian, [string, string]> = {
+  ringkasan: ['Ringkasan Logistik', 'Posisi barang dari order ke pabrik sampai pesanan toko, dan yang perlu ditindaklanjuti.'],
+  pabrik: ['Order ke Pabrik', 'Rekap DO admin BNN dicocokkan ke TIRO (verifikasi, ditolak, terkirim) dan ERP.'],
+  kapal: ['Kapal', 'Kapal yang sedang muat, berlayar, dan bongkar, serta riwayat pelayaran.'],
+  stok: ['Stok Gudang', 'Stok per gudang dan cukup untuk berapa hari.'],
+  toko: ['Kirim ke Toko', 'DO toko yang belum dikirim, rencana truk dan rute, kinerja vendor angkutan.'],
+  biaya: ['Biaya & Harga', 'Ongkos kirim, efektivitas angkutan per zona dan kecamatan, harga produk.'],
+};
 type TabId = typeof TAB[number]['id'];
 const kode = (s: unknown) => String(s ?? '').split(' - ')[0].trim();
 const hariIniWIB = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
@@ -302,30 +288,97 @@ function KartuHari() {
       <KartuAngka judul="Kapal aktif" nilai={fmt(muat.length + layar.length + bongkar.length)} unit="kapal" nada={telat ? 'red' : undefined}
         sub={<>{fmt(muat.length)} muat · {fmt(layar.length)} berlayar · {fmt(bongkar.length)} bongkar
           {berangkatHari || tibaHari ? ` · hari ini ${fmt(berangkatHari)} berangkat, ${fmt(tibaHari)} tiba` : ''}
-          {jadwal7 ? ` · ${fmt(jadwal7)} terjadwal 7 hari` : ''}{telat ? <span className="text-red"> · {fmt(telat)} lewat perkiraan tiba</span> : ''}</>} ke="/lacak?tab=kapal" />
-      <KartuAngka judul={`Kirim dari pabrik · ${kapan(pk)}`} nilai={ton(pk)} unit="ton" sub={pk ? `${fmt(n(pk.jumlah))} pengiriman · ${fmt(n(pk.armada))} truk · ${fmt(n(pk.pihak))} distributor` : 'TIRO belum diunggah'} ke="/lacak?tab=pabrik" />
-      <KartuAngka judul={`DO ke toko · ${kapan(dt)}`} nilai={ton(dt)} unit="ton" sub={dt ? `${fmt(n(dt.jumlah))} DO · ${fmt(n(dt.pihak))} toko` : 'J073 belum ada'} ke="/lacak?tab=toko" />
-      <KartuAngka judul={`Kirim ke toko · ${kapan(kt)}`} nilai={ton(kt)} unit="ton" sub={kt ? `${fmt(n(kt.jumlah))} surat jalan · ${fmt(n(kt.armada))} truk` : 'J082 belum ada'} ke="/lacak?tab=vendor" />
+          {jadwal7 ? ` · ${fmt(jadwal7)} terjadwal 7 hari` : ''}{telat ? <span className="text-red"> · {fmt(telat)} lewat perkiraan tiba</span> : ''}</>} ke="/logistik-kapal" />
+      <KartuAngka judul={`Kirim dari pabrik · ${kapan(pk)}`} nilai={ton(pk)} unit="ton" sub={pk ? `${fmt(n(pk.jumlah))} pengiriman · ${fmt(n(pk.armada))} truk · ${fmt(n(pk.pihak))} distributor` : 'TIRO belum diunggah'} ke="/logistik-pabrik?tab=pabrik" />
+      <KartuAngka judul={`DO ke toko · ${kapan(dt)}`} nilai={ton(dt)} unit="ton" sub={dt ? `${fmt(n(dt.jumlah))} DO · ${fmt(n(dt.pihak))} toko` : 'J073 belum ada'} ke="/logistik-toko?tab=toko" />
+      <KartuAngka judul={`Kirim ke toko · ${kapan(kt)}`} nilai={ton(kt)} unit="ton" sub={kt ? `${fmt(n(kt.jumlah))} surat jalan · ${fmt(n(kt.armada))} truk` : 'J082 belum ada'} ke="/logistik-toko?tab=vendor" />
     </div>
   );
 }
 
+/** Ringkasan untuk stakeholder: posisi barang per tahap (ton sekarang) + daftar yang perlu ditindaklanjuti. */
 function TabRingkasan() {
-  const alur = useAsync(() => DataSource.alurRingkas(), []);
-  const simpul = useMemo(() => (alur.data ? susunAlur(alur.data) : null), [alur.data]);
+  const load = useAsync(async () => {
+    const [alur, os, rekap] = await Promise.all([
+      DataSource.alurRingkas(), DataSource.outstandingRingkas().catch(() => [] as Row[]),
+      DataSource.rekapDo(new Date().getFullYear()).catch(() => [] as Row[]),
+    ]);
+    return { alur, os, rekap };
+  }, []);
+  const d = useMemo(() => {
+    if (!load.data) return null;
+    const { alur, os, rekap } = load.data;
+    const per = (t: string) => alur.filter(r => r.tahap === t);
+    const sum = (rs: Row[], k = 'ton') => rs.reduce((a, r) => a + n(r[k]), 0);
+    // 0. order di Rekap admin yang belum ada di TIRO (belum diinput / menunggu data TIRO / tanpa no. order)
+    const jalan = rekap.filter(r => r.status !== 'CANCEL');
+    const belumTiro = jalan.filter(r => ['Belum ada di TIRO', 'Menunggu data TIRO', 'Tanpa no. order'].includes(String(r.status_tiro)));
+    const tertahan = jalan.filter(r => r.status_admin && r.status_tiro !== 'Terkirim');
+    const tolak = jalan.filter(r => r.status_tiro !== 'Terkirim' && n(r.tiro_tolak) > 0);
+    // 1-2. TIRO OS DO
+    const belumVer = os.filter(r => r.status === 'Belum diverifikasi'), verified = os.filter(r => r.status !== 'Belum diverifikasi');
+    const pesan = per('pesan'), kapal = per('kapal'), stok = per('stok'), doToko = per('do_toko'), jual = per('jual_toko');
+    const kapalJalan = kapal.filter(r => r.rincian !== 'b_terjadwal'), kapalJadwal = kapal.filter(r => r.rincian === 'b_terjadwal');
+    // stok cukup berapa hari: stok / rata-rata terjual per hari bulan data terakhir
+    const tJual = jual.map(r => tgl(r.tanggal)).sort().pop();
+    let hariJual = 30;
+    if (tJual) { const t = new Date(tJual + 'T00:00:00'), now = new Date(); hariJual = t.getFullYear() === now.getFullYear() && t.getMonth() === now.getMonth() ? Math.max(1, now.getDate() - 1) : new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate(); }
+    const perHari = sum(jual) / hariJual, cukup = perHari > 0 ? sum(stok) / perHari : null;
+    const simpul: Simpul[] = [
+      { kunci: 'rekap', judul: 'Belum masuk TIRO', ton: sum(belumTiro), ke: 'logistik-pabrik?tab=rekapdo',
+        sub: `${fmt(belumTiro.length)} baris Rekap DO`, peringatan: tertahan.length ? `${fmt(tertahan.length)} baris ditahan admin (PR, plafon, …)` : undefined },
+      { kunci: 'ver', judul: 'Menunggu verifikasi ITP', ton: sum(belumVer), ke: 'logistik-pabrik?tab=pabrik', sub: `${fmt(sum(belumVer, 'orders'))} order TIRO` },
+      { kunci: 'kirim', judul: 'Verified, belum dikirim', ton: sum(verified), ke: 'logistik-pabrik?tab=pabrik', sub: `${fmt(sum(verified, 'orders'))} order TIRO`,
+        peringatan: sum(pesan, 'ton_lewat') > 0.5 ? `${fmtTon(sum(pesan, 'ton_lewat'))} ton lewat estimasi kirim` : undefined },
+      { kunci: 'kapal', judul: 'Di perjalanan (kapal)', ton: sum(kapalJalan), ke: 'logistik-kapal',
+        sub: `${fmt(sum(kapalJalan, 'jumlah'))} kapal${sum(kapalJadwal) > 0 ? ` · ${fmtTon(sum(kapalJadwal))} t terjadwal` : ''}`,
+        peringatan: sum(kapal, 'ton_lewat') > 0.5 ? `${fmtTon(sum(kapal, 'ton_lewat'))} ton lewat perkiraan tiba` : undefined,
+        rincian: Object.entries(TAHAP_KAPAL).filter(([k]) => k !== 'b_terjadwal').map(([k, [l, w]]) => ({ label: l, ton: sum(kapal.filter(r => r.rincian === k)), warna: w })) },
+      { kunci: 'stok', judul: 'Stok di gudang', ton: sum(stok), ke: 'logistik-stok',
+        sub: `${cukup != null ? `cukup ±${fmt(cukup, 0)} hari jual · ` : ''}posisi ${stok[0] ? fmtDate(tgl(stok[0].tanggal)) : '–'}`,
+        peringatan: cukup != null && cukup < 7 ? 'stok tipis' : undefined,
+        rincian: stok.map(r => ({ label: String(r.rincian), ton: n(r.ton), warna: r.rincian === 'STR' ? '#2E7D4F' : r.rincian === 'RJW' ? '#7FB894' : '#B9C1CC' })) },
+      { kunci: 'toko', judul: 'Pesanan toko belum dikirim', ton: sum(doToko), ke: 'logistik-toko?tab=toko', sub: `${fmt(sum(doToko, 'jumlah'))} DO`,
+        peringatan: sum(doToko, 'ton_lewat') > 0.5 ? `${fmtTon(sum(doToko, 'ton_lewat'))} ton lebih dari 7 hari` : undefined },
+    ];
+    // yang perlu ditindaklanjuti, paling penting dulu
+    const tindak: { teks: string; ke: string; nada: 'red' | 'amber' }[] = [];
+    if (tolak.length) tindak.push({ teks: `${fmtTon(sum(tolak, 'tiro_tolak'))} ton order ditolak ITP (${fmt(new Set(tolak.map(r => r.no_order)).size)} order) — perlu diajukan ulang`, ke: 'logistik-pabrik?tab=rekapdo', nada: 'red' });
+    if (cukup != null && cukup < 7) tindak.push({ teks: `Stok gudang hanya cukup ±${fmt(cukup, 0)} hari penjualan`, ke: 'logistik-stok', nada: cukup < 3 ? 'red' : 'amber' });
+    if (sum(kapal, 'ton_lewat') > 0.5) tindak.push({ teks: `${fmtTon(sum(kapal, 'ton_lewat'))} ton di kapal melewati perkiraan tiba`, ke: 'logistik-kapal', nada: 'amber' });
+    if (sum(pesan, 'ton_lewat') > 0.5) tindak.push({ teks: `${fmtTon(sum(pesan, 'ton_lewat'))} ton order TIRO lewat estimasi kirim pabrik`, ke: 'logistik-pabrik?tab=pabrik', nada: 'amber' });
+    const adm = new Map<string, number>(); tertahan.filter(r => r.status_admin !== 'Ditandai warna').forEach(r => adm.set(String(r.status_admin), (adm.get(String(r.status_admin)) || 0) + 1));
+    const kalimat = (t: string) => t.toLowerCase().replace(/^./, c => c.toUpperCase()).replace(/\b(spp|pr|po|itp|ar|do|bsj|op|sdo)\b/g, x => x.toUpperCase());
+    [...adm.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).forEach(([t, k]) => tindak.push({ teks: `Rekap DO: ${kalimat(t)} (${fmt(k)} baris)`, ke: 'logistik-pabrik?tab=rekapdo', nada: 'amber' }));
+    if (sum(doToko, 'ton_lewat') > 0.5) tindak.push({ teks: `${fmtTon(sum(doToko, 'ton_lewat'))} ton DO toko belum dikirim lebih dari 7 hari`, ke: 'logistik-toko?tab=toko', nada: 'amber' });
+    return { simpul, tindak };
+  }, [load.data]);
+  const { pageAllowed } = useAuth();
   return (
     <>
+      <div className="card mb-4">
+        <h2 className="text-[15px] font-semibold mb-3">Posisi barang sekarang <span className="text-[12px] font-normal text-faint">· ton · klik kotak untuk rincian</span></h2>
+        {load.error && <ErrorBox error={load.error} />}
+        {!d && !load.error && <div className="h-[120px] skel rounded-md" />}
+        {d && <Alur simpul={d.simpul} />}
+      </div>
+      {d && (
+        <div className="card mb-4">
+          <h2 className="text-[15px] font-semibold mb-2">Perlu ditindaklanjuti</h2>
+          {d.tindak.length ? (
+            <ul className="grid gap-1.5">
+              {d.tindak.map((t, i) => (
+                <li key={i} className="flex items-start gap-2 text-[13.5px]">
+                  <span className={cx('mt-[7px] w-2 h-2 rounded-full shrink-0', t.nada === 'red' ? 'bg-[#C62828]' : 'bg-[#D18A00]')} aria-hidden="true" />
+                  {pageAllowed(t.ke.split('?')[0]) ? <Link to={`/${t.ke}`} className="no-underline text-ink hover:text-accent-ink">{t.teks}</Link> : <span>{t.teks}</span>}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-[13px] text-soft">Tidak ada yang perlu ditindaklanjuti.</p>}
+        </div>
+      )}
+      <h2 className="text-[15px] font-semibold mb-2">Kegiatan terakhir</h2>
       <KartuHari />
-      <div className="card mb-4">
-        <h2 className="text-[15px] font-semibold mb-3">Posisi barang sekarang <span className="text-[12px] font-normal text-faint">· klik kotak untuk rincian</span></h2>
-        {alur.error && <ErrorBox error={alur.error} />}
-        {!simpul && !alur.error && <div className="h-[120px] skel rounded-md" />}
-        {simpul && <Alur simpul={simpul} />}
-      </div>
-      <div className="card mb-4">
-        <h2 className="text-[15px] font-semibold mb-2">Peta alur barang</h2>
-        <PetaAlur />
-      </div>
     </>
   );
 }
@@ -536,14 +589,18 @@ function TabVendor() {
   );
 }
 
-export default function Lacak() {
-  useDocTitle('Logistik');
+export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
+  useDocTitle(JUDUL[bagian][0]);
   const { pageAllowed } = useAuth();
   const [params, setParams] = useSearchParams();
-  const tabs = TAB.filter(t => pageAllowed(t.izin));
+  const tabs = TAB.filter(t => t.bagian === bagian && pageAllowed(t.izin));
+  // tautan lama /lacak?tab=... -> halaman bagiannya
+  const tabLama = params.get('tab');
+  const alih = bagian === 'ringkasan' && !!tabLama && !!BAGIAN_TAB[tabLama];
   const q = (params.get('q') || '').trim();
   const tabParam = params.get('tab');
   const tab: TabId = (tabs.find(t => t.id === tabParam) || tabs[0])?.id ?? 'ringkasan';
+  const bolehCari = bagian === 'ringkasan';
   const [isian, setIsian] = useState(q);
   useEffect(() => setIsian(q), [q]);
   const hasil = useAsync(() => (q.length >= 4 ? DataSource.lacak(q) : Promise.resolve(null)), [q]);
@@ -558,6 +615,7 @@ export default function Lacak() {
   };
 
   let isiHasil: ReactNode = null;
+  if (alih && tabLama) return <Navigate to={keLogistik(tabLama)} replace />;
   if (q && q.length < 4) isiHasil = <EmptyBox>Ketik minimal 4 karakter.</EmptyBox>;
   else if (hasil.error) isiHasil = <ErrorBox error={hasil.error} />;
   else if (q && hasil.loading && !hasil.data) isiHasil = <div className="text-faint text-[13px]">Mencari…</div>;
@@ -578,9 +636,9 @@ export default function Lacak() {
 
   return (
     <>
-      <PageHeader title="Logistik" status={
+      <PageHeader title={JUDUL[bagian][0]} desc={JUDUL[bagian][1]} status={
         <div className="flex flex-wrap items-center gap-2 max-md:w-full">
-          {bolehLacak && (
+          {bolehLacak && bolehCari && (
             <form onSubmit={cari} className="flex gap-1.5 max-md:w-full" role="search">
               <input type="search" className="!w-[300px] max-md:!w-auto max-md:!flex-1 !text-[13.5px]" value={isian} onChange={e => setIsian(e.target.value)}
                 aria-label="Lacak nomor dokumen" autoComplete="off" placeholder="Lacak no. order, SDO, plat, kapal, DO, SJ…"
@@ -602,12 +660,9 @@ export default function Lacak() {
       ) : (
         <>
           {tabs.length > 1 && (
-            <div className="tab-bar bergrup mb-4" role="tablist" aria-label="Bagian logistik">
-              {tabs.map((t, i) => (
-                <Fragment key={t.id}>
-                  {t.grup && t.grup !== tabs[i - 1]?.grup && <span className="tab-grup" aria-hidden="true">{t.grup}</span>}
-                  <button type="button" role="tab" aria-selected={tab === t.id} className={cx(tab === t.id && 'on')} onClick={() => pindah(t.id)}>{t.label}</button>
-                </Fragment>
+            <div className="tab-bar mb-4" role="tablist" aria-label={JUDUL[bagian][0]}>
+              {tabs.map(t => (
+                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={cx(tab === t.id && 'on')} onClick={() => pindah(t.id)}>{t.label}</button>
               ))}
             </div>
           )}
