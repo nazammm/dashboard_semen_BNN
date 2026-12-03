@@ -31,23 +31,34 @@ type R = Row & { _m: string[] };
 const DALAM_PROSES = URUT_STATUS.filter(x => x !== 'Terkirim' && x !== 'Batal').join(',');
 const warnaCss = (w: unknown) => (typeof w === 'string' && /^FF[0-9A-F]{6}$/i.test(w) ? '#' + w.slice(2) : null);
 
-/** Kenapa baris ini perlu dilihat (kosong = aman). */
+/** Catatan admin di file Rekap (warna baris) masih relevan: order belum terkirim penuh. */
+const adminAktif = (r: Row) => !!r.status_admin && r.status_tiro !== 'Terkirim';
+
+/** Kenapa baris ini perlu dilihat (kosong = aman). Selisih ton <= 5% dianggap wajar (pembulatan kelipatan truk / kontainer ITP). */
 function masalah(r: Row): string[] {
   const m: string[] = [];
   if (r.status === 'CANCEL') return m;
-  if (r.status_admin) m.push(String(r.status_admin));
-  if (r.status_tiro === 'Belum ada di TIRO') m.push('No. order tidak ada di TIRO');
+  if (adminAktif(r)) m.push(String(r.status_admin));
+  if (r.status_tiro === 'Belum ada di TIRO') {
+    if (/^TR/i.test(String(r.tipe ?? ''))) m.push('Order mortar belum terbaca: unggah ulang file OS DO TIRO');
+    else m.push('No. order tidak ada di TIRO' + (r.saran_order ? `, mungkin maksudnya ${r.saran_order}` : ''));
+  }
+  if (n(r.dobel) === 1) m.push('Baris dobel: order & ton yang sama sudah ada di baris lain');
+  if (n(r.akun_lain) === 1) m.push(`Order ada di akun TIRO ${r.tiro_kode}, bukan ${r.kode_wilayah}`);
   if (r.status_tiro === 'Ditolak ITP') m.push('Ditolak ITP' + (r.alasan_tolak ? `: ${r.alasan_tolak}` : ''));
   else if (n(r.tiro_tolak) > 0) m.push(`${fmtTon(n(r.tiro_tolak))} t ditolak ITP` + (r.alasan_tolak ? `: ${r.alasan_tolak}` : ''));
-  if (r.selisih_ton != null && Math.abs(n(r.selisih_ton)) > 0.5 && !(n(r.tiro_tolak) > 0))
-    m.push(`Ton Rekap ${fmtTon(n(r.ton_order_rekap))} vs TIRO ${fmtTon(n(r.tiro_ton))}`);
+  const sel = n(r.selisih_ton), dasar = n(r.tiro_ton);
+  if (r.selisih_ton != null && r.status_tiro !== 'Ditolak ITP' && Math.abs(sel) > Math.max(1, 0.05 * dasar)) {
+    const t = `Ton Rekap ${fmtTon(n(r.ton_order_rekap))} vs TIRO ${fmtTon(dasar)}`;
+    m.push(sel < 0 && r.status_tiro !== 'Terkirim' ? `${t}: sisa order belum dibatalkan di TIRO?` : t);
+  }
   if (n(r.kapal_beda) === 1) m.push(`Kapal di ERP: ${r.erp_kapal}`);
   return m;
 }
 
 function hitungAdmin(rows: Row[]) {
   const m = new Map<string, number>();
-  rows.forEach(r => { if (r.status_admin) m.set(String(r.status_admin), (m.get(String(r.status_admin)) || 0) + 1); });
+  rows.forEach(r => { if (adminAktif(r)) m.set(String(r.status_admin), (m.get(String(r.status_admin)) || 0) + 1); });
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
 
@@ -164,9 +175,9 @@ export default function RekapDo() {
                 <td className="num font-mono text-[12px] whitespace-nowrap">{r.tiro_ton == null ? '–' : `${fmtTon(n(r.tiro_kirim))} / ${fmtTon(n(r.tiro_ton))}`}</td>
                 <td className="text-[11.5px] whitespace-nowrap font-mono">{r.sdo_awal
                   ? <>{String(r.sdo_awal)}{n(r.sdo_jumlah) > 1 && <> – {String(r.sdo_akhir).slice(-5)}</>}<div className="text-faint font-sans">{fmt(n(r.sdo_jumlah))} SDO · {fmt(n(r.truk_jumlah))} truk · mulai {fmtDate(tgl(r.kirim_pertama))}</div></>
-                  : <span className="text-faint font-sans">belum keluar</span>}</td>
+                  : <span className="text-faint font-sans">{r.status_tiro === 'Terkirim' ? 'tidak tercatat' : 'belum keluar'}</span>}</td>
                 <td className="text-[11.5px] text-soft whitespace-nowrap">{[r.pr, r.po].filter(Boolean).join(' · ') || '–'}</td>
-                <td className="text-[12px]">{r._m.length ? r._m.map((x, i) => <div key={i} className={cx(i === 0 && r.status_admin ? 'text-amber' : 'text-red')}>{x}</div>) : <span className="text-faint">–</span>}</td>
+                <td className="text-[12px]">{r._m.length ? r._m.map((x, i) => <div key={i} className={cx(i === 0 && adminAktif(r) ? 'text-amber' : 'text-red')}>{x}</div>) : <span className="text-faint">–</span>}</td>
               </tr>
             );
           })}</tbody>
