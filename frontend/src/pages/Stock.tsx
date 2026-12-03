@@ -1,7 +1,7 @@
 import { MultiSelect } from '../components/MultiSelect';
 import * as saring from '../lib/saring';
 import { useMemo, useState } from 'react';
-import PetaAlur from '../components/PetaAlur';
+import FilterStok, { useSaringStok } from '../components/FilterStok';
 import { Link } from 'react-router-dom';
 import { DataSource } from '../lib/data';
 import { useAsync, useDocTitle, useBersama } from '../lib/hooks';
@@ -12,6 +12,7 @@ import type { Row } from '../lib/types';
 import { DataBadge } from '../components/DataStatus';
 import { Card, ErrorBox, FileIcon, FilterBar, Kpi, PageHeader, PageSkeleton, Select, TableWrap, cx } from '../components/ui';
 import { exportRowsToExcel } from '../lib/xlsx';
+import { cocokStok, daerahDari, erpDasar, useNamaDist } from '../lib/distErp';
 
 /* ============================================================================
    Stock Semen: stok gudang per tanggal, daerah, dan produk. Sumber: ERP Antrian Gudang (Nazam Auto Task,
@@ -70,13 +71,24 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
   const dates = useMemo(() => [...new Set(harian.map(r => String(r.tanggal).slice(0, 10)))].sort().reverse(), [harian]);
   const [tgl, setTgl] = useState(() => String(info.tanggal_terakhir).slice(0, 10));
   const prev = dates[dates.indexOf(tgl) + 1] || null;
-  const [region, setRegion] = useState('all');
+  const [sar, ubahSar] = useSaringStok();
+  const nama = useNamaDist();
   const [jenis, setJenis] = useBersama('semen2', saring.SEMEN_BAWAAN);
   const [satuan, setSatuan] = useState<'ton' | 'zak'>('ton');
 
   const detail = useAsync(() => DataSource.stockTanggal(prev ? [tgl, prev] : [tgl]), [tgl, prev]);
   const rows = detail.data || [];
-  const cocok = (r: Row) => saring.cocok(region, r.region) && saring.cocok(jenis, r.jenis);
+  // daerah stok -> distributor (dari stok per gudang ERP), untuk saringan distributor
+  const peta = useAsync(() => DataSource.stockPeta(prev ? [tgl, prev] : [tgl]).catch(() => [] as Row[]), [tgl, prev]);
+  const distDaerah = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    (peta.data || []).forEach(r => { if (!r.daerah) return; const k = String(r.daerah); if (!m.has(k)) m.set(k, new Set()); m.get(k)!.add(erpDasar(r.dist_code)); });
+    return m;
+  }, [peta.data]);
+  const pasangan = useMemo(() => rows.flatMap(r => [...(distDaerah.get(String(r.daerah)) || [])].map(dist => ({ daerah: daerahDari(r.region), dist }))), [rows, distDaerah]);
+  const cocok = (r: Row) => saring.cocok(jenis, r.jenis) && saring.cocok(sar.daerah, daerahDari(r.region))
+    && (saring.semua(sar.dist) || saring.daftar(sar.dist).some(d => distDaerah.get(String(r.daerah))?.has(d)));
+  const region = sar.daerah;
 
   // urutan region mengikuti urutan daerah di file stok
   const regionOrder = useMemo(() => {
@@ -84,7 +96,6 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
     rows.forEach(r => { const u = Number(r.urutan); const reg = String(r.region); m.set(reg, Math.min(m.get(reg) ?? 1e9, u)); });
     return (a: string, b: string) => (a === 'Tanpa region' ? 1 : b === 'Tanpa region' ? -1 : (m.get(a) ?? 1e9) - (m.get(b) ?? 1e9) || a.localeCompare(b));
   }, [rows]);
-  const regions = useMemo(() => [...new Set(harian.map(r => String(r.region)))].sort(regionOrder), [harian, regionOrder]);
 
   /* ---------- posisi tanggal terpilih vs tanggal sebelumnya ---------- */
   const v = useMemo(() => {
@@ -115,11 +126,11 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
       total: sum(now), totalPrev: prev ? sum(before) : null,
       perJenis: JENIS.map(j => ({ ...j, ton: sum(now, r => r.jenis === j.value), prev: prev ? sum(before, r => r.jenis === j.value) : null })),
     };
-  }, [rows, tgl, prev, region, jenis, satuan, regionOrder]);
+  }, [rows, tgl, prev, sar.daerah, sar.dist, distDaerah, jenis, satuan, regionOrder]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const scope = [region !== 'all' && saring.teks(region), jenis !== 'all' && saring.teks(jenis, x => JENIS.find(j => j.value === x)?.label || x)].filter(Boolean).join(' · ') || 'Semua region';
+  const scope = [!saring.semua(sar.daerah) && saring.teks(sar.daerah), !saring.semua(sar.dist) && saring.teks(sar.dist, nama), jenis !== 'all' && saring.teks(jenis, x => JENIS.find(j => j.value === x)?.label || x)].filter(Boolean).join(' · ') || 'Semua region';
   const prevLabel = prev ? fmtDate(prev) : null;
-  const filterActive = region !== 'all' || jenis !== saring.SEMEN_BAWAAN;
+  const filterActive = jenis !== saring.SEMEN_BAWAAN;
   const nilai = (x: number) => (satuan === 'ton' ? fmtTon(x) : fmt(x));
 
   const [buka, setBuka] = useState<Set<string>>(() => new Set());
@@ -153,17 +164,16 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
       </PageHeader>
       )}
 
+      <FilterStok pasangan={pasangan} nilai={sar} ubah={ubahSar} />
       <FilterBar label="Filter stok" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0"
         lainAktif={satuan !== 'ton' ? 1 : 0}
         lain={<Select label="Satuan tabel" value={satuan} onChange={e => setSatuan(e.target.value as 'ton' | 'zak')} style={{ minWidth: 110 }}
           options={[{ value: 'ton', label: 'Ton' }, { value: 'zak', label: 'Zak' }]} />}>
         <Select label="Tanggal" value={tgl} onChange={e => setTgl(e.target.value)} style={{ minWidth: 140 }}
           options={dates.map(d => ({ value: d, label: fmtDate(d) }))} />
-        <MultiSelect label="Region" value={region} onChange={setRegion} semuaLabel="Semua region" minWidth={140}
-          options={regions.map(r => ({ value: r, label: r }))} />
         <MultiSelect label="Tipe semen" value={jenis} onChange={setJenis} semuaLabel="Semua tipe" minWidth={150}
           options={JENIS.map(j => ({ value: j.value, label: j.label }))} />
-        {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={() => { setRegion('all'); setJenis(saring.SEMEN_BAWAAN); }}>Reset filter</button>}
+        {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={() => setJenis(saring.SEMEN_BAWAAN)}>Reset tipe</button>}
       </FilterBar>
 
       {detail.error && <div className="mb-3"><ErrorBox error={detail.error} /></div>}
@@ -177,9 +187,6 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
         ))}
       </div>
 
-      <Card title={`Peta gudang · ${fmtDate(tgl)} · ${scope}`} className="mt-4">
-        <PetaAlur awal={tertanam ? ['gudang'] : ['pelabuhan', 'kapal', 'gudang']} tanggal={tgl} jenisSemen={jenis} regionAwal={region} tinggi={440} />
-      </Card>
 
       <div className="flex items-baseline justify-between flex-wrap gap-2.5 mt-[38px] mb-3.5">
         <h2 className="section-title !m-0">Stok per daerah <span className="n">{satuan} · {fmtDate(tgl)} · {scope}</span></h2>
@@ -221,7 +228,7 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
         </table>
       </TableWrap>
 
-      {!tertanam && <KapalBagian region={region} totalStok={v.total} scope={scope} />}
+      {!tertanam && <KapalBagian cocok={r => cocokStok(sar, r.dist_code, daerahDari(r.region))} totalStok={v.total} scope={scope} />}
     </>
   );
 }
@@ -242,7 +249,8 @@ const TAHAP: Record<string, { label: string; cls: string }> = {
 const hariIni = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 const tglPendek = (v: unknown) => (v ? new Date(String(v).slice(0, 10) + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : '–');
 
-export function KapalBagian({ region, totalStok, scope }: { region: string; totalStok: number; scope: string }) {
+export function KapalBagian({ region = 'all', cocok, totalStok, scope }: { region?: string; cocok?: (r: Row) => boolean; totalStok: number; scope: string }) {
+  const nama = useNamaDist();
   const load = useAsync(async () => {
     // isi kapal (45_kapal_isi.sql) opsional: kalau belum dijalankan, kolom isi memakai muatan di Voyage Detail
     const [kapal, isi] = await Promise.all([DataSource.kapal(), DataSource.kapalIsi().catch(() => [] as Row[])]);
@@ -253,10 +261,14 @@ export function KapalBagian({ region, totalStok, scope }: { region: string; tota
     if (!load.data) return null;
     const today = hariIni();
     const batasJadwal = new Date(Date.now() + 14 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-    const rows = load.data.kapal.filter((r: Row) => saring.cocok(region, r.region) && r.tahap !== 'f_selesai')
-      // jadwal lama yang tidak pernah berangkat tidak ditampilkan
+    const pilih = load.data.kapal.filter((r: Row) => (cocok ? cocok(r) : saring.cocok(region, r.region)));
+    // kapal yang semennya sudah diterima gudang (belum diterima 0) = Selesai bongkar, ditaruh paling bawah
+    const urut = (t: unknown) => ({ e_bongkar: 0, d_berlayar: 1, c_muat: 2, b_terjadwal: 3, f_selesai: 4 } as Record<string, number>)[String(t)] ?? 5;
+    const rows = pilih
+      // jadwal lama yang tidak pernah berangkat tidak ditampilkan (masuk daftar "perlu diperbarui")
       .filter((r: Row) => r.tahap !== 'b_terjadwal' || String(r.est_berangkat || r.est_muat || '').slice(0, 10) >= new Date(Date.now() - 7 * 864e5).toLocaleDateString('en-CA'))
-      .sort((a: Row, b: Row) => String(a.tahap).localeCompare(String(b.tahap)) * -1 || String(a.perkiraan_tiba || '9').localeCompare(String(b.perkiraan_tiba || '9')));
+      .sort((a: Row, b: Row) => urut(a.tahap) - urut(b.tahap) || String(a.perkiraan_tiba || '9').localeCompare(String(b.perkiraan_tiba || '9')));
+    const perluUpdate = pilih.filter((r: Row) => r.perlu_update).sort((a: Row, b: Row) => String(a.dist_code).localeCompare(String(b.dist_code)));
     const n = (x: unknown) => Number(x || 0);
     const ton = (f: (r: Row) => boolean) => rows.filter(f).reduce((a: number, r: Row) => a + n(r.ton_os), 0);
     const ada = (f: (r: Row) => boolean) => rows.filter(f).length;
@@ -267,13 +279,13 @@ export function KapalBagian({ region, totalStok, scope }: { region: string; tota
     load.data.isi.forEach((x: Row) => { const k = `${x.dist_code}|${x.schedule_code}`; isi.set(k, [...(isi.get(k) || []), x]); });
     isi.forEach(xs => xs.sort((a, b) => n(b.semen) - n(a.semen) || n(b.ton) - n(a.ton) || n(b.qty) - n(a.qty)));
     return {
-      rows, adaPo, today, isi,
+      rows, adaPo, today, isi, perluUpdate, selesai: ada(r => r.tahap === 'f_selesai'),
       tonLaut: ton(laut), kapalLaut: ada(laut),
       tonMuat: ton(r => r.tahap === 'c_muat'), kapalMuat: ada(r => r.tahap === 'c_muat'),
       kapalJadwal: ada(r => r.tahap === 'b_terjadwal' && String(r.est_berangkat || r.est_muat || '').slice(0, 10) <= batasJadwal),
       tonJadwal: ton(r => r.tahap === 'b_terjadwal'),
     };
-  }, [load.data, region]);
+  }, [load.data, region, cocok]);
 
   if (load.error) return null;   // 27_stok_erp_kapal.sql belum dijalankan: bagian ini tidak tampil
   if (!v) return null;
@@ -317,7 +329,7 @@ export function KapalBagian({ region, totalStok, scope }: { region: string; tota
                 const telat = r.tahap === 'd_berlayar' && r.perkiraan_tiba && String(r.perkiraan_tiba).slice(0, 10) < v.today;
                 return (
                   <tr key={`${r.dist_code}|${r.schedule_code}|${r.voyage_code}`}>
-                    <td>{String(r.kode || r.dist_code)}</td>
+                    <td>{nama(r.dist_code)}</td>
                     <td>{String(r.kapal || '–')}<span className="text-faint text-[11.5px]"> · {String(r.schedule_code || '')}</span></td>
                     <td className="text-[12px] text-soft">{[r.port_asal, r.port_tujuan].filter(Boolean).map(x => String(x).replace(/^PEL\.\s*/, '')).join(' → ') || '–'}</td>
                     <td className={cx('text-[12.5px]', t.cls)}>{t.label}</td>
@@ -336,6 +348,35 @@ export function KapalBagian({ region, totalStok, scope }: { region: string; tota
         </TableWrap>
       )}
       {v.rows.length > 15 && <button type="button" className="btn mt-2" onClick={() => setSemua(x => !x)}>{semua ? 'Tampilkan 15 saja' : `Tampilkan semua ${fmt(v.rows.length)} kapal`}</button>}
+      {v.selesai > 0 && <p className="text-faint text-[12px] mt-2">Selesai bongkar = semen kapal itu sudah diterima gudang (belum diterima 0), meskipun status di ERP Logistic belum diperbarui.</p>}
+
+      {v.perluUpdate.length > 0 && (
+        <div className="card mt-4">
+          <h2 className="text-[15px] font-semibold mb-1">Status kapal perlu diperbarui <span className="text-[12px] font-normal text-faint">· ERP Logistic · {fmt(v.perluUpdate.length)} kapal</span></h2>
+          <p className="text-[12.5px] text-faint mb-3">
+            Status voyage / jadwal tidak cocok dengan tanggal atau GRR. Web memakai tanda yang lebih dulu terjadi: GRR penuh atau selesai bongkar = sudah diterima;
+            perkiraan tiba lewat lebih dari 7 hari = dianggap sudah tiba.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="tbl-dense !min-w-[720px] text-[12.5px]">
+              <thead><tr><th>Distributor</th><th>Kapal</th><th>Status di ERP</th><th>Dipakai web</th><th>Alasan</th><th className="num">Ton</th><th className="num">Belum diterima</th></tr></thead>
+              <tbody>
+                {v.perluUpdate.map((r: Row) => (
+                  <tr key={`u|${r.dist_code}|${r.schedule_code}|${r.voyage_code}`}>
+                    <td>{nama(r.dist_code)}</td>
+                    <td>{String(r.kapal || '–')}<span className="text-faint"> · {String(r.schedule_code || '')}</span></td>
+                    <td>{TAHAP[String(r.tahap_erp)]?.label || String(r.tahap_erp ?? '–')}</td>
+                    <td>{TAHAP[String(r.tahap)]?.label || String(r.tahap)}</td>
+                    <td className={cx(/GRR/.test(String(r.perlu_update)) ? 'text-[#9a6b00]' : 'text-[#b42318]')}>{String(r.perlu_update)}</td>
+                    <td className="num font-mono">{r.ton != null ? fmtTon(Number(r.ton)) : '–'}</td>
+                    <td className="num font-mono">{r.ton_os != null ? fmtTon(Number(r.ton_os)) : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
     </>
   );

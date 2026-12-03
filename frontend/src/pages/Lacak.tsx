@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { BAGIAN_TAB, keLogistik } from '../lib/pages';
 import { DataSource } from '../lib/data';
@@ -11,6 +11,9 @@ import { DataBadge } from '../components/DataStatus';
 import { EmptyBox, ErrorBox, PageHeader, Tertanam, cx } from '../components/ui';
 import PetaAlur from '../components/PetaAlur';
 import { KartuPos, PerDaerah, WARNA_POS, type DaerahPos, type Pos } from '../components/PosisiSemen';
+import FilterStok, { useSaringStok } from '../components/FilterStok';
+import { cocokStok, daerahDari, useNamaDist } from '../lib/distErp';
+import { semua as semuaSaring } from '../lib/saring';
 import Stock, { KapalBagian } from './Stock';
 import OutstandingDo from './OutstandingDo';
 import OsDoToko from './OsDoToko';
@@ -227,72 +230,80 @@ function KartuAngka({ judul, nilai, unit, sub, nada, ke }: { judul: string; nila
   return ke ? <Link to={ke} className="kartu-angka no-underline text-ink">{isi}</Link> : <div className="kartu-angka">{isi}</div>;
 }
 
-/** Nama daerah dari region stok (bahasa Inggris), region OS DO TIRO, dan region kapal → satu nama. */
-const DAERAH: Record<string, string> = {
-  'north sum': 'Sumut', sumut: 'Sumut', 'south sum': 'Sumsel', sumsel: 'Sumsel', 'west sum': 'Sumbar', padang: 'Sumbar', sumbar: 'Sumbar',
-  'west kal': 'Kalbar', 'kalbar-ptk': 'Kalbar', 'kalbar-ktp': 'Kalbar', kalbar: 'Kalbar', riau: 'Riau', pekanbaru: 'Riau', dumai: 'Riau',
-  'riau island': 'Kepri', kepri: 'Kepri', batam: 'Kepri', babel: 'Babel', bangka: 'Babel', belitung: 'Babel',
-  jambi: 'Jambi', lampung: 'Lampung', bengkulu: 'Bengkulu',
-  'south sumatera': 'Sumsel', 'north sumatera': 'Sumut', 'west sumatera': 'Sumbar', 'west kalimantan': 'Kalbar', 'bangka belitung': 'Babel',
-};
-const daerahDari = (v: unknown) => { const t = String(v ?? '').trim(); return DAERAH[t.toLowerCase()] || t || 'Lainnya'; };
 const LABEL_SEMEN: Record<string, [string, string]> = { STR: ['Tiga Roda', '#2E7D4F'], RJW: ['Rajawali', '#7FB894'], CWC: ['Semen putih', '#B9C1CC'] };
 
 /** Halaman Semua stok: semen milik distributor (gudang + kapal + jalan darat) di peta, order yang siap di pabrik, dan per daerah. */
 function TabRingkasan() {
+  const [sar, ubahSar] = useSaringStok();
   const load = useAsync(async () => {
     const [alur, os, kapal, stok, darat] = await Promise.all([
       DataSource.alurRingkas(), DataSource.outstandingRingkas().catch(() => [] as Row[]),
-      DataSource.kapal().catch(() => [] as Row[]), DataSource.stockHarian().catch(() => [] as Row[]),
+      DataSource.kapal().catch(() => [] as Row[]), DataSource.stockPetaTerakhir().catch(() => [] as Row[]),
       DataSource.daratJalan().catch(() => [] as Row[]),
     ]);
     return { alur, os, kapal, stok, darat };
   }, []);
+  const ok = (dist: unknown, region: unknown) => cocokStok(sar, dist, region == null || region === '' ? null : daerahDari(region));
+  const saringPeta = useCallback((dist: unknown, region: string | null) => cocokStok(sar, dist, region ? daerahDari(region) : null), [sar.daerah, sar.dist]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = useMemo(() => {
     if (!load.data) return null;
-    const { alur, os, kapal, stok, darat } = load.data;
-    const per = (t: string) => alur.filter(r => r.tahap === t);
+    const { alur, os, kapal, stok: stokSemua, darat: daratSemua } = load.data;
     const sum = (rs: Row[], k = 'ton') => rs.reduce((a, r) => a + n(r[k]), 0);
-    const belumVer = os.filter(r => r.status === 'Belum diverifikasi'), siap = os.filter(r => r.status !== 'Belum diverifikasi');
-    const pesan = per('pesan'), kapalA = per('kapal'), stokA = per('stok'), jual = per('jual_toko');
-    const kapalJalan = kapalA.filter(r => r.rincian !== 'b_terjadwal'), kapalJadwal = kapalA.filter(r => r.rincian === 'b_terjadwal');
-    // stok cukup berapa hari: semen milik distributor / rata-rata terjual per hari bulan data terakhir
+    const pasangan = [
+      ...stokSemua.filter(r => r.daerah).map(r => ({ daerah: daerahDari(r.region), dist: r.dist_code })),
+      ...kapal.map(r => ({ daerah: daerahDari(r.region), dist: r.dist_code })),
+      ...daratSemua.map(r => ({ daerah: daerahDari(r.zona_group), dist: r.dist_code })),
+      ...os.filter(r => r.region !== 'Belum dipetakan').map(r => ({ daerah: daerahDari(r.region), dist: r.distributor, nama: r.dist_nama })),
+    ];
+    // gudang nyata saja (gudang transit / virtual tidak punya daerah)
+    const stok = stokSemua.filter(r => r.daerah && ok(r.dist_code, r.region));
+    const kapalF = kapal.filter(r => ok(r.dist_code, r.region));
+    const darat = daratSemua.filter(r => ok(r.dist_code, r.zona_group));
+    const osF = os.filter(r => ok(r.distributor, r.region));
+    const belumVer = osF.filter(r => r.status === 'Belum diverifikasi'), siap = osF.filter(r => r.status !== 'Belum diverifikasi');
+    const kapalJalan = kapalF.filter(r => ['c_muat', 'd_berlayar', 'e_bongkar'].includes(String(r.tahap))), kapalJadwal = kapalF.filter(r => r.tahap === 'b_terjadwal');
+    const today = hariIniWIB();
+    const lewatTiba = kapalJalan.filter(r => r.tahap !== 'e_bongkar' && r.perkiraan_tiba && tgl(r.perkiraan_tiba) < today);
+    const pesan = alur.filter(r => r.tahap === 'pesan'), jual = alur.filter(r => r.tahap === 'jual_toko');
+    // hari cukup: hanya tanpa saringan (penjualan harian belum ada per distributor di sini)
     const tJual = jual.map(r => tgl(r.tanggal)).sort().pop();
     let hariJual = 30;
     if (tJual) { const t = new Date(tJual + 'T00:00:00'), now = new Date(); hariJual = t.getFullYear() === now.getFullYear() && t.getMonth() === now.getMonth() ? Math.max(1, now.getDate() - 1) : new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate(); }
-    const perHari = sum(jual) / hariJual;
-    const tonGudang = sum(stokA), tonKapal = sum(kapalJalan), tonDarat = sum(darat);
+    const tanpaSaring = semuaSaring(sar.daerah) && semuaSaring(sar.dist);
+    const perHari = tanpaSaring ? sum(jual) / hariJual : 0;
+    const tonGudang = sum(stok), tonKapal = sum(kapalJalan, 'ton_os'), tonDarat = sum(darat);
     const total = tonGudang + tonKapal + tonDarat;
     const hariGudang = perHari > 0 ? tonGudang / perHari : null, hariTotal = perHari > 0 ? total / perHari : null;
     const trukDarat = new Set(darat.map(r => String(r.nomor_truk || r.sdo))).size;
+    const perJenis = (j: string) => sum(stok.filter(r => r.jenis === j));
     const pos: Record<'gudang' | 'kapal' | 'darat' | 'pabrik', Pos> = {
       gudang: { judul: 'Di gudang', ton: tonGudang, ke: 'logistik-stok',
-        sub: `${hariGudang != null ? `cukup ±${fmt(hariGudang, 0)} hari jual · ` : ''}posisi ${stokA[0] ? fmtDate(tgl(stokA[0].tanggal)) : '–'}`,
+        sub: `${hariGudang != null ? `cukup ±${fmt(hariGudang, 0)} hari jual · ` : ''}posisi ${stok[0] ? fmtDate(tgl(stok[0].tanggal)) : '–'}`,
         peringatan: hariGudang != null && hariGudang < 7 ? 'stok tipis' : undefined,
-        rincian: stokA.map(r => { const [l, w] = LABEL_SEMEN[String(r.rincian)] || [String(r.rincian), '#B9C1CC']; return { label: l, ton: n(r.ton), warna: w }; }) },
-      kapal: { judul: 'Di kapal', ton: tonKapal, ke: 'logistik-kapal', sub: `${fmt(sum(kapalJalan, 'jumlah'))} kapal muat, berlayar, bongkar`,
-        catatan: sum(kapalJadwal) > 0 ? `+ ${fmtTon(sum(kapalJadwal))} t di kapal terjadwal` : undefined,
-        peringatan: sum(kapalA, 'ton_lewat') > 0.5 ? `${fmtTon(sum(kapalA, 'ton_lewat'))} t lewat perkiraan tiba` : undefined },
+        rincian: ['STR', 'RJW', 'CWC'].map(j => ({ label: LABEL_SEMEN[j][0], ton: perJenis(j), warna: LABEL_SEMEN[j][1] })) },
+      kapal: { judul: 'Di kapal', ton: tonKapal, ke: 'logistik-kapal', sub: `${fmt(kapalJalan.length)} kapal muat, berlayar, bongkar · belum diterima gudang`,
+        catatan: sum(kapalJadwal, 'ton_os') > 0 ? `+ ${fmtTon(sum(kapalJadwal, 'ton_os'))} t di kapal terjadwal` : undefined,
+        peringatan: lewatTiba.length ? `${fmt(lewatTiba.length)} kapal lewat perkiraan tiba` : undefined },
       darat: { judul: 'Di jalan darat', ton: tonDarat, ke: 'logistik-darat', sub: `${fmt(trukDarat)} truk menuju gudang · perkiraan` },
       pabrik: { judul: 'Siap dikirim pabrik', ton: sum(siap), ke: 'logistik-pabrik?tab=pabrik', sub: `${fmt(sum(siap, 'orders'))} order TIRO sudah diverifikasi`,
         catatan: sum(belumVer) > 0 ? `+ ${fmtTon(sum(belumVer))} t menunggu verifikasi ITP` : undefined,
-        peringatan: sum(pesan, 'ton_lewat') > 0.5 ? `${fmtTon(sum(pesan, 'ton_lewat'))} t lewat estimasi kirim` : undefined },
+        peringatan: tanpaSaring && sum(pesan, 'ton_lewat') > 0.5 ? `${fmtTon(sum(pesan, 'ton_lewat'))} t lewat estimasi kirim` : undefined },
     };
     // per daerah
     const m = new Map<string, DaerahPos>();
     const ambil = (k: string) => { let x = m.get(k); if (!x) { x = { daerah: k, gudang: 0, kapal: 0, darat: 0, siap: 0, menunggu: 0 }; m.set(k, x); } return x; };
-    const tStok = stok.map(r => tgl(r.tanggal)).sort().pop();
-    stok.filter(r => tgl(r.tanggal) === tStok).forEach(r => { ambil(daerahDari(r.region)).gudang += n(r.ton); });
-    kapal.filter(r => ['c_muat', 'd_berlayar', 'e_bongkar'].includes(String(r.tahap))).forEach(r => { ambil(daerahDari(r.region)).kapal += n(r.ton_os ?? r.ton); });
+    stok.forEach(r => { ambil(daerahDari(r.region)).gudang += n(r.ton); });
+    kapalJalan.forEach(r => { ambil(daerahDari(r.region)).kapal += n(r.ton_os); });
     darat.forEach(r => { ambil(daerahDari(r.zona_group)).darat += n(r.ton); });
     siap.forEach(r => { ambil(daerahDari(r.region)).siap += n(r.ton); });
     belumVer.forEach(r => { ambil(daerahDari(r.region)).menunggu += n(r.ton); });
     const daerah = [...m.values()].filter(r => r.gudang + r.kapal + r.darat + r.siap + r.menunggu > 0.5 && r.daerah !== 'Belum dipetakan')
       .sort((a, b) => (b.gudang + b.kapal + b.darat) - (a.gudang + a.kapal + a.darat) || b.siap - a.siap);
-    return { pos, total, hariTotal, daerah, tStok };
-  }, [load.data]);
+    return { pos, total, hariTotal, daerah, tStok: stok[0] ? tgl(stok[0].tanggal) : null, pasangan };
+  }, [load.data, sar.daerah, sar.dist]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
+      {d && <FilterStok pasangan={d.pasangan} nilai={sar} ubah={ubahSar} />}
       <div className="card mb-4">
         {load.error && <ErrorBox error={load.error} />}
         {!d && !load.error && <div className="h-[140px] skel rounded-md" />}
@@ -313,7 +324,7 @@ function TabRingkasan() {
             </div>
           </>
         )}
-        <PetaAlur tinggi={500} />
+        <PetaAlur tinggi={500} saring={saringPeta} />
       </div>
       {d && d.daerah.length > 0 && (
         <div className="card mb-4">
@@ -328,9 +339,13 @@ function TabRingkasan() {
 /** Halaman Darat: truk dari pabrik / terminal yang menurut lama perjalanan belum sampai gudang. */
 function TabDarat() {
   const { pageAllowed } = useAuth();
+  const nama = useNamaDist();
+  const [sar, ubahSar] = useSaringStok();
   const load = useAsync(() => DataSource.daratJalan(), []);
   const d = useMemo(() => {
-    const rows = load.data || [];
+    const semuaRows = load.data || [];
+    const pasangan = semuaRows.map(r => ({ daerah: daerahDari(r.zona_group), dist: r.dist_code }));
+    const rows = semuaRows.filter(r => cocokStok(sar, r.dist_code, daerahDari(r.zona_group)));
     const sum = (rs: Row[]) => rs.reduce((a, r) => a + n(r.ton), 0);
     const truk = (rs: Row[]) => new Set(rs.map(r => String(r.nomor_truk || r.sdo))).size;
     const today = hariIniWIB();
@@ -345,21 +360,18 @@ function TabDarat() {
       ton: sum(rows), truk: truk(rows), rute,
       terminal: sum(rows.filter(r => r.dari === 'Terminal')), pabrik: sum(rows.filter(r => r.dari !== 'Terminal')),
       tibaHariIni: sum(rows.filter(r => tgl(r.perkiraan_tiba) === today)),
-      dataSampai: rows[0] ? tgl(rows[0].data_sampai) : null,
+      dataSampai: semuaRows[0] ? tgl(semuaRows[0].data_sampai) : null, pasangan,
     };
-  }, [load.data]);
+  }, [load.data, sar.daerah, sar.dist]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       {load.error && <ErrorBox error={load.error} />}
+      <FilterStok pasangan={d.pasangan} nilai={sar} ubah={ubahSar} />
       <div className="grid gap-3 mb-4 grid-cols-2 lg:grid-cols-4">
         <KartuPos p={{ judul: 'Di jalan darat', ton: d.ton, ke: 'logistik-darat', sub: `${fmt(d.truk)} truk menuju gudang` }} warna={WARNA_POS.darat} />
         <KartuPos p={{ judul: 'Dari terminal', ton: d.terminal, ke: 'logistik-darat', sub: 'satu pulau, ±1 hari' }} warna="#C07A12" />
         <KartuPos p={{ judul: 'Dari pabrik Citeureup', ton: d.pabrik, ke: 'logistik-darat', sub: 'lewat Merak - Bakauheni' }} warna="#6B4FA0" />
         <KartuPos p={{ judul: 'Perkiraan sampai hari ini', ton: d.tibaHariIni, ke: 'logistik-darat', sub: 'masuk stok gudang setelah diterima' }} warna={WARNA_POS.gudang} />
-      </div>
-      <div className="card mb-4">
-        <h2 className="text-[15px] font-semibold mb-2">Peta truk di jalan</h2>
-        <PetaAlur awal={['pabrik', 'darat', 'gudang']} tinggi={440} />
       </div>
       <div className="card mb-4">
         <h2 className="text-[15px] font-semibold mb-1">Rute yang sedang berjalan</h2>
@@ -369,7 +381,7 @@ function TabDarat() {
           {pageAllowed('kelola-data') && <> Lama perjalanan bisa diubah di <Link to="/kelola-data?data=tabel">Kelola Data → Tabel → Lama perjalanan darat ke gudang</Link>.</>}
         </p>
         {load.loading && <div className="h-[120px] skel rounded-md" />}
-        {!load.loading && !d.rute.length && <EmptyBox>Tidak ada truk di jalan menuju gudang menurut data Sell In terakhir.</EmptyBox>}
+        {!load.loading && !d.rute.length && <EmptyBox>Tidak ada truk di jalan menuju gudang{semuaSaring(sar.daerah) && semuaSaring(sar.dist) ? ' menurut data Sell In terakhir' : ' pada saringan ini'}.</EmptyBox>}
         {d.rute.length > 0 && (
           <div className="overflow-x-auto">
             <table className="tbl-dense !min-w-0 text-[13px]">
@@ -377,7 +389,7 @@ function TabDarat() {
               <tbody>
                 {d.rute.map(r => (
                   <tr key={`${r.dist}|${r.asal}|${r.tujuan}`}>
-                    <td>{r.dist}</td><td>{r.asal.replace(/^ITP-/, '')}</td><td>{r.tujuan}{r.kota ? <span className="text-faint"> · {r.kota}</span> : ''}</td><td>{r.daerah}</td>
+                    <td>{nama(r.dist)}</td><td>{r.asal.replace(/^ITP-/, '')}</td><td>{r.tujuan}{r.kota ? <span className="text-faint"> · {r.kota}</span> : ''}</td><td>{r.daerah}</td>
                     <td className="num font-mono">{fmt(r.truk)}</td><td className="num font-mono">{fmtTon(r.ton)}</td>
                     <td>{fmtDate(r.berangkat)}</td><td>{r.tiba ? fmtDate(r.tiba) : '–'} <span className="text-faint">({fmt(r.hari)} hari)</span></td>
                   </tr>
@@ -392,13 +404,22 @@ function TabDarat() {
 }
 
 function TabKapal() {
-  const alur = useAsync(() => DataSource.alurRingkas(), []);
-  const totalStok = (alur.data || []).filter(r => r.tahap === 'stok').reduce((a, r) => a + n(r.ton), 0);
+  const [sar, ubahSar] = useSaringStok();
+  const nama = useNamaDist();
+  const load = useAsync(async () => {
+    const [kapal, stok, riwayat] = await Promise.all([DataSource.kapal().catch(() => [] as Row[]), DataSource.stockPetaTerakhir().catch(() => [] as Row[]),
+      DataSource.kapalRiwayat().catch(() => [] as Row[])]);
+    return { kapal, stok, riwayat };
+  }, []);
+  const cocok = useCallback((r: Row) => cocokStok(sar, r.dist_code, daerahDari(r.region)), [sar.daerah, sar.dist]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pasangan = useMemo(() => (load.data ? [...load.data.kapal, ...load.data.riwayat].map(r => ({ daerah: daerahDari(r.region), dist: r.dist_code ?? r.kode })) : []), [load.data]);
+  const totalStok = (load.data?.stok || []).filter(r => r.daerah && cocokStok(sar, r.dist_code, daerahDari(r.region))).reduce((a, r) => a + n(r.ton), 0);
+  const scope = [!semuaSaring(sar.daerah) && sar.daerah.split(',').join(', '), !semuaSaring(sar.dist) && sar.dist.split(',').map(nama).join(', ')].filter(Boolean).join(' · ') || 'Semua daerah';
   return (
     <>
-      <KapalBagian region="all" totalStok={totalStok} scope="Semua region" />
-      <div className="card mt-4"><h2 className="text-[15px] font-semibold mb-2">Peta kapal</h2><PetaAlur awal={['pelabuhan', 'kapal', 'gudang']} tinggi={460} /></div>
-      <RiwayatKapal />
+      <FilterStok pasangan={pasangan} nilai={sar} ubah={ubahSar} />
+      <KapalBagian cocok={cocok} totalStok={totalStok} scope={scope} />
+      <RiwayatKapal cocok={cocok} />
     </>
   );
 }
@@ -408,23 +429,22 @@ const rataDari = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.l
 const hariTeks = (v: number | null, d = 1) => (v == null ? '–' : `${fmt(v, d)} hari`);
 
 /** Riwayat pelayaran (33_kapal_riwayat.sql): lama berlayar, bongkar, dan ketepatan tiba per rute; daftar pelayaran. */
-function RiwayatKapal() {
+function RiwayatKapal({ cocok }: { cocok: (r: Row) => boolean }) {
+  const nama = useNamaDist();
   const load = useAsync(() => DataSource.kapalRiwayat(), []);
   const [bulan, setBulan] = useState(6);
-  const [dist, setDist] = useState('all');
   const [semua, setSemua] = useState(false);
   const v = useMemo(() => {
     if (!load.data) return null;
     const batas = bulan ? new Date(Date.now() - bulan * 30.44 * 864e5).toLocaleDateString('en-CA') : '';
-    const rows = load.data.filter(r => tgl(r.berangkat) >= batas && (dist === 'all' || String(r.kode) === dist));
-    const dists = [...new Set(load.data.map(r => String(r.kode)))].sort();
+    const rows = load.data.filter(r => tgl(r.berangkat) >= batas && cocok(r));
     const nums = (rs: Row[], k: string) => rs.filter(r => r[k] != null).map(r => n(r[k]));
     const per = new Map<string, Row[]>();
     rows.forEach(r => { const k = `${pelabuhan(r.port_asal)} → ${pelabuhan(r.port_tujuan)}`; per.set(k, [...(per.get(k) || []), r]); });
     const rute = [...per.entries()].map(([k, rs]) => {
       const layar = nums(rs, 'hari_layar'), telat = nums(rs, 'telat_hari');
       return {
-        k, rs, dist: [...new Set(rs.map(r => String(r.kode)))].join(', '),
+        k, rs, dist: [...new Set(rs.map(r => nama(r.dist_code)))].join(', '),
         layar: rataDari(layar), min: layar.length ? Math.min(...layar) : null, maks: layar.length ? Math.max(...layar) : null,
         bongkar: rataDari(nums(rs, 'hari_bongkar')), muat: rataDari(nums(rs, 'hari_muat')),
         telat: telat.filter(t => t > 0).length, dicek: telat.length, telatHari: rataDari(telat.filter(t => t > 0)),
@@ -433,12 +453,12 @@ function RiwayatKapal() {
     }).sort((a, b) => b.rs.length - a.rs.length);
     const telat = nums(rows, 'telat_hari');
     return {
-      rows, rute, dists,
+      rows, rute,
       layar: rataDari(nums(rows, 'hari_layar')), bongkar: rataDari(nums(rows, 'hari_bongkar')),
       telat: telat.filter(t => t > 0).length, dicek: telat.length,
       mulai: load.data.length ? tgl(load.data[load.data.length - 1].berangkat) : '',
     };
-  }, [load.data, bulan, dist]);
+  }, [load.data, bulan, cocok, nama]); // eslint-disable-line react-hooks/exhaustive-deps
   if (load.error) return null;   // 33_kapal_riwayat.sql belum dijalankan
   if (!v) return <div className="h-[160px] skel rounded-md mt-4" />;
   if (!load.data!.length) return null;
@@ -452,12 +472,6 @@ function RiwayatKapal() {
             <button key={b} type="button" aria-pressed={bulan === b} className={cx(bulan === b && 'on')} onClick={() => setBulan(b as number)}>{l}</button>
           ))}
         </div>
-        {v.dists.length > 1 && (
-          <select aria-label="Distributor" value={dist} onChange={e => setDist(e.target.value)} className="!min-w-0">
-            <option value="all">Semua distributor</option>
-            {v.dists.map(d => <option key={d} value={d}>{d}</option>)}
-          </select>
-        )}
       </div>
       {!v.rows.length ? <EmptyBox>Belum ada pelayaran pada rentang ini.</EmptyBox> : (
         <>
@@ -504,7 +518,7 @@ function RiwayatKapal() {
                   {tampil.map(r => (
                     <tr key={String(r.voyage_code)}>
                       <td>{String(r.kapal || '–')}<span className="text-faint text-[11.5px]"> · {String(r.voyage_code)}</span></td>
-                      <td>{String(r.kode)}</td>
+                      <td>{nama(r.dist_code)}</td>
                       <td className="text-[12px] text-soft">{pelabuhan(r.port_asal)} → {pelabuhan(r.port_tujuan)}</td>
                       <td className="num font-mono">{r.berangkat ? fmtDate(tgl(r.berangkat)) : '–'}</td>
                       <td className="num font-mono">{r.tiba ? fmtDate(tgl(r.tiba)) : '–'}</td>
