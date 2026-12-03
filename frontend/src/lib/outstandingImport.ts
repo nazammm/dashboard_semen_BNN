@@ -64,14 +64,7 @@ export interface PoStats {
   looksDelivered: boolean;
   dateOrder?: DateOrderInfo;
 }
-/** Order mortar / thinbed (TR-30, TR-15): tidak masuk OS DO semen, disimpan terpisah supaya Rekap DO tetap bisa dicocokkan. */
-export interface MortarOrder {
-  distributor: string; order_no: string; tipe_produk: string; tanggal_order: string; estimasi_kirim: string | null; kirim_terakhir: string | null;
-  status_order: string; alasan_reject: string | null; asal_pengiriman: string | null; tipe_pesanan: string | null; loco_franco: string | null;
-  order_qty: number; delivery_qty: number; kg: number; sdo_awal: string | null; sdo_akhir: string | null; sdo_jumlah: number; truk_jumlah: number;
-  kirim_pertama: string | null;
-}
-export interface PoParseResult { ok: boolean; error?: string; missing?: string[]; rows: PoRow[]; stats: PoStats; mortar?: MortarOrder[] }
+export interface PoParseResult { ok: boolean; error?: string; missing?: string[]; rows: PoRow[]; stats: PoStats }
 
 const low = (v: unknown) => String(v ?? '').trim().toLowerCase();
 const code = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? String(v) : String(v ?? '').trim());
@@ -85,10 +78,6 @@ export class PoCollector implements RowCollector<PoParseResult> {
   };
   private cols: number[] = [];
   private missing: string[] = [];
-  private colSdo = -1;
-  private colTruk = -1;
-  private mortarRaw: { tgl: unknown; kirim: unknown; est: unknown; dist: string; no: string; produk: string; status: string; alasan: unknown;
-    asal: unknown; tipe: unknown; lf: unknown; qty: number; dq: number; sdo: string; truk: string }[] = [];
   private dates = new DateOrderDetector();
   private recheck: [number, number, string][] = [];
   constructor(private order?: DateOrder | null) {}
@@ -98,8 +87,6 @@ export class PoCollector implements RowCollector<PoParseResult> {
     cells.forEach((h, i) => { const k = normHeader(h); if (k && !idx.has(k)) idx.set(k, i); });
     this.cols = COLS.map(c => idx.get(normHeader(c.header)) ?? -1);
     this.missing = COLS.filter((c, i) => 'required' in c && c.required && this.cols[i] < 0).map(c => c.header);
-    this.colSdo = idx.get('sdo') ?? -1;
-    this.colTruk = idx.get('nomortruk') ?? -1;
     return this.missing.length === 0;
   }
 
@@ -117,7 +104,7 @@ export class PoCollector implements RowCollector<PoParseResult> {
       if (t === 'toko' || t === 'project') st.skippedTokoProject++; else st.skippedOther++;
       return;
     }
-    if (isMortar(get('tipe_produk'))) { st.skippedMortar++; this.pushMortar(get, cells); return; }
+    if (isMortar(get('tipe_produk'))) { st.skippedMortar++; return; }
 
     const tgl = toISODate(get('tanggal_order'));
     // baris pengiriman ke-2 dst. sebuah order sering mengosongkan Order Quantity: boleh kosong, diambil dari baris lain
@@ -151,48 +138,6 @@ export class PoCollector implements RowCollector<PoParseResult> {
     out[F.tanggal_order] = tgl; out[F.order_qty] = qty; out[F.delivery_qty] = dq;
     this.rows.push(out);
     st.rowsUsed++;
-  }
-
-  private pushMortar(get: (k: Key) => unknown, cells: unknown[]) {
-    this.mortarRaw.push({
-      tgl: get('tanggal_order'), kirim: get('tanggal_kirim'), est: get('estimasi'),
-      dist: code(get('distributor')), no: code(get('order_no')), produk: String(get('tipe_produk') ?? '').trim(),
-      status: String(get('status_order') ?? '').trim(), alasan: get('alasan_reject'), asal: get('asal_pengiriman'),
-      tipe: get('tipe_pesanan'), lf: get('loco_franco'), qty: toNumber(get('order_qty')) ?? 0, dq: toNumber(get('delivery_qty')) ?? 0,
-      sdo: this.colSdo >= 0 ? code(cells[this.colSdo]) : '', truk: this.colTruk >= 0 ? code(cells[this.colTruk]) : '',
-    });
-  }
-
-  private mortarOrders(order: DateOrder): MortarOrder[] {
-    const s = (v: unknown) => { const x = String(v ?? '').trim(); return x || null; };
-    const rank = (v: string) => { const t = statusOf(v); return t === 'Terkirim' ? 0 : t === 'Terkirim sebagian' ? 1 : 2; };
-    const map = new Map<string, MortarOrder & { sdo: Set<string>; truk: Set<string> }>();
-    for (const m of this.mortarRaw) {
-      const tgl = toISODate(m.tgl, order);
-      if (!tgl || !m.dist || !m.no) continue;
-      const kirim = toISODate(m.kirim, order), est = toISODate(m.est, order);
-      const k = `${m.dist}|${m.no}|${m.produk}`;
-      let o = map.get(k);
-      if (!o) {
-        o = { distributor: m.dist, order_no: m.no, tipe_produk: m.produk, tanggal_order: tgl, estimasi_kirim: est, kirim_terakhir: kirim,
-          status_order: m.status, alasan_reject: s(m.alasan), asal_pengiriman: s(m.asal), tipe_pesanan: s(m.tipe), loco_franco: s(m.lf),
-          order_qty: m.qty, delivery_qty: 0, kg: kgPerZak(m.produk), sdo_awal: null, sdo_akhir: null, sdo_jumlah: 0, truk_jumlah: 0,
-          kirim_pertama: null, sdo: new Set(), truk: new Set() };
-        map.set(k, o);
-      }
-      o.order_qty = Math.max(o.order_qty, m.qty); o.delivery_qty += m.dq;
-      if (tgl < o.tanggal_order) o.tanggal_order = tgl;
-      if (kirim && (!o.kirim_terakhir || kirim > o.kirim_terakhir)) o.kirim_terakhir = kirim;
-      if (kirim && (!o.kirim_pertama || kirim < o.kirim_pertama)) o.kirim_pertama = kirim;
-      if (est && (!o.estimasi_kirim || est > o.estimasi_kirim)) o.estimasi_kirim = est;
-      if (m.status && rank(m.status) < rank(o.status_order)) o.status_order = m.status;
-      if (m.sdo) o.sdo.add(m.sdo);
-      if (m.truk) o.truk.add(m.truk);
-    }
-    return [...map.values()].map(({ sdo, truk, ...o }) => {
-      const d = [...sdo].sort();
-      return { ...o, sdo_awal: d[0] ?? null, sdo_akhir: d[d.length - 1] ?? null, sdo_jumlah: d.length, truk_jumlah: truk.size };
-    });
   }
 
   result(): PoParseResult {
@@ -237,7 +182,6 @@ export class PoCollector implements RowCollector<PoParseResult> {
       if (o.status === 'Belum dikirim' || o.status === 'Belum diverifikasi' || o.status === 'Reject') notDelivered++;
     });
     st.looksDelivered = orders.size > 0 && notDelivered === 0 && open <= Math.max(2, orders.size * 0.001);
-    const mortar = this.mortarOrders(info.used);
-    return { ok: true, rows: this.rows, stats: st, mortar };
+    return { ok: true, rows: this.rows, stats: st };
   }
 }
