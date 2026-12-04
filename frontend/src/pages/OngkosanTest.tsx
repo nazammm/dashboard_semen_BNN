@@ -211,7 +211,7 @@ export default function OngkosanTest() {
               (Qty × Harga UOM), perjalanan yang ongkosnya hanya satu angka dibagi menurut berat. Ongkir toko, bayar truk, dan margin hanya dari DO + produk yang punya
               keduanya, supaya sebanding. Kolom tarif (abu-abu) = daftar harga ERP yang berlaku di tanggal DO, sebagai pembanding.</p>
             <p className="mt-1">Kolom "Dibandingkan" = zak yang punya ongkir di DO dan ongkos truk ÷ zak terjual. Di bawah 80% (kuning) berarti ORDB019 / rekap atau rincian
-              ongkir DO bulan itu belum lengkap, jadi angkanya baru mewakili sebagian. Subsidi belum dihitung sebagai pemasukan.</p>
+              ongkir DO bulan itu belum lengkap, jadi angkanya baru mewakili sebagian. Subsidi ditanggung distributor sendiri: sudah mengurangi ongkir yang dibayar toko (Delivery Discount), tidak ada penggantian dari pabrik.</p>
           </div>
         </>
       )}
