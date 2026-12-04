@@ -7,13 +7,14 @@ import type { Row } from '../lib/types';
 import { MultiSelect } from '../components/MultiSelect';
 import { cocok, daftar, rapikan, semua } from '../lib/saring';
 import { erpDasar, useNamaDist } from '../lib/distErp';
+import { rpZak, tambahPerKg, type PerKg } from '../lib/ongkosZak';
 import { EmptyBox, ErrorBox, FilterBar, Kpi, Select, TableWrap, cx } from '../components/ui';
 
 /* ============================================================================
    Vendor → Rekap vendor. Vendor darat (transporter ORDB019 + J082) dan kapal (riwayat voyage).
    Fitur utama: pilih kecamatan / zona → vendor apa saja yang pernah melayani wilayah itu, armadanya, ongkosnya per zak,
    dan kapan terakhir kirim ke sana. Semua angka dari riwayat perjalanan; tidak ada tebakan.
-   - Bayar truk per zak = bayar truk per kg x berat zak (truk dibayar per muatan; 40 kg / 50 kg).
+   - Bayar truk per zak = ongkos baris ORDB019 zak itu ÷ qty (v_ongkos_zak); cadangan: per kg x berat zak.
    - Isi truk, tepat jadwal, DO → kirim: dari rapor vendor (v_vendor_rapor, per distributor x bulan, tanpa rincian wilayah).
 ============================================================================ */
 
@@ -26,6 +27,7 @@ export const namaTransporter = (s: unknown) => judul(String(s ?? '').replace(/^[
 export const namaTruk = (s: unknown) => judul(String(s ?? '').replace(/\s*\(([^)]*)\)/, ' $1').replace(/ TON\b/i, ' t').replace('FIT', 'ft')) || '';
 const kosong = (s: unknown) => !s || /^\(tanpa/i.test(String(s));
 const wil = (s: unknown, ganti: string) => (kosong(s) ? ganti : judul(s));
+const wil_ = wil;
 const awalBulan = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 const bulanLalu = (k: number) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - k); return awalBulan(d); };
 const PERIODE = [{ value: '3', label: '3 bulan terakhir' }, { value: '6', label: '6 bulan terakhir' }, { value: '12', label: '12 bulan terakhir' }];
@@ -38,10 +40,11 @@ export default function RekapVendor() {
   const [per, setPer] = useState('6');
   const dari = bulanLalu(Number(per) - 1), sampai = bulanLalu(0);
   const load = useAsync(async () => {
-    const [angkut, rapor, kapal] = await Promise.all([
+    const [angkut, rapor, kapal, zak] = await Promise.all([
       DataSource.angkutLokasi(dari, sampai), DataSource.vendorRapor().catch(() => [] as Row[]), DataSource.kapalRiwayat().catch(() => [] as Row[]),
+      DataSource.ongkosZak(null, dari, sampai).catch(() => null),   // null = 50_ongkos_zak.sql belum dijalankan
     ]);
-    return { angkut, rapor, kapal };
+    return { angkut, rapor, kapal, zak };
   }, [dari, sampai]);
   const nama = useNamaDist();
 
@@ -80,6 +83,21 @@ export default function RekapVendor() {
   const pilihWil = (k: 'kec' | 'zona', v: string) => { if (k === 'kec') { setZona('all'); ubah('kec', v); } else { setKec('all'); ubah('zona', v); } };
 
   const dipilih = useMemo(() => rows.filter(r => lolos(r, '')), [rows, dist, kab, kec, zona]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---------- bayar truk per zak sungguhan (v_ongkos_zak), dengan pilihan distributor / wilayah yang sama ---------- */
+  const zakPer = useMemo(() => {
+    const total: PerKg = new Map(), vendor = new Map<string, PerKg>(), wil = new Map<string, PerKg>();
+    const ke = (m: Map<string, PerKg>, k: string, r: Row) => { if (!m.has(k)) m.set(k, new Map()); tambahPerKg(m.get(k)!, r); };
+    (load.data?.zak || []).forEach(r => {
+      const x = { dist: erpDasar(r.dist_code), kab: wil_(r.kabupaten, TANPA_KAB), kec: wil_(r.kecamatan, TANPA_KEC),
+        zona: kosong(r.zona_kirim) ? TANPA_ZONA : String(r.zona_kirim).toUpperCase() };
+      if (!(cocok(dist, x.dist) && cocok(kab, x.kab) && cocok(kec, x.kec) && cocok(zona, x.zona))) return;
+      tambahPerKg(total, r); ke(vendor, namaTransporter(r.transporter), r); ke(wil, lihatWil === 'kec' ? x.kec : x.zona, r);
+    });
+    return { ada: !!load.data?.zak, total, vendor, wil };
+  }, [load.data, dist, kab, kec, zona, lihatWil]);
+  // Rp per zak: sungguhan kalau ada, kalau tidak per kg x berat zak
+  const rz = (m: PerKg | undefined, kg: number, rpKg: number | null) => rpZak(m, kg) ?? (rpKg == null ? null : rpKg * kg);
 
   /* ---------- vendor darat ---------- */
   const darat = useMemo(() => {
@@ -170,7 +188,7 @@ export default function RekapVendor() {
           <div className="text-[15px] mt-1 leading-relaxed">
             <b>{fmt(darat.length)}</b> vendor darat pernah mengirim ke sini ({fmt(tot.trip)} perjalanan, {fmtTon(tot.ton)} ton dalam {per} bulan)
             {darat[0] && <>; paling sering <b>{darat[0].nama}</b>{darat[0].terakhir && <> (terakhir {fmtDate(darat[0].terakhir)})</>}</>}.
-            {rpKg != null && <> Rata-rata bayar truk <b>{fmtIDR(rpKg * 40)}</b>/zak 40 kg, <b>{fmtIDR(rpKg * 50)}</b>/zak 50 kg.</>}
+            {(rz(zakPer.total, 40, rpKg) != null || rz(zakPer.total, 50, rpKg) != null) && <> Rata-rata bayar truk{rz(zakPer.total, 40, rpKg) != null && <> <b>{fmtIDR(rz(zakPer.total, 40, rpKg)!)}</b>/zak 40 kg</>}{rz(zakPer.total, 50, rpKg) != null && <> <b>{fmtIDR(rz(zakPer.total, 50, rpKg)!)}</b>/zak 50 kg</>}.</>}
             {tampilKapal && kapal.length > 0 && <> Kapal ke daerah distributornya: {kapal.slice(0, 3).map(k => k.nama).join(', ')}{kapal.length > 3 && ` dan ${kapal.length - 3} lainnya`}.</>}
           </div>
         </div>
@@ -178,8 +196,10 @@ export default function RekapVendor() {
 
       <div className="grid-kpi">
         <Kpi title="Vendor darat" value={fmt(darat.length)} delta={`${fmt(tot.trip)} perjalanan · ${fmtTon(tot.ton)} ton`} />
-        <Kpi title="Bayar truk per zak 40 kg" value={rpKg == null ? '–' : fmtIDR(rpKg * 40)} delta="dari perjalanan yang sudah ada biayanya" />
-        <Kpi title="Bayar truk per zak 50 kg" value={rpKg == null ? '–' : fmtIDR(rpKg * 50)} delta="truk dibayar per muatan: per kg x berat zak" />
+        <Kpi title="Bayar truk per zak 40 kg" value={rz(zakPer.total, 40, rpKg) == null ? '–' : fmtIDR(rz(zakPer.total, 40, rpKg)!)}
+          delta={rpZak(zakPer.total, 40) != null ? `ongkos baris ORDB019 untuk ${fmt(zakPer.total.get(40)!.zak)} zak 40 kg` : zakPer.ada ? 'belum ada zak 40 kg berbiaya' : 'per kg x 40 (jalankan 50_ongkos_zak.sql)'} />
+        <Kpi title="Bayar truk per zak 50 kg" value={rz(zakPer.total, 50, rpKg) == null ? '–' : fmtIDR(rz(zakPer.total, 50, rpKg)!)}
+          delta={rpZak(zakPer.total, 50) != null ? `ongkos baris ORDB019 untuk ${fmt(zakPer.total.get(50)!.zak)} zak 50 kg` : zakPer.ada ? 'belum ada zak 50 kg berbiaya' : 'per kg x 50 (jalankan 50_ongkos_zak.sql)'} />
         <Kpi title="Kapal" value={fmt(kapal.length)} delta={`${fmt(kapal.reduce((a, k) => a + k.voyage, 0))} pelayaran sejak ${fmtDate(dari)}`} />
       </div>
 
@@ -214,8 +234,8 @@ export default function RekapVendor() {
                         <td className="text-[12px] text-soft">{[...w.truk].slice(0, 3).join(', ') || '–'}</td>
                         <td className="num font-mono">{fmt(w.trip)}</td>
                         <td className="num font-mono">{fmtTon(w.ton)}</td>
-                        <td className="num font-mono">{rk == null ? '–' : fmt(rk * 40)}</td>
-                        <td className="num font-mono">{rk == null ? '–' : fmt(rk * 50)}</td>
+                        <td className="num font-mono">{rz(zakPer.wil.get(w.nama), 40, rk) == null ? '–' : fmt(rz(zakPer.wil.get(w.nama), 40, rk)!)}</td>
+                        <td className="num font-mono">{rz(zakPer.wil.get(w.nama), 50, rk) == null ? '–' : fmt(rz(zakPer.wil.get(w.nama), 50, rk)!)}</td>
                         <td className="num font-mono whitespace-nowrap">{w.terakhir ? fmtDate(w.terakhir) : '–'}</td>
                       </tr>
                     );
@@ -253,8 +273,8 @@ export default function RekapVendor() {
                         <td className="text-[12px] text-soft">{v.kec.size ? `${fmt(v.kec.size)} kecamatan` : ''}{v.kec.size && v.zona.size ? ' · ' : ''}{v.zona.size ? `${fmt(v.zona.size)} zona` : ''}{!v.kec.size && !v.zona.size && '–'}</td>
                         <td className="num font-mono">{fmt(v.trip)}</td>
                         <td className="num font-mono font-semibold">{fmtTon(v.ton)}</td>
-                        <td className="num font-mono">{v.rpKg == null ? '–' : fmt(v.rpKg * 40)}</td>
-                        <td className="num font-mono">{v.rpKg == null ? '–' : fmt(v.rpKg * 50)}</td>
+                        <td className="num font-mono">{rz(zakPer.vendor.get(v.nama), 40, v.rpKg) == null ? '–' : fmt(rz(zakPer.vendor.get(v.nama), 40, v.rpKg)!)}</td>
+                        <td className="num font-mono">{rz(zakPer.vendor.get(v.nama), 50, v.rpKg) == null ? '–' : fmt(rz(zakPer.vendor.get(v.nama), 50, v.rpKg)!)}</td>
                         <td className={cx('num font-mono', isi != null && isi < 80 && 'text-amber')}>{isi == null ? '–' : `${fmt(isi, 0)}%`}</td>
                         <td className={cx('num font-mono', tepat != null && tepat < 90 && 'text-red')}>{tepat == null ? '–' : `${fmt(tepat, 0)}%`}</td>
                         <td className="num font-mono">{hari == null ? '–' : `${fmt(hari, 1)} hari`}</td>
@@ -267,8 +287,8 @@ export default function RekapVendor() {
             </TableWrap>
           )}
           <p className="text-faint text-[12px] mt-2">
-            Perjalanan, ton, ongkos, dan wilayah dari ORDB019 dicocokkan ke DO J073 (kecamatan dari master toko, zona dari J073). Rp/zak = bayar truk per kg x berat zak, dari perjalanan
-            yang sudah ada biayanya. Isi truk, tepat jadwal, dan DO → kirim dari rapor vendor per distributor (tidak dirinci per wilayah).
+            Perjalanan, ton, ongkos, dan wilayah dari ORDB019 dicocokkan ke DO J073 (kecamatan dari master toko, zona dari J073). Rp/zak = ongkos baris ORDB019 untuk zak itu ÷ jumlah zaknya (40 kg dan 50 kg sendiri-sendiri);
+            kalau belum ada, bayar truk per kg x berat zak. Isi truk, tepat jadwal, dan DO → kirim dari rapor vendor per distributor (tidak dirinci per wilayah).
           </p>
         </>
       )}

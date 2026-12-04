@@ -168,6 +168,9 @@ export const DataSource = {
   /** Ongkir dari toko vs bayar truk per perjalanan (49_ongkos_perjalanan.sql). */
   ongkosPerjalanan: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:perjalanan:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
     apiGetAll('v_ongkos_perjalanan', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}&order=dist_code.asc,periode.asc,foad.asc`)),
+  /** Bayar truk per zak sungguhan (50_ongkos_zak.sql): per baris ORDB019 / rekap, zak 40 dan 50 kg sendiri. */
+  ongkosZak: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:zak:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
+    apiGetAll('v_ongkos_zak', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}`)),
   ongkosKemasan: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:kemasan:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
     apiGetAll('v_ongkos_kemasan', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}&order=dist_code.asc,kemasan_kg.asc`)),
   /** Muatan truk semen + non-semen, biaya bagian semen (44_muatan.sql). */

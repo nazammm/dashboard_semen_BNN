@@ -7,6 +7,7 @@ import { fmt, fmtIDR } from '../lib/format';
 import { fmtDate } from '../lib/dates';
 import type { Row } from '../lib/types';
 import { erpDasar, useNamaDist } from '../lib/distErp';
+import { rpZak, tambahPerKg, type PerKg } from '../lib/ongkosZak';
 import { Control, EmptyBox, ErrorBox, Select, cx } from '../components/ui';
 import { namaTransporter, namaTruk } from './RekapVendor';
 
@@ -42,12 +43,13 @@ const SATUAN = [{ value: 'zak40', label: 'zak 40 kg' }, { value: 'zak50', label:
 export default function SimulasiKirim() {
   const dari = bulanLalu(11), sampai = bulanLalu(0);
   const load = useAsync(async () => {
-    const [titik, gudang, wilayah, angkut, rapor, kapal, arus] = await Promise.all([
+    const [titik, gudang, wilayah, angkut, rapor, kapal, arus, zak] = await Promise.all([
       DataSource.titikPeta().catch(() => [] as Row[]), DataSource.gudangTitik().catch(() => [] as Row[]), DataSource.wilayahTitik().catch(() => null),
       DataSource.angkutLokasi(dari, sampai).catch(() => [] as Row[]), DataSource.vendorRapor().catch(() => [] as Row[]),
       DataSource.kapalRiwayat().catch(() => [] as Row[]), DataSource.arusKirim().catch(() => [] as Row[]),
+      DataSource.ongkosZak(null, dari, sampai).catch(() => null),
     ]);
-    return { titik, gudang, wilayah, angkut, rapor, kapal, arus };
+    return { titik, gudang, wilayah, angkut, rapor, kapal, arus, zak };
   }, [dari, sampai]);
   const nama = useNamaDist();
   const d = load.data;
@@ -118,7 +120,7 @@ export default function SimulasiKirim() {
     if (!tujuan || !d) return [];
     const cocokTujuan = (x: Row) => tujuan.jenis === 'kecamatan' ? norm(x.kecamatan) === tujuan.kec && (!tujuan.kab || norm(x.kabupaten) === tujuan.kab)
       : tujuan.jenis === 'zona' ? norm(x.zona) === tujuan.zona : false;
-    type V = { nama: string; dists: Set<string>; distAsal: boolean; truk: Map<string, number>; trip: number; ton: number; biaya: number; tonB: number; terakhir: string; isiTon: number; kap: number; tonEst: number; telat: number };
+    type V = { zk?: PerKg; nama: string; dists: Set<string>; distAsal: boolean; truk: Map<string, number>; trip: number; ton: number; biaya: number; tonB: number; terakhir: string; isiTon: number; kap: number; tonEst: number; telat: number };
     const m = new Map<string, V>();
     d.angkut.filter(x => !/^\(tanpa/i.test(String(x.transporter)) && cocokTujuan(x)).forEach(x => {
       const k = namaTransporter(x.transporter);
@@ -128,16 +130,29 @@ export default function SimulasiKirim() {
       v.trip += n(x.trip); v.ton += n(x.ton_kirim); v.biaya += n(x.biaya); v.tonB += n(x.ton_berbiaya); if (tgl(x.terakhir) > v.terakhir) v.terakhir = tgl(x.terakhir);
       m.set(k, v);
     });
+    // bayar truk per zak sungguhan ke tujuan ini (ongkos baris ORDB019, 40 kg dan 50 kg sendiri)
+    (d.zak || []).filter(x => tujuan.jenis === 'kecamatan' ? norm(x.kecamatan) === tujuan.kec && (!tujuan.kab || norm(x.kabupaten) === tujuan.kab)
+      : tujuan.jenis === 'zona' && norm(x.zona_kirim) === tujuan.zona).forEach(x => {
+      const v = m.get(namaTransporter(x.transporter)); if (!v) return;
+      if (!v.zk) v.zk = new Map(); tambahPerKg(v.zk, x);
+    });
     d.rapor.filter(x => tgl(x.periode) >= dari).forEach(x => {
       const v = m.get(namaTransporter(x.transporter)); if (!v || !v.dists.has(erpDasar(x.dist_code))) return;
       v.isiTon += n(x.ton_isi); v.kap += n(x.kapasitas); v.tonEst += n(x.ton_est); v.telat += n(x.ton_telat);
     });
-    const rows = [...m.values()].map(v => ({ ...v, rpKg: v.tonB > 0 ? v.biaya / v.tonB / 1000 : null, perRit: v.trip > 0 ? v.ton / v.trip : null,
-      isi: v.kap > 0 ? v.isiTon / v.kap : null, tepat: v.tonEst > 0 ? 1 - v.telat / v.tonEst : null }));
-    rows.sort((a, b) => Number(b.distAsal) - Number(a.distAsal) || (urut === 'murah' ? (a.rpKg ?? 1e9) - (b.rpKg ?? 1e9)
+    const rows = [...m.values()].map(v => {
+      const rpKg = v.tonB > 0 ? v.biaya / v.tonB / 1000 : null;
+      // per zak sungguhan kalau ada; kalau tidak per kg x berat zak
+      const rp40 = rpZak(v.zk, 40) ?? (rpKg == null ? null : rpKg * 40), rp50 = rpZak(v.zk, 50) ?? (rpKg == null ? null : rpKg * 50);
+      const asli40 = rpZak(v.zk, 40) != null, asli50 = rpZak(v.zk, 50) != null;
+      return { ...v, rpKg, rp40, rp50, asli40, asli50, perRit: v.trip > 0 ? v.ton / v.trip : null,
+        isi: v.kap > 0 ? v.isiTon / v.kap : null, tepat: v.tonEst > 0 ? 1 - v.telat / v.tonEst : null };
+    });
+    const harga = (v: typeof rows[number]) => (satuan === 'zak50' ? v.rp50 : satuan === 'zak40' ? v.rp40 : v.rpKg);
+    rows.sort((a, b) => Number(b.distAsal) - Number(a.distAsal) || (urut === 'murah' ? (harga(a) ?? 1e9) - (harga(b) ?? 1e9)
       : urut === 'baru' ? b.terakhir.localeCompare(a.terakhir) : b.trip - a.trip) || b.trip - a.trip);
     return rows;
-  }, [d, tujuan, asal, urut, dari]);
+  }, [d, tujuan, asal, urut, dari, satuan]);
 
   /* ---------- riwayat Sell In pabrik / terminal / pelabuhan ITP → gudang ---------- */
   const arus = useMemo(() => {
@@ -173,7 +188,11 @@ export default function SimulasiKirim() {
 
   const top = vendor[0];
   const rit = top?.perRit ? Math.ceil(ton / top.perRit) : null;
-  const biaya = top?.rpKg != null ? top.rpKg * ton * 1000 : null;
+  // perkiraan biaya: zak x tarif per zak sungguhan (kalau muatan dalam zak), kalau ton: per kg x berat
+  const jumlahN = Math.max(0, Number(jumlah.replace(',', '.')) || 0);
+  const biayaVendor = (v?: typeof vendor[number]) => (!v ? null : satuan === 'zak40' ? (v.rp40 == null ? null : v.rp40 * jumlahN)
+    : satuan === 'zak50' ? (v.rp50 == null ? null : v.rp50 * jumlahN) : v.rpKg == null ? null : v.rpKg * ton * 1000);
+  const biaya = biayaVendor(top);
   const darat = r && typeof r === 'object' ? r : null;
   const lautPerlu = r === 'tidak-ada' || (darat?.ferry ?? false);
   const opsiAsal = [
@@ -228,7 +247,7 @@ export default function SimulasiKirim() {
               <div className="kartu-angka"><div className="text-[12px] text-soft">Vendor disarankan</div><div className="text-[16px] font-semibold leading-snug mt-1">{top?.nama || '–'}</div>
                 <div className="text-[11.5px] text-faint">{top ? `${fmt(top.trip)} rit ke tujuan ini${top.distAsal ? ', vendor distributor asal' : ''}` : 'belum ada riwayat truk ke tujuan ini'}</div></div>
               <div className="kartu-angka"><div className="text-[12px] text-soft">Perkiraan biaya truk</div><div className="text-[22px] font-semibold">{biaya != null ? fmtIDR(biaya) : '–'}</div>
-                <div className="text-[11.5px] text-faint">{top?.rpKg != null ? `${fmtIDR(top.rpKg * 40)}/zak 40 · ${fmtIDR(top.rpKg * 50)}/zak 50` : 'tarif belum tercatat'}{rit ? ` · ±${fmt(rit)} rit @ ${fmtTon(top!.perRit!)} t` : ''}</div></div>
+                <div className="text-[11.5px] text-faint">{top && (top.rp40 != null || top.rp50 != null) ? `${top.rp40 == null ? '–' : fmtIDR(top.rp40)}/zak 40 · ${top.rp50 == null ? '–' : fmtIDR(top.rp50)}/zak 50` : 'tarif belum tercatat'}{rit ? ` · ±${fmt(rit)} rit @ ${fmtTon(top!.perRit!)} t` : ''}</div></div>
             </div>
 
             <div className="rounded-md border border-line p-3">
@@ -275,9 +294,9 @@ export default function SimulasiKirim() {
                   <td className="text-[12px]">{[...v.dists].map(nama).join(', ')}</td>
                   <td className="num font-mono">{fmt(v.trip)}</td>
                   <td className="num font-mono">{v.perRit == null ? '–' : fmtTon(v.perRit)}</td>
-                  <td className="num font-mono">{v.rpKg == null ? '–' : fmt(v.rpKg * 40)}</td>
-                  <td className="num font-mono">{v.rpKg == null ? '–' : fmt(v.rpKg * 50)}</td>
-                  <td className="num font-mono">{v.rpKg == null ? '–' : fmtIDR(v.rpKg * ton * 1000)}</td>
+                  <td className={cx('num font-mono', !v.asli40 && 'text-faint')} title={v.asli40 ? 'Ongkos baris ORDB019 zak 40 kg' : 'Belum ada zak 40 kg ke sini: per kg x 40'}>{v.rp40 == null ? '–' : fmt(v.rp40)}</td>
+                  <td className={cx('num font-mono', !v.asli50 && 'text-faint')} title={v.asli50 ? 'Ongkos baris ORDB019 zak 50 kg' : 'Belum ada zak 50 kg ke sini: per kg x 50'}>{v.rp50 == null ? '–' : fmt(v.rp50)}</td>
+                  <td className="num font-mono">{biayaVendor(v) == null ? '–' : fmtIDR(biayaVendor(v)!)}</td>
                   <td className={cx('num font-mono', v.isi != null && v.isi < 0.8 && 'text-amber')}>{v.isi == null ? '–' : `${fmt(v.isi * 100, 0)}%`}</td>
                   <td className={cx('num font-mono', v.tepat != null && v.tepat < 0.9 && 'text-red')}>{v.tepat == null ? '–' : `${fmt(v.tepat * 100, 0)}%`}</td>
                   <td className="num font-mono whitespace-nowrap">{v.terakhir ? fmtDate(v.terakhir) : '–'}</td>
@@ -286,8 +305,8 @@ export default function SimulasiKirim() {
             </tbody>
           </table>
           <p className="text-[12px] text-faint mt-2">
-            Vendor distributor asal (gudang yang dipilih) didahulukan, lalu diurutkan menurut pilihan "Urutkan vendor". Rp/zak = bayar truk per kg x berat zak dari perjalanan
-            yang sudah ada biayanya; perkiraan biaya = muatan x tarif riwayat vendor itu ke tujuan ini. Ongkos kapal belum ada di data.
+            Vendor distributor asal (gudang yang dipilih) didahulukan, lalu diurutkan menurut pilihan "Urutkan vendor". Rp/zak = ongkos baris ORDB019 untuk zak 40 / 50 kg ke tujuan ini
+            (abu-abu = belum ada zak berat itu ke sini, jadi per kg x berat); perkiraan biaya = jumlah zak x Rp/zak vendor itu. Ongkos kapal belum ada di data.
           </p>
         </div>
       )}
