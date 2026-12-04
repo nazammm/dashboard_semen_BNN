@@ -79,6 +79,7 @@ export const MENU: { label: string; items: MenuItem[] }[] = [
   { label: 'Harga & Ongkos', items: [
     { key: 'log-biaya', label: 'Ongkos kirim', icon: ICONS.truk, dalam: true, tabs: [{ id: 'logistik-biaya', label: 'Ongkos kirim' }] },
     { key: 'log-harga', label: 'Harga & promo', icon: ICONS.harga, dalam: true, tabs: [{ id: 'logistik-harga', label: 'Harga & promo' }] },
+    { key: 'log-ongkosan-test', label: 'Ongkosan test', icon: ICONS.truk, dalam: true, tabs: [{ id: 'logistik-ongkosan-test', label: 'Ongkosan test' }] },
   ] },
   { label: '', items: [
     { key: 'pengaturan', label: 'Pengaturan', icon: ICONS.kelola, tabs: [{ id: 'kelola-data', label: 'Kelola data' }, { id: 'kelola-akses', label: 'Akses akun' }, { id: 'interaksi-web', label: 'Interaksi web' }] },
@@ -97,6 +98,7 @@ export const IZIN_HALAMAN: Record<string, string[]> = {
   'logistik-toko': ['os-do-toko', 'lacak'],
   'logistik-biaya': ['ongkos-kirim', 'efektivitas'],
   'logistik-harga': ['harga-produk', 'efektivitas'],
+  'logistik-ongkosan-test': ['ongkos-kirim'],
 };
 /** Bagian Logistik untuk tab lama (?tab=...) supaya tautan lama tetap jalan. */
 export const BAGIAN_TAB: Record<string, string> = {
@@ -113,5 +115,5 @@ export const PAGE_LABEL: Record<string, string> = {
   'toko-detail': 'Detail Toko',
   stock: 'Stok Gudang (pindah ke Logistik)',
   lacak: 'Semua Stok',
-  'logistik-pabrik': 'Order ke Pabrik', 'logistik-kapal': 'Kapal', 'logistik-darat': 'Darat', 'logistik-stok': 'Stok Gudang', 'logistik-toko': 'Kirim ke Toko', 'logistik-biaya': 'Biaya & Harga',
+  'logistik-pabrik': 'Order ke Pabrik', 'logistik-kapal': 'Kapal', 'logistik-darat': 'Darat', 'logistik-stok': 'Stok Gudang', 'logistik-toko': 'Vendor', 'logistik-biaya': 'Ongkos Kirim', 'logistik-harga': 'Harga & Promo', 'logistik-ongkosan-test': 'Ongkosan test',
 };
