@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChartConfiguration } from 'chart.js';
 import { DataSource } from '../lib/data';
-import { useAsync, useBersama, useDocTitle, useSort } from '../lib/hooks';
+import { useAsync, useDocTitle, useSort } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { COLORS, fmt, fmtIDR, fmtIDRCompact } from '../lib/format';
 import { MONTHS_FULL, fmtDate } from '../lib/dates';
@@ -40,7 +40,6 @@ const fmtRpTon = (v: number | null) => (v == null ? '–' : fmt(v));
    - Ongkir dibayar toko: tarif ERP per zak, tidak selalu sebanding berat. Di mode zak angkanya diambil sungguhan dari
      harga kirim per baris DO per kemasan (v_ongkos_kemasan), bukan per ton dikali berat. Tidak ada datanya = '–'. */
 type Satuan = { f: number; lbl: string; kata: string; kg: number | null };
-const SATUAN_OPTS = [{ value: 'zak40', label: 'Per zak 40 kg' }, { value: 'zak50', label: 'Per zak 50 kg' }, { value: 'ton', label: 'Per ton' }];
 const satuanOf = (s: string): Satuan => (s === 'zak40' ? { f: 0.04, lbl: '/zak', kata: 'per zak 40 kg', kg: 40 }
   : s === 'zak50' ? { f: 0.05, lbl: '/zak', kata: 'per zak 50 kg', kg: 50 } : { f: 1, lbl: '/ton', kata: 'per ton', kg: null });
 type Kem = { zak: number; biaya: number; tagih: number; zakTagih: number };
@@ -130,7 +129,8 @@ function Body({ info }: { info: Row[] }) {
   const [tipe, setTipe] = useState('all');
   const [trans, setTrans] = useState('all');
   const [zonaBuka, setZonaBuka] = useState<Set<string>>(() => new Set());
-  const [satuan, setSatuan] = useBersama('ongkos-satuan', 'zak40');
+  // satuan tetap: per zak ditampilkan dua-duanya (40 kg dan 50 kg, angka sungguhan); S dipakai bagian yang memang per ton (tren, gudang)
+  const satuan = 'ton';
   const [segmen, setSegmen] = useState('all');
   const [jalur, setJalur] = useState('all');
   const S = satuanOf(satuan);
@@ -177,17 +177,17 @@ function Body({ info }: { info: Row[] }) {
   const tipes = useMemo(() => [...new Set((data?.dos || []).map(d => d.tipe))].sort((a, b) => (a === '?' ? 1 : b === '?' ? -1 : a.localeCompare(b))), [data]);
   const transOk = trans === 'all' || transporters.includes(trans) ? trans : 'all';
   const tipeOk = tipe === 'all' || tipes.includes(tipe) ? tipe : 'all';
-  /* per zak sungguhan per kemasan (v_ongkos_kemasan): total, per zona, per tipe kirim untuk berat zak terpilih */
+  /* ongkir dibayar toko per zak sungguhan per kemasan (v_ongkos_kemasan): total, per zona, per tipe kirim, untuk zak 40 dan 50 kg */
   const kem = useMemo(() => {
-    const rows = (load.data?.kemasan || []).filter(r => (tipeOk === 'all' || String(r.tipe_kirim) === tipeOk) && Number(r.kemasan_kg) === S.kg);
-    const total = kemBaru(), zona = new Map<string, Kem>(), tipe = new Map<string, Kem>();
-    rows.forEach(r => {
-      tambahKem(total, r);
-      const z = judul(r.zona) || 'Tanpa zona'; if (!zona.has(z)) zona.set(z, kemBaru()); tambahKem(zona.get(z)!, r);
-      const t = String(r.tipe_kirim || '?'); if (!tipe.has(t)) tipe.set(t, kemBaru()); tambahKem(tipe.get(t)!, r);
+    const per = new Map<number, { total: Kem; zona: Map<string, Kem>; tipe: Map<string, Kem> }>();
+    (load.data?.kemasan || []).filter(r => tipeOk === 'all' || String(r.tipe_kirim) === tipeOk).forEach(r => {
+      const kg = Number(r.kemasan_kg); if (!per.has(kg)) per.set(kg, { total: kemBaru(), zona: new Map(), tipe: new Map() });
+      const x = per.get(kg)!; tambahKem(x.total, r);
+      const z = judul(r.zona) || 'Tanpa zona'; if (!x.zona.has(z)) x.zona.set(z, kemBaru()); tambahKem(x.zona.get(z)!, r);
+      const t = String(r.tipe_kirim || '?'); if (!x.tipe.has(t)) x.tipe.set(t, kemBaru()); tambahKem(x.tipe.get(t)!, r);
     });
-    return { total, zona, tipe, ada: !!load.data?.kemasan };
-  }, [load.data, tipeOk, S.kg]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { per, ada: !!load.data?.kemasan };
+  }, [load.data, tipeOk]);
 
   const adaRekap = useMemo(() => !!data?.trips.some(t => t.jalur), [data]);
   const jalurOk = adaRekap ? jalur : 'all';
@@ -200,22 +200,35 @@ function Body({ info }: { info: Row[] }) {
   const zk = useMemo(() => {
     const rows = load.data?.zak;
     if (!rows) return null;
+    type P = { total: ZakX; zona: Map<string, ZakX>; zonaTrans: Map<string, ZakX>; tipe: Map<string, ZakX>; truk: Map<string, ZakX>; trans: Map<string, ZakX> };
+    const per = new Map<number, P>();
     const tambah = (m: Map<string, ZakX>, k: string, r: Row) => { const x = m.get(k) || zakBaru(); tambahZak(x, r); m.set(k, x); };
-    const perKg = new Map<number, ZakX>(), zona = new Map<string, ZakX>(), zonaTrans = new Map<string, ZakX>(), tipe = new Map<string, ZakX>(),
-      truk = new Map<string, ZakX>(), trans = new Map<string, ZakX>(), bulan = new Map<string, ZakX>();
     rows.forEach(r => {
       if ((segmen !== 'all' && String(r.segmen || '').toUpperCase() !== segmen) || !cocokJalur(r.jalur ? String(r.jalur) : null, jalurOk)
         || (transOk !== 'all' && namaTransporter(r.transporter) !== transOk) || (tipeOk !== 'all' && String(r.tipe_kirim || '?') !== tipeOk)) return;
-      const kg = n(r.kg); const x = perKg.get(kg) || zakBaru(); tambahZak(x, r); perKg.set(kg, x);
-      if (kg !== S.kg) return;
-      const z = judul(r.zona) || 'Tanpa zona';
-      tambah(zona, z, r); tambah(zonaTrans, `${z}|${namaTransporter(r.transporter)}`, r); tambah(tipe, String(r.tipe_kirim || '?'), r);
-      tambah(truk, String(r.truk || ''), r); tambah(trans, namaTransporter(r.transporter), r); tambah(bulan, String(r.periode).slice(0, 7), r);
+      const kg = n(r.kg);
+      if (!per.has(kg)) per.set(kg, { total: zakBaru(), zona: new Map(), zonaTrans: new Map(), tipe: new Map(), truk: new Map(), trans: new Map() });
+      const p = per.get(kg)!, z = judul(r.zona) || 'Tanpa zona';
+      tambahZak(p.total, r);
+      tambah(p.zona, z, r); tambah(p.zonaTrans, `${z}|${namaTransporter(r.transporter)}`, r); tambah(p.tipe, String(r.tipe_kirim || '?'), r);
+      tambah(p.truk, String(r.truk || ''), r); tambah(p.trans, namaTransporter(r.transporter), r);
     });
-    return { perKg, total: perKg.get(S.kg ?? -1) || zakBaru(), zona, zonaTrans, tipe, truk, trans, bulan };
-  }, [load.data, segmen, jalurOk, transOk, tipeOk, S.kg]);
-  // dipakai di mode zak: bayar truk per zak sungguhan; null = belum ada (jatuh ke per kg x berat)
-  const zakAda = !!(S.kg && zk && zk.total.zakB > 0);
+    return { per, perKg: new Map([...per.entries()].map(([k, p]) => [k, p.total])) };
+  }, [load.data, segmen, jalurOk, transOk, tipeOk]);
+  /* angka per zak untuk zak 40 dan 50 kg. Bayar truk: ongkos baris ORDB019 (v_ongkos_zak); kalau 50_ongkos_zak.sql belum jalan,
+     cadangan per kg x berat. Ongkir dibayar toko: harga kirim per baris DO per kemasan (v_ongkos_kemasan). */
+  const KG = [40, 50] as const;
+  const trukKg = (kg: number, ambil?: (p: NonNullable<typeof zk>['per'] extends Map<number, infer P> ? P : never) => ZakX | undefined, cadanganTon?: number | null) => {
+    const p = zk?.per.get(kg);
+    if (zk) return p ? trukPerZak(ambil ? ambil(p) : p.total) : null;
+    return cadanganTon == null ? null : cadanganTon * kg / 1000;
+  };
+  const tagihKg = (kg: number, zona?: string, tipe?: string) => {
+    const p = kem.per.get(kg); if (!p) return null;
+    return tagihZak(zona != null ? p.zona.get(zona) : tipe != null ? p.tipe.get(tipe) : p.total);
+  };
+  const duaZak = (f: (kg: number) => number | null, satuan = '') =>
+    KG.map(kg => { const x = f(kg); return `${kg} kg ${x == null ? '–' : fmtIDR(x)}${satuan}`; }).join(' · ');
 
   // tabel zona: klik judul kolom untuk mengurutkan (seperti halaman Tim Sales)
   const zonaSort = useSort(v?.zona ?? [], 'ton', 'desc', (z, k) => (
@@ -228,7 +241,6 @@ function Body({ info }: { info: Row[] }) {
   const j073Sampai = infoScope.map(r => String(r.j073_sampai || '').slice(0, 10)).filter(Boolean).sort()[0];
   const distLabel = dist === 'all' ? 'Semua distributor' : (() => { const d = dists.find(x => x.code === dist)!; return `${d.kode} · ${d.code}`; })();
   const periodeLabel = dari === sampai ? bulanLabel(dari) : `${bulanLabel(dari)} s.d. ${bulanLabel(sampai)}`;
-  const trukZ = zakAda ? trukPerZak(zk!.total) : v?.satuZak.truk != null ? v.satuZak.truk * S.f : null;
   const filterAktif = tipeOk !== 'all' || transOk !== 'all' || segmen !== 'all' || jalurOk !== 'all';
 
   const [busy, setBusy] = useState(false);
@@ -282,7 +294,6 @@ function Body({ info }: { info: Row[] }) {
           <Select label="Segmen" value={segmen} onChange={e => setSegmen(e.target.value)} style={{ minWidth: 140 }} options={SEGMEN_OPTS} />
           {adaRekap && <Select label="Jalur" value={jalurOk} onChange={e => setJalur(e.target.value)} style={{ minWidth: 160 }} options={JALUR_OPTS} />}
         </>}>
-        <Select label="Satuan" value={satuan} onChange={e => setSatuan(e.target.value)} style={{ minWidth: 140 }} options={SATUAN_OPTS} />
         <Select label="Periode kirim" value={bulanOk} onChange={e => setBulan(e.target.value)} style={{ minWidth: 160 }}
           options={[...periodes.map(p => ({ value: p, label: bulanLabel(p) })), ...(periodes.length >= 3 ? [{ value: '3', label: '3 bulan terakhir' }] : [])]} />
         <Select label="Distributor" value={dist} onChange={e => { setDist(e.target.value); setTrans('all'); }} style={{ minWidth: 170 }}
@@ -303,25 +314,21 @@ function Body({ info }: { info: Row[] }) {
 
           <div className="grid-kpi">
             <Kpi title="Bayar truk" value={v.tonLengkap ? fmtIDRCompact(v.real) : '–'}
-              delta={zakAda ? <span>{fmtIDR(trukPerZak(zk!.total)!)} per zak {S.kg} kg sungguhan · {fmtPct(zk!.total.zakBaris / zk!.total.zakB, 0)} dari tarif per baris ORDB019</span>
-                : v.tonLengkap ? <>{fmtIDR((v.realTon ?? 0) * S.f)} {S.kata} · {fmt(v.tripBerbiaya)} perjalanan</> : 'belum ada biaya di ORDB019'} />
+              delta={v.tonLengkap ? <span>per zak: {duaZak(kg => trukKg(kg, undefined, v.satuZak.truk))}
+                {zk && [...zk.per.values()].some(p => p.total.zakB > 0) && <> · {fmtPct([...zk.per.values()].reduce((a, p) => a + p.total.zakBaris, 0) / Math.max(1, [...zk.per.values()].reduce((a, p) => a + p.total.zakB, 0)), 0)} dari tarif per baris ORDB019</>}</span>
+                : 'belum ada biaya di ORDB019'} />
             <Kpi title="Ongkos terhadap omzet" value={fmtPct(v.pctOmzet)}
               delta={v.omzetDasar ? <>dari omzet muatan {fmtIDRCompact(v.omzetDasar)}</> : v.tonLengkap ? 'omzet DO belum ada di J073' : 'belum ada biaya di ORDB019'} />
-            {S.kg ? (
-              <Kpi title={`Ongkir dibayar toko, zak ${S.kg} kg`} value={tagihZak(kem.total) == null ? '–' : fmtIDR(tagihZak(kem.total)!)} unit={tagihZak(kem.total) == null ? undefined : '/zak'}
-                delta={tagihZak(kem.total) != null && trukZ != null
-                  ? <span>bayar truk {fmtIDR(trukZ!)}/zak · margin <MarginSatuan v={tagihZak(kem.total)! - trukZ!} />/zak · {fmt(kem.total.zakTagih)} zak</span>
-                  : kem.ada ? `belum ada DO zak ${S.kg} kg dengan ongkir pada filter ini` : 'jalankan 36_ongkos_kemasan.sql'} />
-            ) : (
-            <Kpi title="Ongkir dibayar toko" value={v.tagihTon == null ? '–' : fmtIDR(v.tagihTon * S.f)} unit={v.tagihTon == null ? undefined : S.lbl}>
-              <Tutup pct={v.tertutup} adaTagih={v.tagihTon != null} />
-            </Kpi>
-            )}
+            <Kpi title="Ongkir dibayar toko per zak" value={kem.ada ? duaZak(kg => tagihKg(kg)) : '–'}
+              delta={kem.ada ? <Tutup pct={v.tertutup} adaTagih={v.tagihTon != null} /> : 'jalankan 36_ongkos_kemasan.sql'} />
             <Kpi title="Margin ongkos" value={v.doTagih ? <Margin v={v.tanggung} compact /> : '–'}
-              delta={v.doTagih ? <>{S.kg ? (tagihZak(kem.total) != null && trukZ != null ? fmtIDR(tagihZak(kem.total)! - trukZ!) : '–') : fmtIDR((v.tanggungTon ?? 0) * S.f)} {S.kata} · {v.tanggung > 0 ? 'untung' : v.tanggung < 0 ? 'rugi, ditanggung distributor' : 'impas'} · {fmt(v.doTagih)} DO</> : v.tonLengkap ? 'butuh J073 dengan kolom pengiriman' : 'belum ada biaya di ORDB019'} />
+              delta={v.doTagih ? <span>per zak: {KG.map((kg, i) => {
+                const t = tagihKg(kg), b = trukKg(kg, undefined, v.satuZak.truk);
+                return <span key={kg}>{i > 0 && ' · '}{kg} kg {t == null || b == null ? '–' : <MarginSatuan v={t - b} />}</span>;
+              })} · {v.tanggung > 0 ? 'untung' : v.tanggung < 0 ? 'rugi, ditanggung distributor' : 'impas'} · {fmt(v.doTagih)} DO</span>
+                : v.tonLengkap ? 'butuh J073 dengan kolom pengiriman' : 'belum ada biaya di ORDB019'} />
           </div>
 
-          {!S.kg && <div className="mt-4"><SatuZak v={v} S={S} /></div>}
           <PerPerjalanan rows={load.data?.perjalanan ?? null} trans={transOk} segmen={segmen} />
           {load.data?.kemasan && <PerKemasan rows={load.data.kemasan} tipe={tipeOk} trukTon={v.satuZak.truk} zakReal={zk?.perKg ?? null} />}
 
@@ -330,28 +337,29 @@ function Body({ info }: { info: Row[] }) {
           {v.gudang.trips > 0 && <Gudang g={v.gudang} S={S} />}
 
           <div className={cx('grid gap-4 mt-4 max-[1100px]:grid-cols-1', dist !== 'all' ? 'grid-cols-3 max-[1400px]:grid-cols-2' : 'grid-cols-2')}>
-            <Card title={`Bayar truk ${S.kata} menurut tipe truk${tipeOk !== 'all' ? ' · semua tipe kirim' : ''}`}>
+            <Card title={`Bayar truk per zak menurut tipe truk${tipeOk !== 'all' ? ' · semua tipe kirim' : ''}`}>
               <p className="text-faint text-[12px] -mt-1 mb-3">Perjalanan yang sudah ada biayanya. Isi truk = muatan semen dibanding kapasitas di nama tipe truk.</p>
-              <BarList rows={v.truk.map(t => ({ key: t.truk, label: namaTruk(t.truk), sub: `${fmt(t.trips)} perjalanan · ${fmtTon(t.ton)} ton`, value: zakAda ? (trukPerZak(zk!.truk.get(t.truk)) ?? 0) : t.rpTon * S.f, side: t.isi == null ? '–' : fmtPct(t.isi, 0), sideTone: t.isi != null && t.isi < 0.8 ? 'warn' : undefined }))}
-                sideTitle="Isi truk" />
+              <BarDua rows={v.truk.map(t => ({ key: t.truk, label: namaTruk(t.truk),
+                sub: `${fmt(t.trips)} perjalanan · ${fmtTon(t.ton)} ton · isi ${t.isi == null ? '–' : fmtPct(t.isi, 0)}`, warn: t.isi != null && t.isi < 0.8,
+                v40: trukKg(40, p => p.truk.get(t.truk), t.rpTon), v50: trukKg(50, p => p.truk.get(t.truk), t.rpTon) }))} />
             </Card>
-            <Card title={`Bayar truk vs ongkir dibayar toko per tipe kirim (Rp${S.lbl})`}>
+            <Card title="Bayar truk vs ongkir dibayar toko per tipe kirim (Rp/zak)">
               <div className="flex gap-4 text-[12px] text-soft -mt-1 mb-3">
                 <span className="inline-flex items-center gap-1.5"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: COLORS.blue }} />Bayar truk</span>
                 <span className="inline-flex items-center gap-1.5"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: COLORS.sub }} />Ongkir dibayar toko</span>
               </div>
-              <TipeBars rows={S.kg ? v.tipe.filter(r => r.ton > 0 && tagihZak(kem.tipe.get(r.tipe)) != null).map(r => {
-                // bayar truk per zak dari DO yang sama (per kg x berat zak), ongkir dibayar toko per zak sungguhan dari kemasan itu
-                const z = kem.tipe.get(r.tipe)!; const tz = zakAda ? trukPerZak(zk!.tipe.get(r.tipe)) : null;
-                return { tipe: r.tipe, ton: z.zakTagih, biaya: (tz ?? r.biaya / r.ton * S.f) * z.zakTagih, tagih: z.tagih };
-              }) : v.tipe} f={S.kg ? 1 : S.f} unit={S.kg ? `zak ${S.kg} kg` : 'ton'} />
+              <TipeDua rows={v.tipe.filter(r => r.ton > 0).map(r => ({ tipe: r.tipe, zak: KG.map(kg => {
+                const z = kem.per.get(kg)?.tipe.get(r.tipe);
+                return { kg, zak: z?.zakTagih ?? 0, truk: trukKg(kg, p => p.tipe.get(r.tipe), r.biaya / r.ton), tagih: tagihZak(z) };
+              }) }))} />
             </Card>
-            {dist !== 'all' && <Card title={`Bayar truk ${S.kata} menurut transporter`}>
+            {dist !== 'all' && <Card title="Bayar truk per zak menurut transporter">
               <p className="text-faint text-[12px] -mt-1 mb-3">DO yang biayanya lengkap. Ada biaya = perjalanan yang sudah ada ongkosnya di ORDB019.</p>
-              <BarList rows={v.perTransporter.filter(t => t.tonL > 0).map(t => {
-                const pct = t.trips ? t.tripsBiaya / t.trips : 0;
-                return { key: t.nama, label: t.nama, sub: `${fmt(t.trips)} perjalanan · ${fmtTon(t.ton)} ton`, value: zakAda ? (trukPerZak(zk!.trans.get(t.nama)) ?? 0) : (perTon(t.biaya, t.tonL) ?? 0) * S.f, side: fmtPct(pct, 0), sideTone: pct < 0.5 ? 'warn' as const : undefined };
-              }).sort((a, b) => a.value - b.value)} sideTitle="Ada biaya" />
+              <BarDua rows={v.perTransporter.filter(t => t.tonL > 0).map(t => {
+                const pct = t.trips ? t.tripsBiaya / t.trips : 0, rt = perTon(t.biaya, t.tonL);
+                return { key: t.nama, label: t.nama, sub: `${fmt(t.trips)} perjalanan · ${fmtTon(t.ton)} ton · ${fmtPct(pct, 0)} ada biaya`, warn: pct < 0.5,
+                  v40: trukKg(40, p => p.trans.get(t.nama), rt), v50: trukKg(50, p => p.trans.get(t.nama), rt) };
+              }).sort((a, b) => (a.v40 ?? a.v50 ?? 0) - (b.v40 ?? b.v50 ?? 0))} />
               {v.perTransporter.some(t => t.tonL === 0) && (
                 <p className="text-faint text-[12px] mt-3">Belum ada biaya sama sekali: {v.perTransporter.filter(t => t.tonL === 0).map(t => `${t.nama} (${fmtTon(t.ton)} ton)`).join(', ')}.</p>
               )}
@@ -368,8 +376,10 @@ function Body({ info }: { info: Row[] }) {
             <table>
               <caption className="sr-only">Ongkos kirim per zona tujuan</caption>
               <thead><tr>
-                {zh('nama', 'Zona', false)}{zh('ton', 'Ton')}{zh('real', <>Bayar truk {S.lbl}</>, true, 'Dari DO yang sama dengan kolom ongkir dibayar toko (DO yang ada di J073), supaya bisa langsung dikurangkan')}{zh('tagih', <>Ongkir dibayar toko {S.lbl}</>)}
-                {zh('marginTon', <>Margin {S.lbl}</>, true, 'Ongkir dibayar toko − bayar truk, per satuan. Plus (hijau) = untung, minus (merah) = rugi / ditanggung distributor')}
+                {zh('nama', 'Zona', false)}{zh('ton', 'Ton')}
+                {zh('real', <>Bayar truk /zak<br /><span className="font-normal text-faint">40 kg · 50 kg</span></>, true, 'Ongkos baris ORDB019 untuk zak itu ÷ jumlah zaknya, zak 40 kg dan 50 kg sendiri-sendiri')}
+                {zh('tagih', <>Ongkir dibayar toko /zak<br /><span className="font-normal text-faint">40 kg · 50 kg</span></>, true, 'Harga kirim per zak di baris DO J073, per kemasan')}
+                {zh('marginTon', <>Margin /zak<br /><span className="font-normal text-faint">40 kg · 50 kg</span></>, true, 'Ongkir dibayar toko − bayar truk, per zak. Plus (hijau) = untung, minus (merah) = rugi / ditanggung distributor')}
                 {zh('margin', 'Margin (Rp)', true, 'Total margin. Plus (hijau) = untung, minus (merah) = rugi / ditanggung distributor')}{zh('pct', 'Ongkos % omzet')}
               </tr></thead>
               <tbody>
@@ -378,27 +388,21 @@ function Body({ info }: { info: Row[] }) {
                 {zonaSort.sorted.map(z => {
                   const buka = zonaBuka.has(z.nama);
                   const sel = (x: typeof z | (typeof z.transporter)[number], anak?: boolean) => {
-                    // mode zak: bayar truk per zak sungguhan (v_ongkos_zak) untuk zona / transporter ini; lainnya per ton x satuan
-                    const zx = zakAda ? (anak ? zk!.zonaTrans.get(`${z.nama}|${(x as { nama: string }).nama}`) : zk!.zona.get(z.nama)) : undefined;
+                    // bayar truk per zak sungguhan (v_ongkos_zak) untuk zona / transporter ini; ongkir dibayar toko per zak per zona (sama untuk semua transporter)
+                    const nm = anak ? (x as { nama: string }).nama : null;
                     const rtTon = x.tonTagih ? perTon(x.biayaTagih, x.tonTagih) : perTon(x.biaya, x.ton), rzTon = z.tonTagih ? perTon(z.biayaTagih, z.tonTagih) : perTon(z.biaya, z.ton);
-                    const rtS = zakAda ? trukPerZak(zx) : rtTon == null ? null : rtTon * S.f;
-                    const rzS = zakAda ? trukPerZak(zk!.zona.get(z.nama)) : rzTon == null ? null : rzTon * S.f;
-                    const rt = rtTon;
-                    const mahal = anak && rtS != null && rzS != null && z.transporter.length > 1 && rtS > rzS * 1.1;
+                    const truk = (kg: number) => trukKg(kg, p => (nm ? p.zonaTrans.get(`${z.nama}|${nm}`) : p.zona.get(z.nama)), rtTon);
+                    const trukZona = (kg: number) => trukKg(kg, p => p.zona.get(z.nama), rzTon);
+                    const mahal = anak && z.transporter.length > 1 && KG.some(kg => { const a = truk(kg), b = trukZona(kg); return a != null && b != null && a > b * 1.1; });
+                    const dua = (f: (kg: number) => ReactNode) => (
+                      <span className="inline-flex gap-2 justify-end">{KG.map(kg => <span key={kg} className="min-w-[56px] text-right">{f(kg)}</span>)}</span>
+                    );
                     return <>
                       <td className="num font-mono">{fmtTon(x.ton)}</td>
-                      <td className={cx('num font-mono', mahal && 'text-red font-semibold')} title={mahal ? 'Lebih dari 10% di atas rata-rata zona ini' : undefined}>{rtS == null ? '–' : fmt(rtS)}</td>
-                      {S.kg ? (() => {
-                        // ongkir dibayar toko per zak sungguhan untuk zona ini (sama untuk semua transporter di zona itu)
-                        const tz = tagihZak(kem.zona.get(z.nama));
-                        return <>
-                          <td className="num font-mono">{tz == null ? '–' : fmt(tz)}</td>
-                          <td className="num font-mono">{tz == null || rtS == null ? '–' : <MarginSatuan v={tz - rtS} />}</td>
-                        </>;
-                      })() : <>
-                      <td className="num font-mono">{x.tonTagih ? rp(perTon(x.tagih, x.tonTagih)) : '–'}</td>
-                      <td className="num font-mono">{x.tonTagih ? <MarginSatuan v={(perTon(x.tanggung, x.tonTagih) ?? 0) * S.f} /> : '–'}</td>
-                      </>}
+                      <td className={cx('num font-mono whitespace-nowrap', mahal && 'text-red font-semibold')} title={mahal ? 'Lebih dari 10% di atas rata-rata zona ini' : undefined}>
+                        {dua(kg => { const a = truk(kg); return a == null ? '–' : fmt(a); })}</td>
+                      <td className="num font-mono whitespace-nowrap">{dua(kg => { const t = tagihKg(kg, z.nama); return t == null ? '–' : fmt(t); })}</td>
+                      <td className="num font-mono whitespace-nowrap">{dua(kg => { const t = tagihKg(kg, z.nama), a = truk(kg); return t == null || a == null ? '–' : <MarginSatuan v={t - a} />; })}</td>
                       <td className="num font-mono">{x.tonTagih ? <Margin v={x.tanggung} /> : '–'}</td>
                       <td className="num font-mono">{x.omzet ? fmtPct(x.biayaOmzet / x.omzet) : '–'}</td>
                     </>;
@@ -943,41 +947,6 @@ function PerKemasan({ rows, tipe, trukTon, zakReal }: { rows: Row[]; tipe: strin
   );
 }
 
-function SatuZak({ v, S }: { v: Hasil; S: Satuan }) {
-  const z = v.satuZak;
-  if (z.ongkir == null || z.truk == null) return null;
-  const m = z.ongkir - z.truk;   // margin: plus = untung
-  const baris = (label: ReactNode, val: number | null, opts: { tanda?: string; tebal?: boolean; warna?: string; sub?: ReactNode } = {}) => (
-    <div className={cx('flex items-baseline justify-between gap-4 py-1.5', opts.tebal && 'border-t border-line mt-1 pt-2.5')}>
-      <div className="min-w-0"><div className={cx('text-[13.5px]', opts.tebal ? 'text-ink font-semibold' : 'text-soft')}>{label}</div>{opts.sub && <div className="text-faint text-[11.5px]">{opts.sub}</div>}</div>
-      <div className={cx('font-mono text-[15px] whitespace-nowrap', opts.tebal && 'font-semibold', opts.warna)}>{opts.tanda}{val == null ? '–' : fmt(val * S.f)}</div>
-    </div>
-  );
-  const total = [...v.sumberTon.values()].reduce((a, b) => a + b, 0) || 1;
-  const pecah = ['rincian', 'tarif', 'harga', 'lg', 'kosong'].filter(k => v.sumberTon.get(k)).map(k => `${SUMBER[k]} ${fmtPct((v.sumberTon.get(k) || 0) / total, 0)}`);
-  return (
-    <section className="card mt-4 grid gap-6 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] max-[880px]:grid-cols-1">
-      <div>
-        <div className="card-title">Hitungan rata-rata {S.kata}</div>
-        {z.loco != null && baris('Harga ambil sendiri (Loco, sebelum diskon)', z.loco)}
-        {baris('Ongkir dibayar toko', z.ongkir, { tanda: z.loco != null ? '+ ' : '', sub: 'sudah termasuk di harga DO' })}
-        {z.loco != null && baris('Harga sampai toko', z.loco + z.ongkir, { tebal: true })}
-        <div className="h-3" />
-        {baris('Ongkir dibayar toko (uang masuk)', z.ongkir)}
-        {baris('Bayar ke truk (uang keluar, ORDB019)', z.truk, { tanda: '− ' })}
-        {baris(m > 0 ? 'Margin: untung' : m < 0 ? 'Margin: rugi (ditanggung distributor)' : 'Margin: impas', m, { tebal: true, tanda: m > 0 ? '+' : '', warna: m > 0 ? 'text-green' : m < 0 ? 'text-red' : undefined })}
-      </div>
-      <div className="text-[13px] text-soft leading-relaxed self-center">
-        <p>
-          {m >= 0
-            ? <>Untuk setiap {S.kata.replace('per ', '')}, toko membayar ongkir {fmt(z.ongkir * S.f)} dan distributor membayar truk {fmt(z.truk * S.f)}: untung <b className="text-green">{fmt(m * S.f)}</b>.</>
-            : <>Untuk setiap {S.kata.replace('per ', '')}, distributor menombok <b className="text-red">{fmt(-m * S.f)}</b>: bayar ke truk {fmt(z.truk * S.f)}, sedangkan toko hanya membayar ongkir {fmt(z.ongkir * S.f)}.</>}
-        </p>
-        <p className="mt-2 text-faint text-[12px]">Dari DO yang biaya truknya lengkap ({fmtTon(z.ton)} ton). Ongkir dibayar toko diambil dari: {pecah.join(' · ') || '–'}.</p>
-      </div>
-    </section>
-  );
-}
 
 /** Angkutan ke gudang (baris ORDB019 tanpa No DO): bukan pengiriman ke toko. */
 function Gudang({ g, S }: { g: Hasil['gudang']; S: Satuan }) {
@@ -1051,50 +1020,7 @@ function Tutup({ pct, adaTagih }: { pct: number | null; adaTagih: boolean }) {
   );
 }
 
-function BarList({ rows, sideTitle }: { rows: { key: string; label: string; sub: string; value: number; side: string; sideTone?: 'warn' }[]; sideTitle: string }) {
-  if (!rows.length) return <p className="text-faint text-[13px]">Belum ada perjalanan dengan biaya.</p>;
-  const max = Math.max(...rows.map(r => r.value));
-  return (
-    <div>
-      <div className="flex justify-end text-[11.5px] text-faint mb-1.5 pr-0.5">{sideTitle}</div>
-      <ul className="list-none p-0 m-0 flex flex-col gap-2.5">
-        {rows.map(r => (
-          <li key={r.key} className="grid grid-cols-[minmax(0,150px)_minmax(0,1fr)_48px] items-center gap-3 max-[560px]:grid-cols-[minmax(0,110px)_minmax(0,1fr)_42px]">
-            <div className="min-w-0"><div className="text-[13px] text-ink truncate">{r.label}</div><div className="text-[11px] text-faint truncate">{r.sub}</div></div>
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="h-3 rounded-sm" style={{ width: `${Math.max(4, (r.value / max) * 100)}%`, background: COLORS.blue }} aria-hidden="true" />
-              <span className="font-mono text-[12.5px] text-ink whitespace-nowrap">{fmtIDR(r.value)}</span>
-            </div>
-            <div className={cx('text-right font-mono text-[12.5px]', r.sideTone === 'warn' ? 'text-amber font-semibold' : 'text-soft')}>{r.side}</div>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
-function TipeBars({ rows, f, unit = 'ton' }: { rows: Hasil['tipe']; f: number; unit?: string }) {
-  if (!rows.length) return <p className="text-faint text-[13px]">Butuh J073 dengan kolom pengiriman untuk DO pada periode ini.</p>;
-  const max = Math.max(...rows.map(r => Math.max(r.biaya, r.tagih) / r.ton * f));
-  return (
-    <ul className="list-none p-0 m-0 flex flex-col gap-3.5">
-      {rows.map(r => {
-        const real = r.biaya / r.ton * f, tg = r.tagih / r.ton * f;
-        return (
-          <li key={r.tipe}>
-            <div className="text-[13px] text-ink mb-1">{tipeLabel(r.tipe)} <span className="text-faint text-[11.5px]">· {unit === 'ton' ? fmtTon(r.ton) : fmt(r.ton)} {unit}</span></div>
-            {[[real, COLORS.blue, 'Bayar truk'], [tg, COLORS.sub, 'Dibayar toko']].map(([val, c, l]) => (
-              <div key={String(l)} className="flex items-center gap-2 mb-0.5">
-                <div className="h-2.5 rounded-sm" style={{ width: `${Math.max(Number(val) > 0 ? 2 : 0, (Number(val) / max) * 80)}%`, background: String(c) }} aria-hidden="true" />
-                <span className="font-mono text-[12px] text-soft whitespace-nowrap">{l} {fmt(val)}{l === 'Dibayar toko' && r.tipe === 'LG' && Number(val) === 0 ? ' · seharusnya tanpa kirim' : ''}</span>
-              </div>
-            ))}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
 
 function Tren({ info, S }: { info: Row[]; S: Satuan }) {
   const t = useMemo(() => {
@@ -1317,5 +1243,62 @@ function PerPerjalanan({ rows, trans, segmen }: { rows: Row[] | null; trans: str
         termasuk kalau truk juga membawa barang non-semen. Truk milik toko tidak dihitung. Filter tipe kirim tidak berlaku di sini (satu truk bisa membawa beberapa tipe kirim).
       </p>
     </section>
+  );
+}
+
+/* Batang bayar truk per zak: zak 40 kg (batang) dan zak 50 kg (batang kedua), angka sungguhan; '–' kalau tidak ada zak berat itu. */
+function BarDua({ rows }: { rows: { key: string; label: string; sub: string; warn?: boolean; v40: number | null; v50: number | null }[] }) {
+  const isi = rows.filter(r => r.v40 != null || r.v50 != null);
+  if (!isi.length) return <p className="text-faint text-[13px]">Belum ada perjalanan dengan biaya.</p>;
+  const max = Math.max(...isi.flatMap(r => [r.v40 ?? 0, r.v50 ?? 0]), 1);
+  return (
+    <div>
+      <div className="flex gap-4 text-[11.5px] text-soft mb-2">
+        <span className="inline-flex items-center gap-1.5"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: COLORS.blue }} />Zak 40 kg</span>
+        <span className="inline-flex items-center gap-1.5"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: '#6FA3C7' }} />Zak 50 kg</span>
+      </div>
+      <ul className="list-none p-0 m-0 flex flex-col gap-3">
+        {isi.map(r => (
+          <li key={r.key} className="grid grid-cols-[minmax(0,150px)_minmax(0,1fr)] items-center gap-3 max-[560px]:grid-cols-[minmax(0,110px)_minmax(0,1fr)]">
+            <div className="min-w-0"><div className="text-[13px] text-ink truncate">{r.label}</div><div className={cx('text-[11px] truncate', r.warn ? 'text-amber' : 'text-faint')}>{r.sub}</div></div>
+            <div className="flex flex-col gap-1 min-w-0">
+              {([[40, r.v40, COLORS.blue], [50, r.v50, '#6FA3C7']] as const).map(([kg, val, c]) => (
+                <div key={kg} className="flex items-center gap-2 min-w-0">
+                  <div className="h-2.5 rounded-sm" style={{ width: `${val == null ? 0 : Math.max(3, (val / max) * 90)}%`, background: c }} aria-hidden="true" />
+                  <span className="font-mono text-[12px] text-ink whitespace-nowrap">{val == null ? <span className="text-faint">{kg} kg –</span> : <>{fmtIDR(val)}<span className="text-faint"> /zak {kg}</span></>}</span>
+                </div>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/* Per tipe kirim: bayar truk vs ongkir dibayar toko, per zak 40 kg dan per zak 50 kg (dua-duanya ditulis). */
+function TipeDua({ rows }: { rows: { tipe: string; zak: { kg: number; zak: number; truk: number | null; tagih: number | null }[] }[] }) {
+  const isi = rows.filter(r => r.zak.some(z => z.truk != null || z.tagih != null));
+  if (!isi.length) return <p className="text-faint text-[13px]">Butuh J073 dengan kolom pengiriman untuk DO pada periode ini.</p>;
+  const max = Math.max(...isi.flatMap(r => r.zak.flatMap(z => [z.truk ?? 0, z.tagih ?? 0])), 1);
+  return (
+    <ul className="list-none p-0 m-0 flex flex-col gap-3.5">
+      {isi.map(r => (
+        <li key={r.tipe}>
+          <div className="text-[13px] text-ink mb-1">{tipeLabel(r.tipe)}</div>
+          {r.zak.filter(z => z.truk != null || z.tagih != null).map(z => (
+            <div key={z.kg} className="mb-1">
+              <div className="text-[11px] text-faint">Zak {z.kg} kg{z.zak > 0 && ` · ${fmt(z.zak)} zak`}</div>
+              {([[z.truk, COLORS.blue, 'Bayar truk'], [z.tagih, COLORS.sub, 'Dibayar toko']] as const).map(([val, c, l]) => (
+                <div key={l} className="flex items-center gap-2">
+                  <div className="h-2.5 rounded-sm" style={{ width: `${val == null ? 0 : Math.max(val > 0 ? 2 : 0, (val / max) * 80)}%`, background: c }} aria-hidden="true" />
+                  <span className="font-mono text-[12px] text-soft whitespace-nowrap">{l} {val == null ? '–' : fmt(val)}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </li>
+      ))}
+    </ul>
   );
 }
