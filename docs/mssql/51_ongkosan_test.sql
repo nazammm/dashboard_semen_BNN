@@ -1,5 +1,5 @@
 /* 51_ongkosan_test.sql — halaman "Ongkosan test": bentuk Dashboard_Current_Price.pbix (Power BI lama) dengan data SUNGGUHAN.
-   Jalankan setelah 03, 18 (harga_kirim, harga_tipe_map), 22, 38, 44. Aman diulang.
+   Jalankan setelah 03, 18 (harga_kirim, harga_tipe_map), 22, 38, 44. Aman diulang (versi ini menambah v_ongkosan_do dan v_ongkir_selisih_do).
 
    Power BI lama: Rasio Ongkir / Subsidi / Handling / Handling Disc = jumlah (tarif ERP x % share zak J073) = tarif rata-rata
    ditimbang zak terjual. Di sini tarif itu tetap ada sebagai PEMBANDING, dipasangkan ke tarif yang berlaku di tanggal DO (di Power BI
@@ -47,34 +47,31 @@ GO
 GRANT SELECT ON sementrack.v_ongkos_truk_do TO PUBLIC;
 GO
 
-CREATE OR ALTER VIEW sementrack.v_ongkosan_test AS
+/* Dasar per DO + produk: ongkir di baris DO J073 (rincian kolom pengiriman), tarif ERP yang berlaku di tanggal DO, bayar truk.
+   Padanan kolom DO J073 vs tarif ERP sudah dicek (52_cek_ongkir_tarif.sql, 20.786 baris franco Jan-Nov 2026):
+     Delivery Price = Transport (93,7%) · Delivery Discount = Subsidi dibalik tanda (97,3%) · Handling Cost = Handling + Handling Disc (100%)
+     Delivery Price - Discount + Add + Handling Cost = ongkir tarif (Net Price - (Price - Discount)) (94,6%) */
+CREATE OR ALTER VIEW sementrack.v_ongkosan_do AS
 WITH s0 AS (   -- baris J073 semen
   SELECT j.dist_code, j.do_no, j.product_code, j.product_name, j.do_date, UPPER(TRIM(ISNULL(j.zona_kirim, N''))) AS zona, ISNULL(j.warehouse, N'') AS warehouse,
-         j.delivery_type, ISNULL(j.product_qty, j.order_qty) AS zak, x.ton,
+         j.delivery_type, ISNULL(j.product_qty, j.order_qty) AS zak, j.order_qty, x.ton,
          CASE WHEN ISNULL(j.harga_kirim, 0) <> 0 OR ISNULL(j.diskon_kirim, 0) <> 0 OR ISNULL(j.tambah_kirim, 0) <> 0 THEN 1 ELSE 0 END AS rinci,
-         (ISNULL(j.harga_kirim, 0) - ISNULL(j.diskon_kirim, 0) + ISNULL(j.tambah_kirim, 0)) * j.order_qty AS ongkir_baris,
-         ISNULL(j.handling, 0) * j.order_qty AS handling_baris
+         ISNULL(j.harga_kirim, 0) AS dp, ISNULL(j.diskon_kirim, 0) AS dd, ISNULL(j.tambah_kirim, 0) AS da, ISNULL(j.handling, 0) AS hc
   FROM sementrack.sellout_j073 j
   CROSS APPLY (SELECT sementrack.j073_ton(j.product_code, j.product_name, ISNULL(j.product_qty, j.order_qty)) AS ton) x
   WHERE x.ton > 0 AND ISNULL(j.product_qty, j.order_qty) > 0
 ), s AS (      -- per DO + produk
   SELECT dist_code, do_no, product_code, MAX(product_name) AS product_name, MIN(do_date) AS do_date, MAX(zona) AS zona, MAX(warehouse) AS warehouse,
          MAX(delivery_type) AS delivery_type, SUM(zak) AS zak, SUM(ton) AS ton,
-         SUM(CASE WHEN rinci = 1 THEN zak ELSE 0 END) AS zak_rinci, SUM(CASE WHEN rinci = 1 THEN ongkir_baris ELSE 0 END) AS ongkir,
-         SUM(CASE WHEN rinci = 1 THEN handling_baris ELSE 0 END) AS handling
+         SUM(CASE WHEN rinci = 1 THEN zak ELSE 0 END) AS zak_rinci, SUM(CASE WHEN rinci = 1 THEN order_qty ELSE 0 END) AS zak_order_rinci,
+         SUM(CASE WHEN rinci = 1 THEN dp * order_qty ELSE 0 END) AS dp_x, SUM(CASE WHEN rinci = 1 THEN dd * order_qty ELSE 0 END) AS dd_x,
+         SUM(CASE WHEN rinci = 1 THEN da * order_qty ELSE 0 END) AS da_x, SUM(CASE WHEN rinci = 1 THEN hc * order_qty ELSE 0 END) AS handling
   FROM s0 GROUP BY dist_code, do_no, product_code
-), d AS (
-  SELECT s.*, tm.delivery_type AS tipe_harga, CASE WHEN tm.delivery_type LIKE N'LOCO%' THEN 1 ELSE 0 END AS loco,
+), d0 AS (
+  SELECT s.*, s.dp_x - s.dd_x + s.da_x AS ongkir, tm.delivery_type AS tipe_harga, CASE WHEN tm.delivery_type LIKE N'LOCO%' THEN 1 ELSE 0 END AS loco,
+         ISNULL(tm.delivery_type, UPPER(LEFT(LTRIM(ISNULL(s.delivery_type, N'?')), CHARINDEX(N' ', LTRIM(ISNULL(s.delivery_type, N'?')) + N' ') - 1))) AS tipe,
          tk.transport, tk.subsidi, tk.handling AS t_handling, tk.subsidi2, tk.ongkir AS t_ongkir, tk.berlaku_dari,
-         t.zak_truk, t.truk,
-         -- ongkir toko per DO: loco = 0 (zak dihitung); franco hanya kalau ada rincian di DO
-         CASE WHEN tm.delivery_type LIKE N'LOCO%' THEN s.zak ELSE s.zak_rinci END AS zak_tagih,
-         CASE WHEN tm.delivery_type LIKE N'LOCO%' THEN 0 ELSE s.ongkir END AS tagih,
-         CASE WHEN tm.delivery_type LIKE N'LOCO%' THEN 0 ELSE s.handling END AS handling_toko,
-         -- zak yang punya keduanya
-         CASE WHEN t.zak_truk > 0 AND (tm.delivery_type LIKE N'LOCO%' OR s.zak_rinci > 0)
-              THEN CASE WHEN t.zak_truk < (CASE WHEN tm.delivery_type LIKE N'LOCO%' THEN s.zak ELSE s.zak_rinci END) THEN t.zak_truk
-                        ELSE (CASE WHEN tm.delivery_type LIKE N'LOCO%' THEN s.zak ELSE s.zak_rinci END) END ELSE 0 END AS zak_both
+         t.zak_truk, t.truk
   FROM s
   LEFT JOIN sementrack.v_ongkos_truk_do t ON t.dist_code = s.dist_code AND t.do_no = s.do_no AND t.product_code = s.product_code
   OUTER APPLY (SELECT TOP (1) m.delivery_type FROM sementrack.harga_tipe_map m
@@ -93,10 +90,27 @@ WITH s0 AS (   -- baris J073 semen
                                        AND s.do_date >= k2.berlaku_dari AND (k2.berlaku_sampai IS NULL OR s.do_date <= k2.berlaku_sampai)))
                ORDER BY CASE WHEN hk.warehouse = s.warehouse THEN 0 ELSE 1 END, hk.berlaku_dari DESC) tk
 )
+SELECT d0.*,
+       -- ongkir toko per DO: loco = 0 (zak dihitung); franco hanya kalau ada rincian di DO
+       CASE WHEN loco = 1 THEN zak ELSE zak_rinci END AS zak_tagih,
+       CASE WHEN loco = 1 THEN 0 ELSE ongkir END AS tagih,
+       CASE WHEN loco = 1 THEN 0 ELSE handling END AS handling_toko,
+       -- zak yang punya keduanya (ongkir di DO dan ongkos truk)
+       CASE WHEN ISNULL(zak_truk, 0) > 0 AND (loco = 1 OR zak_rinci > 0)
+            THEN CASE WHEN zak_truk < (CASE WHEN loco = 1 THEN zak ELSE zak_rinci END) THEN zak_truk ELSE (CASE WHEN loco = 1 THEN zak ELSE zak_rinci END) END
+            ELSE 0 END AS zak_both,
+       -- cek DO vs tarif (franco, ada rincian di DO, tarif ketemu); selisih = (ongkir DO + handling DO) - ongkir tarif, rupiah
+       CASE WHEN loco = 0 AND zak_order_rinci > 0 AND t_ongkir IS NOT NULL THEN 1 ELSE 0 END AS dicek,
+       CASE WHEN loco = 0 AND zak_order_rinci > 0 AND t_ongkir IS NOT NULL THEN ongkir + handling - t_ongkir * zak_order_rinci END AS selisih
+FROM d0;
+GO
+GRANT SELECT ON sementrack.v_ongkosan_do TO PUBLIC;
+GO
+
+CREATE OR ALTER VIEW sementrack.v_ongkosan_test AS
 SELECT d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1) AS periode, d.product_code, MAX(d.product_name) AS product_name,
        CAST(ROUND(SUM(d.ton) * 1000 / NULLIF(SUM(d.zak), 0), 0) AS int) AS kg,
-       ISNULL(d.tipe_harga, UPPER(LEFT(LTRIM(ISNULL(d.delivery_type, N'?')), CHARINDEX(N' ', LTRIM(ISNULL(d.delivery_type, N'?')) + N' ') - 1))) AS tipe,
-       CAST(d.loco AS bit) AS loco, d.zona, d.warehouse,
+       d.tipe, CAST(d.loco AS bit) AS loco, d.zona, d.warehouse,
        CAST(SUM(d.zak) AS decimal(20,2)) AS zak,
        -- tarif ERP (pembanding, rumus Power BI)
        CAST(SUM(CASE WHEN d.loco = 1 OR d.t_ongkir IS NOT NULL THEN d.zak ELSE 0 END) AS decimal(20,2)) AS zak_bertarif,
@@ -110,13 +124,41 @@ SELECT d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1) AS perio
        CAST(SUM(ISNULL(d.zak_truk, 0)) AS decimal(20,2)) AS zak_truk, CAST(SUM(ISNULL(d.truk, 0)) AS decimal(20,2)) AS truk_x,
        CAST(SUM(d.zak_both) AS decimal(20,2)) AS zak_both,
        CAST(SUM(CASE WHEN d.zak_both > 0 THEN d.tagih / NULLIF(d.zak_tagih, 0) * d.zak_both ELSE 0 END) AS decimal(20,2)) AS tagih_both_x,
-       CAST(SUM(CASE WHEN d.zak_both > 0 THEN d.truk / NULLIF(d.zak_truk, 0) * d.zak_both ELSE 0 END) AS decimal(20,2)) AS truk_both_x
-FROM d
-GROUP BY d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1), d.product_code,
-         ISNULL(d.tipe_harga, UPPER(LEFT(LTRIM(ISNULL(d.delivery_type, N'?')), CHARINDEX(N' ', LTRIM(ISNULL(d.delivery_type, N'?')) + N' ') - 1))),
-         d.loco, d.zona, d.warehouse;
+       CAST(SUM(CASE WHEN d.zak_both > 0 THEN d.truk / NULLIF(d.zak_truk, 0) * d.zak_both ELSE 0 END) AS decimal(20,2)) AS truk_both_x,
+       -- ongkir DO vs tarif (franco): zak per kelompok, selisih rupiah total dan per komponen (jumlah 4 komponen = selisih)
+       CAST(SUM(CASE WHEN d.dicek = 1 THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_cek,
+       CAST(SUM(CASE WHEN d.dicek = 1 AND ABS(d.selisih) <= d.zak_order_rinci THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_sesuai,
+       CAST(SUM(CASE WHEN d.dicek = 1 AND d.selisih > d.zak_order_rinci THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_mahal,
+       CAST(SUM(CASE WHEN d.dicek = 1 AND d.selisih < -d.zak_order_rinci THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_murah,
+       CAST(SUM(CASE WHEN d.dicek = 1 THEN d.selisih ELSE 0 END) AS decimal(20,2)) AS selisih_x,
+       CAST(SUM(CASE WHEN d.dicek = 1 AND d.selisih > d.zak_order_rinci THEN d.selisih ELSE 0 END) AS decimal(20,2)) AS sel_mahal_x,
+       CAST(SUM(CASE WHEN d.dicek = 1 AND d.selisih < -d.zak_order_rinci THEN d.selisih ELSE 0 END) AS decimal(20,2)) AS sel_murah_x,
+       CAST(SUM(CASE WHEN d.dicek = 1 THEN d.dp_x - d.transport * d.zak_order_rinci ELSE 0 END) AS decimal(20,2)) AS sel_transport_x,
+       CAST(SUM(CASE WHEN d.dicek = 1 THEN -d.dd_x - d.subsidi * d.zak_order_rinci ELSE 0 END) AS decimal(20,2)) AS sel_subsidi_x,
+       CAST(SUM(CASE WHEN d.dicek = 1 THEN d.handling - (d.t_handling + d.subsidi2) * d.zak_order_rinci ELSE 0 END) AS decimal(20,2)) AS sel_handling_x,
+       CAST(SUM(CASE WHEN d.dicek = 1 THEN d.da_x ELSE 0 END) AS decimal(20,2)) AS sel_tambah_x,
+       CAST(SUM(CASE WHEN d.loco = 0 AND d.zak_rinci > 0 AND d.t_ongkir IS NULL THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_tanpa_tarif,
+       CAST(SUM(CASE WHEN d.loco = 0 THEN d.zak - d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_tanpa_rinci
+FROM sementrack.v_ongkosan_do d
+GROUP BY d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1), d.product_code, d.tipe, d.loco, d.zona, d.warehouse;
 GO
 GRANT SELECT ON sementrack.v_ongkosan_test TO PUBLIC;
+GO
+
+/* DO + produk franco yang ongkirnya (termasuk handling) beda dengan tarif ERP lebih dari Rp1 per zak. Tanpa nama toko. */
+CREATE OR ALTER VIEW sementrack.v_ongkir_selisih_do AS
+SELECT d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1) AS periode, d.do_no, d.do_date, d.product_code, d.product_name, d.tipe, d.zona, d.warehouse,
+       CAST(d.zak_rinci AS decimal(20,2)) AS zak,
+       CAST(d.dp_x / d.zak_order_rinci AS decimal(20,2)) AS do_transport, CAST(d.dd_x / d.zak_order_rinci AS decimal(20,2)) AS do_diskon,
+       CAST(d.da_x / d.zak_order_rinci AS decimal(20,2)) AS do_tambah, CAST(d.handling / d.zak_order_rinci AS decimal(20,2)) AS do_handling,
+       CAST((d.ongkir + d.handling) / d.zak_order_rinci AS decimal(20,2)) AS do_ongkir,
+       CAST(d.transport AS decimal(20,2)) AS t_transport, CAST(d.subsidi AS decimal(20,2)) AS t_subsidi, CAST(d.t_handling AS decimal(20,2)) AS t_handling,
+       CAST(d.subsidi2 AS decimal(20,2)) AS t_subsidi2, CAST(d.t_ongkir AS decimal(20,2)) AS t_ongkir, d.berlaku_dari AS tarif_berlaku_dari,
+       CAST(d.selisih / d.zak_order_rinci AS decimal(20,2)) AS selisih_per_zak, CAST(d.selisih AS decimal(20,2)) AS selisih_x
+FROM sementrack.v_ongkosan_do d
+WHERE d.dicek = 1 AND ABS(d.selisih) > d.zak_order_rinci;
+GO
+GRANT SELECT ON sementrack.v_ongkir_selisih_do TO PUBLIC;
 GO
 DROP VIEW IF EXISTS sementrack.v_ongkosan_truk;   -- versi sebelumnya; sekarang digabung di v_ongkosan_test
 GO
@@ -127,3 +169,12 @@ SELECT dist_code, product_code, SUM(zak) AS zak,
        CAST(SUM(truk_both_x) / NULLIF(SUM(zak_both), 0) AS decimal(20,0)) AS bayar_truk_per_zak, SUM(zak_both) AS zak_dibandingkan
 FROM sementrack.v_ongkosan_test WHERE periode BETWEEN '2026-01-01' AND '2026-03-01'
 GROUP BY dist_code, product_code ORDER BY dist_code, product_code;
+
+/* Cek: ongkir DO vs tarif per distributor (franco, sejak Jan 2026) */
+SELECT dist_code, SUM(zak_cek) AS zak_dicek,
+       CAST(100 * SUM(zak_sesuai) / NULLIF(SUM(zak_cek), 0) AS decimal(5,1)) AS pct_sesuai,
+       CAST(100 * SUM(zak_mahal) / NULLIF(SUM(zak_cek), 0) AS decimal(5,1)) AS pct_lebih_mahal,
+       CAST(100 * SUM(zak_murah) / NULLIF(SUM(zak_cek), 0) AS decimal(5,1)) AS pct_lebih_murah,
+       CAST(SUM(selisih_x) AS decimal(20,0)) AS selisih_rupiah, SUM(zak_tanpa_tarif) AS zak_tanpa_tarif, SUM(zak_tanpa_rinci) AS zak_tanpa_rinci
+FROM sementrack.v_ongkosan_test WHERE periode >= '2026-01-01' AND loco = 0
+GROUP BY dist_code ORDER BY dist_code;
