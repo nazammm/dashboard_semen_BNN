@@ -30,7 +30,7 @@ BAGIAN = [("J073", "J073", "Transaksi semua distributor: toko, sell out, bonus &
           ("DOFAS", "DO FAS", "Rekap DO harian (folder korin)"),
           ("STOCK", "Stock", "Stok gudang langsung dari ERP (kemarin + hari ini)"),
           ("KAPAL", "Kapal", "Jadwal & progres kapal + PO semen ke Indocement (ERP)"),
-          ("ONGKOS", "Ongkos kirim", "J073 + ORDB019 + J082 + J078 semua distributor, seminggu sekali"),
+          ("ONGKOS", "Ongkos kirim", "ORDB019 + J082 + J078 semua distributor, seminggu sekali (J073 dari J073 harian)"),
           ("HARGA", "Harga ERP", "Harga Loco & tarif kirim per zona (OS DO, ongkos kirim), seminggu sekali")]
 KELOMPOK = [("Penjualan", ["J073", "SUBDIST", "DOFAS"]),
             ("Pesanan, stok & kapal", ["SELLIN", "OSDO", "STOCK", "KAPAL"]),
@@ -691,8 +691,8 @@ def jalankan_aplikasi() -> None:
 
             # 2. ongkos kirim
             f = kartu(0, 1, "Ongkos kirim (J073, ORDB019, J082, J078)",
-                      "Pilih distributor dan rentang (maks 3 bulan), atau isi data lama sejak bulan tertentu. Jadwal biasa sudah mengambil "
-                      "3 bulan terakhir seminggu sekali.")
+                      "Pilih distributor dan rentang (maks 3 bulan), atau isi data lama sejak bulan tertentu (J073 ikut diunduh). Jadwal biasa: "
+                      "ORDB019 / J082 / J078 bulan lalu + bulan ini seminggu sekali; J073 bulan berjalan dari J073 harian.")
             self.tombol(f, "Pilih distributor & tanggal…", self.dialog_ongkos, kecil=True).pack(anchor="w")
 
             # 3. harga
