@@ -41,6 +41,7 @@ const STATUS_OPTS = [
 const SEMEN_OPTS = [
   { value: 'all', label: 'Semua Tipe' }, { value: 'STR', label: 'STR' }, { value: 'RJW', label: 'RJW' }, { value: 'CWC', label: 'CWC (putih)' },
 ];
+const WARNA_TOLAK = '#D9827A';
 const statusList = (s: string) => (s === 'open' ? OPEN_STATUS : [s]);
 const EMPTY_RANGE: DateRange = { from: '', to: '' };
 const inRange = (t: string, r: DateRange | null) => !r || (t >= r.from && t <= r.to);
@@ -62,19 +63,20 @@ const nilaiTeks = (n: number | null, ton: number, tanpa: number) => (n == null |
 export default function OutstandingDo() {
   useDocTitle('Outstanding DO');
   const load = useAsync(async () => {
-    const [rows, info, bulanan, targets] = await Promise.all([
+    const [rows, info, bulanan, targets, pemesan] = await Promise.all([
       DataSource.outstandingRingkas(), DataSource.outstandingInfo(), DataSource.poBulanan().catch(() => [] as Row[]), DataSource.targetSellIn().catch(() => null),
+      DataSource.osDoPemesan().catch(() => null),   // null = 48_pemesan_promo.sql belum dijalankan
     ]);
     // region induk sama dengan Sell In BNN: sub region (peta kode customer) -> region di tabel target
     const Y = Number(String(info?.posisi ?? '').slice(0, 4)) || new Date().getFullYear();
     const geo = sellinGeo(targets ? sellInTargetsFor(targets, Y) : null, rows, Y);
-    return { rows, info, bulanan, parentOf: (sub: unknown) => geo.parentOf(key(sub || UNMAPPED)) };
+    return { rows, info, bulanan, pemesan, parentOf: (sub: unknown) => geo.parentOf(key(sub || UNMAPPED)) };
   }, []);
   if (load.error) return <ErrorBox error={load.error} />;
   if (!load.data) return <PageSkeleton />;
-  const { rows, info, bulanan, parentOf } = load.data;
+  const { rows, info, bulanan, pemesan, parentOf } = load.data;
   if (!info?.posisi) return <EmptyState />;
-  return <Body rows={rows} info={info} bulanan={bulanan} parentOf={parentOf} />;
+  return <Body rows={rows} info={info} bulanan={bulanan} pemesan={pemesan} parentOf={parentOf} />;
 }
 
 function EmptyState() {
@@ -93,7 +95,7 @@ function EmptyState() {
   );
 }
 
-function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulanan: Row[]; parentOf: (sub: unknown) => string }) {
+function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: Row; bulanan: Row[]; pemesan: Row[] | null; parentOf: (sub: unknown) => string }) {
   const { canDownload } = useAuth();
   const recs = useMemo(() => outRecs(rows).map(r => ({ ...r, sub: r.region, region: parentOf(r.region) })), [rows, parentOf]);
   const posisi = String(info.posisi).slice(0, 10);
@@ -149,12 +151,12 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
 
   /* ---------- order per bulan (tanggal order): terkirim, outstanding, belum diverifikasi ---------- */
   const monthly = useMemo(() => {
-    const byM = new Map<string, { kirim: number; out: number; nv: number }>();
+    const byM = new Map<string, { kirim: number; out: number; nv: number; tolak: number }>();
     bulanan.forEach(r => {
       if (!cocok(region, parentOf(r.region)) || !cocok(dist, r.distributor) || !cocok(semen, r.semen)) return;
       const k = `${r.tahun}-${String(r.bulan).padStart(2, '0')}`;
-      const x = byM.get(k) || { kirim: 0, out: 0, nv: 0 };
-      x.kirim += Number(r.terkirim_ton || 0); x.out += Number(r.outstanding_ton || 0); x.nv += Number(r.belum_verifikasi_ton || 0);
+      const x = byM.get(k) || { kirim: 0, out: 0, nv: 0, tolak: 0 };
+      x.kirim += Number(r.terkirim_ton || 0); x.out += Number(r.outstanding_ton || 0); x.nv += Number(r.belum_verifikasi_ton || 0); x.tolak += Number(r.reject_ton || 0);
       byM.set(k, x);
     });
     // dengan rentang: bulan yang bersinggungan dengan rentang; tanpa rentang: 12 bulan terakhir
@@ -162,9 +164,24 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
     const multiYear = new Set(keys.map(k => k.slice(0, 4))).size > 1;
     return {
       labels: keys.map(k => MONTHS_ID[+k.slice(5)] + (multiYear ? ` ${k.slice(2, 4)}` : '')),
-      kirim: keys.map(k => byM.get(k)!.kirim), out: keys.map(k => byM.get(k)!.out), nv: keys.map(k => byM.get(k)!.nv),
+      kirim: keys.map(k => byM.get(k)!.kirim), out: keys.map(k => byM.get(k)!.out), nv: keys.map(k => byM.get(k)!.nv), tolak: keys.map(k => byM.get(k)!.tolak),
     };
   }, [bulanan, region, dist, semen, parentOf, rng?.from, rng?.to]);
+
+  /* ---------- pemesan: akun TIRO sendiri, atau subdist yang memesan lewat akun 4401 Bangunsukses (nama dari Rekap DO) ---------- */
+  const [lihat, setLihat] = useState<'dist' | 'pemesan'>('dist');
+  const pem = useMemo(() => {
+    if (!pemesan) return null;
+    const wanted = new Set(statusList(status));
+    const m = new Map<string, { nama: string; sendiri: boolean; dist: string; orders: number; ton: number; lewat: number }>();
+    pemesan.forEach(r => {
+      if (!wanted.has(String(r.status)) || !cocok(region, parentOf(r.region)) || !cocok(dist, r.distributor) || !cocok(semen, r.semen)) return;
+      const k = String(r.pemesan), sendiri = r.akun_tiro_sendiri === true || r.akun_tiro_sendiri === 1 || r.akun_tiro_sendiri === 't';
+      const x = m.get(k) || { nama: k, sendiri, dist: sendiri ? '' : 'lewat akun 4401 Bangunsukses', orders: 0, ton: 0, lewat: 0 };
+      x.orders += Number(r.orders || 0); x.ton += Number(r.ton || 0); x.lewat += Number(r.ton_lewat || 0); m.set(k, x);
+    });
+    return [...m.values()].sort((a, b) => b.ton - a.ton);
+  }, [pemesan, status, region, dist, semen, parentOf]);
 
   /* ---------- daftar order (dimuat per filter) ---------- */
   const subs = region === 'all' ? undefined : [...new Set(recs.filter(r => cocok(region, r.region)).map(r => String(r.sub)))];
@@ -228,26 +245,22 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
         <Kpi title="Terminal & pabrik" value={fmtTon(v.darat.ton)} unit="ton" delta={`${share(v.darat.ton, s.ton)} · ${fmt(v.darat.orders)} order`} />
       </div>
 
-      <h2 className="section-title">Outstanding FAS per daerah <span className="n">ton · {statusLabel.toLowerCase()} · {scope}</span></h2>
-      <JalurTable recs={v.cur} jalurs={JALUR_FAS} regions={v.regions} caption="Outstanding FAS Kapal dan FAS Container per daerah dan tipe semen" />
-
-      <h2 className="section-title">Outstanding terminal & pabrik per daerah <span className="n">ton · ITP Terminal (Lampung, Palembang, Pontianak) dan ITP-Citeureup</span></h2>
-      <JalurTable recs={v.cur} jalurs={JALUR_DARAT} regions={v.regions} caption="Outstanding dari terminal dan pabrik per daerah dan tipe semen" />
-
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1 gap-4 mt-9">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1 gap-4 mt-5">
         <Card title={`Order per bulan tanggal order · ${scope}`}>
           <div className="legend">
             <span><i style={{ background: COLORS.prev }} aria-hidden="true" />Terkirim</span>
             <span><i style={{ background: COLORS.accent }} aria-hidden="true" />Outstanding</span>
             <span><i style={{ background: COLORS.sub }} aria-hidden="true" />Belum diverifikasi</span>
+            <span><i style={{ background: WARNA_TOLAK }} aria-hidden="true" />Ditolak / batal (batang terpisah)</span>
           </div>
-          <ChartBox label={chartSRSummary(monthly.labels, monthly.out, 'ton outstanding')} deps={[monthly.labels.join('|'), monthly.out.join('|'), monthly.kirim.join('|'), monthly.nv.join('|')]}
+          <ChartBox label={chartSRSummary(monthly.labels, monthly.out, 'ton outstanding')} deps={[monthly.labels.join('|'), monthly.out.join('|'), monthly.kirim.join('|'), monthly.nv.join('|'), monthly.tolak.join('|')]}
             build={() => ({
               type: 'bar',
               data: { labels: monthly.labels, datasets: [
                 { label: 'Terkirim', data: monthly.kirim, backgroundColor: COLORS.prev, maxBarThickness: 26, stack: 's' },
                 { label: 'Outstanding', data: monthly.out, backgroundColor: COLORS.accent, maxBarThickness: 26, stack: 's' },
                 { label: 'Belum diverifikasi', data: monthly.nv, backgroundColor: COLORS.sub, maxBarThickness: 26, stack: 's' },
+                { label: 'Ditolak / batal', data: monthly.tolak, backgroundColor: WARNA_TOLAK, maxBarThickness: 12, stack: 't' },
               ] },
               options: {
                 responsive: true, maintainAspectRatio: false,
@@ -255,10 +268,45 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
                 plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${fmt(c.parsed.y)} ton` } } },
               },
             } as ChartConfiguration)} />
-          <p className="text-faint text-[12px] mt-2">Tinggi batang = order masuk bulan itu (tanpa reject).{rng && ' Bulan pertama dan terakhir ditampilkan penuh, tidak dipotong sesuai rentang.'}</p>
+          <p className="text-faint text-[12px] mt-2">Batang tebal = order masuk bulan itu yang berjalan (terkirim + outstanding + belum diverifikasi). Batang tipis merah = order yang ditolak / dibatalkan di TIRO, dipisah supaya tidak terhitung sebagai pesanan.{rng && ' Bulan pertama dan terakhir ditampilkan penuh, tidak dipotong sesuai rentang.'}</p>
         </Card>
         <Card className="!p-0 overflow-hidden">
-          <div className="card-title px-4 pt-3.5 !mb-2">Per distributor · {statusLabel.toLowerCase()}</div>
+          <div className="flex items-center justify-between gap-2 px-4 pt-3.5 mb-2">
+            <div className="card-title !m-0">{lihat === 'dist' ? 'Per distributor' : 'Per pemesan di TIRO'} · {statusLabel.toLowerCase()}</div>
+            {pem && (
+              <div className="flex gap-1" role="group" aria-label="Kelompokkan">
+                <button type="button" className={cx('btn btn-sm', lihat === 'dist' && 'btn-primary')} aria-pressed={lihat === 'dist'} onClick={() => setLihat('dist')}>Distributor</button>
+                <button type="button" className={cx('btn btn-sm', lihat === 'pemesan' && 'btn-primary')} aria-pressed={lihat === 'pemesan'} onClick={() => setLihat('pemesan')}>Pemesan</button>
+              </div>
+            )}
+          </div>
+          {lihat === 'pemesan' && pem ? (
+            <>
+              <div className="max-h-[360px] overflow-auto border-t border-line">
+                <table className="tbl-dense !min-w-0">
+                  <caption className="sr-only">Outstanding per pemesan</caption>
+                  <thead><tr><th>Pemesan</th><th>Akun TIRO</th><th className="num">Order</th><th className="num">Ton</th><th className="num">Lewat est.</th></tr></thead>
+                  <tbody>
+                    {pem.length === 0 && <tr><td colSpan={5} className="!text-center !text-faint !p-5">Tidak ada order pada filter ini.</td></tr>}
+                    {pem.map(p => (
+                      <tr key={p.nama}>
+                        <td className="font-medium">{p.nama}</td>
+                        <td>{p.sendiri ? <Badge variant="neutral">Akun sendiri</Badge> : <span className="text-soft text-[12px]">lewat 4401 Bangunsukses</span>}</td>
+                        <td className="num font-mono">{fmt(p.orders)}</td>
+                        <td className="num font-mono font-semibold">{fmtTon(p.ton)}</td>
+                        <td className="num font-mono">{fmtTon(p.lewat)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-faint text-[12px] px-4 py-2 border-t border-line">
+                Subdist yang punya akun TIRO sendiri (mis. Cahaya Baru, Kencana, Jaya Abadi Perkasa) memesan atas namanya. Subdist yang tidak terdaftar memesan lewat akun
+                4401 Bangunsukses; TIRO hanya mencatat pelabuhan tujuannya, jadi namanya diambil dari Rekap DO admin lewat nomor order yang sama.{rng && ' Semua tanggal order (rentang tanggal tidak dipakai di sini).'}
+              </p>
+            </>
+          ) : (
+            <>
           <div className="max-h-[360px] overflow-auto border-t border-line">
             <table className="tbl-dense !min-w-0">
               <caption className="sr-only">Outstanding per distributor</caption>
@@ -284,8 +332,17 @@ function Body({ rows, info, bulanan, parentOf }: { rows: Row[]; info: Row; bulan
           {s.nilai != null && v.dists.some(d => d.tanpaHarga > 0.05 && d.tanpaHarga < d.ton - 0.05) && (
             <p className="text-faint text-[12px] px-4 py-2 border-t border-line">* sebagian order belum ada harga Loco, nilainya belum dihitung.</p>
           )}
+            </>
+          )}
         </Card>
       </div>
+
+
+      <h2 className="section-title">Outstanding FAS per daerah <span className="n">ton · {statusLabel.toLowerCase()} · {scope}</span></h2>
+      <JalurTable recs={v.cur} jalurs={JALUR_FAS} regions={v.regions} caption="Outstanding FAS Kapal dan FAS Container per daerah dan tipe semen" />
+
+      <h2 className="section-title">Outstanding terminal & pabrik per daerah <span className="n">ton · ITP Terminal (Lampung, Palembang, Pontianak) dan ITP-Citeureup</span></h2>
+      <JalurTable recs={v.cur} jalurs={JALUR_DARAT} regions={v.regions} caption="Outstanding dari terminal dan pabrik per daerah dan tipe semen" />
 
       <div className="flex items-baseline justify-between flex-wrap gap-2.5 mt-[38px] mb-3.5">
         <h2 className="section-title !m-0">Order tertua <span className="n">{fmt(Math.min(LIST_LIMIT, s.orders))} dari {fmt(s.orders)} order · {statusLabel.toLowerCase()} · {scope}</span></h2>

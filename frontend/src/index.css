@@ -406,3 +406,6 @@ a.kartu-angka:hover{ border-color:#0172BD; box-shadow:0 1px 6px rgba(1,114,189,.
 @keyframes denyut{ from{ transform:scale(.8); opacity:.9; } to{ transform:scale(1.9); opacity:0; } }
 .peta-label-darat b{ color:#B45309; } .peta-label-kapal b{ color:#1D5F8A; }
 @media (prefers-reduced-motion: reduce){ .pa-denyut > span::after{ animation:none; display:none; } }
+
+/* HP: tombol MultiSelect mengikuti lebar kolom filter (minWidth inline tidak boleh melebihi kolom) */
+@media (max-width: 880px) { .ms-tombol { min-width: 0 !important; max-width: 100%; } }
