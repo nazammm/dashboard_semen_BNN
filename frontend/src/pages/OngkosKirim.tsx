@@ -130,9 +130,10 @@ function Body({ info }: { info: Row[] }) {
 
   const load = useAsync(async () => {
     const d = dist === 'all' ? null : [dist];
-    const [trips, dos, kemasan] = await Promise.all([DataSource.ongkosTrip(d, dari, sampai), DataSource.ongkosDo(d, dari, sampai),
-      DataSource.ongkosKemasan(d, dari, sampai).catch(() => null)]);   // null = 36_ongkos_kemasan.sql belum dijalankan
-    return { trips, dos, kemasan };
+    const [trips, dos, kemasan, perjalanan] = await Promise.all([DataSource.ongkosTrip(d, dari, sampai), DataSource.ongkosDo(d, dari, sampai),
+      DataSource.ongkosKemasan(d, dari, sampai).catch(() => null),   // null = 36_ongkos_kemasan.sql belum dijalankan
+      DataSource.ongkosPerjalanan(d, dari, sampai).catch(() => null)]);   // null = 49_ongkos_perjalanan.sql belum dijalankan
+    return { trips, dos, kemasan, perjalanan };
   }, [dist, dari, sampai]);
 
   const data = useMemo(() => {
@@ -289,6 +290,7 @@ function Body({ info }: { info: Row[] }) {
           </div>
 
           {!S.kg && <div className="mt-4"><SatuZak v={v} S={S} /></div>}
+          <PerPerjalanan rows={load.data?.perjalanan ?? null} trans={transOk} segmen={segmen} />
           {load.data?.kemasan && <PerKemasan rows={load.data.kemasan} tipe={tipeOk} trukTon={v.satuZak.truk} />}
 
           <Tren info={infoScope} S={S} />
@@ -1163,5 +1165,118 @@ function TokoTable({ v, S }: { v: Hasil; S: Satuan }) {
         <button type="button" className="btn btn-sm mt-3" onClick={() => setSemua(s => !s)}>{semua ? 'Tampilkan 15 teratas' : `Tampilkan semua ${fmt(rows.length)} toko`}</button>
       )}
     </>
+  );
+}
+
+/* ============================================================================
+   Per perjalanan (49_ongkos_perjalanan.sql): ongkir yang dibayar semua toko di satu truk vs yang dibayar ke transporter untuk truk itu.
+   Tidak ada pembagian ongkos ke zak: dua-duanya rupiah per truk. Dibandingkan hanya perjalanan yang biaya truknya sudah ada dan
+   ongkir semua DO-nya bisa dihitung.
+============================================================================ */
+function PerPerjalanan({ rows, trans, segmen }: { rows: Row[] | null; trans: string; segmen: string }) {
+  const [lihat, setLihat] = useState<'zona' | 'transporter' | 'truk'>('zona');
+  const v = useMemo(() => {
+    if (!rows) return null;
+    const semua = rows.map(r => ({
+      foad: String(r.foad), tgl: r.kirim_date ? String(r.kirim_date).slice(0, 10) : '', transporter: namaTransporter(r.transporter), truk: namaTruk(r.truk),
+      zona: judul(r.zona) || 'Tanpa zona', segmen: String(r.segmen || '').toUpperCase(), status: String(r.status_transporter || 'normal'),
+      ton: n(r.ton), non: n(r.ton_non_semen), campur: bool(r.campur), kap: r.truk_max_ton == null ? kapasitasTruk(String(r.truk || '')) : n(r.truk_max_ton),
+      biaya: n(r.biaya), tagih: r.tagih == null ? null : n(r.tagih), tanpa: n(r.ton_tanpa_tagih), doN: n(r.jumlah_do), toko: n(r.toko), zak: n(r.zak),
+    })).filter(t => (trans === 'all' || t.transporter === trans) && (segmen === 'all' || t.segmen === segmen));
+    const banding = semua.filter(t => t.biaya > 0 && t.tagih != null && t.tanpa < 0.05 && t.status !== 'truk_toko');
+    const isi = (t: typeof semua[number]) => (t.kap && t.kap > 0 ? (t.ton + t.non) / t.kap : null);
+    const kunci = (t: typeof semua[number]) => (lihat === 'zona' ? t.zona : lihat === 'transporter' ? t.transporter : t.truk || 'Tanpa tipe');
+    const g = new Map<string, { nama: string; n: number; rugi: number; biaya: number; tagih: number; isiS: number; isiN: number; rugiIsiKurang: number }>();
+    banding.forEach(t => {
+      const x = g.get(kunci(t)) || { nama: kunci(t), n: 0, rugi: 0, biaya: 0, tagih: 0, isiS: 0, isiN: 0, rugiIsiKurang: 0 };
+      const m = t.tagih! - t.biaya, i = isi(t);
+      x.n++; x.biaya += t.biaya; x.tagih += t.tagih!; if (m < 0) { x.rugi++; if (i != null && i < 0.8) x.rugiIsiKurang++; }
+      if (i != null) { x.isiS += i; x.isiN++; }
+      g.set(x.nama, x);
+    });
+    const rugi = banding.filter(t => t.tagih! < t.biaya);
+    return {
+      total: semua.length, banding, rugi,
+      margin: banding.reduce((a, t) => a + t.tagih! - t.biaya, 0),
+      rugiIsiKurang: rugi.filter(t => { const i = isi(t); return i != null && i < 0.8; }).length,
+      grup: [...g.values()].sort((a, b) => (a.tagih - a.biaya) - (b.tagih - b.biaya)),
+      terburuk: [...rugi].sort((a, b) => (a.tagih! - a.biaya) - (b.tagih! - b.biaya)).slice(0, 25).map(t => ({ ...t, isi: isi(t) })),
+    };
+  }, [rows, trans, segmen, lihat]);
+  if (rows == null) return (
+    <section className="card mt-4"><div className="card-title">Per perjalanan</div>
+      <p className="text-soft text-[13px]">Jalankan 49_ongkos_perjalanan.sql di SSMS untuk membandingkan ongkir dari toko dengan bayar truk per perjalanan.</p></section>
+  );
+  if (!v || !v.banding.length) return null;
+  return (
+    <section className="card mt-4">
+      <div className="card-title">Per perjalanan: ongkir dari semua toko di truk vs bayar truk <span className="text-faint font-normal">· tanpa membagi ongkos ke zak</span></div>
+      <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] mb-3">
+        <div className="kartu-angka"><div className="text-[12px] text-soft">Perjalanan dibandingkan</div><div className="text-[22px] font-semibold">{fmt(v.banding.length)}</div>
+          <div className="text-[11.5px] text-faint">dari {fmt(v.total)} perjalanan ke toko; sisanya biaya truk atau ongkir DO belum lengkap</div></div>
+        <div className="kartu-angka"><div className="text-[12px] text-soft">Perjalanan rugi</div><div className={cx('text-[22px] font-semibold', v.rugi.length > 0 && 'text-red')}>{fmt(v.rugi.length)}</div>
+          <div className="text-[11.5px] text-faint">{fmtPct(v.rugi.length / v.banding.length, 0)} perjalanan: bayar truk lebih besar dari ongkir semua tokonya</div></div>
+        <div className="kartu-angka"><div className="text-[12px] text-soft">Margin semua perjalanan</div><div className="text-[22px] font-semibold"><Margin v={v.margin} compact /></div>
+          <div className="text-[11.5px] text-faint">rata-rata <Margin v={v.margin / v.banding.length} /> per perjalanan</div></div>
+        <div className="kartu-angka"><div className="text-[12px] text-soft">Rugi dengan isi truk &lt; 80%</div><div className="text-[22px] font-semibold">{fmt(v.rugiIsiKurang)}</div>
+          <div className="text-[11.5px] text-faint">dari {fmt(v.rugi.length)} perjalanan rugi; isi = berat muatan (semen + non-semen) ÷ kapasitas truk</div></div>
+      </div>
+      <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+        <div className="text-[13px] font-semibold">Ringkasan per {lihat === 'zona' ? 'zona' : lihat === 'transporter' ? 'transporter' : 'tipe truk'}</div>
+        <div className="flex gap-1" role="group" aria-label="Kelompokkan perjalanan">
+          {(['zona', 'transporter', 'truk'] as const).map(k => (
+            <button key={k} type="button" className={cx('btn btn-sm', lihat === k && 'btn-primary')} aria-pressed={lihat === k} onClick={() => setLihat(k)}>{k === 'zona' ? 'Zona' : k === 'transporter' ? 'Transporter' : 'Tipe truk'}</button>
+          ))}
+        </div>
+      </div>
+      <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+        <table className="tbl-dense !min-w-[820px]">
+          <thead><tr>
+            <th>{lihat === 'zona' ? 'Zona' : lihat === 'transporter' ? 'Transporter' : 'Tipe truk'}</th><th className="num">Perjalanan</th><th className="num">Rugi</th>
+            <th className="num">Rata-rata isi</th><th className="num">Bayar truk / perjalanan</th><th className="num">Ongkir toko / perjalanan</th><th className="num">Margin / perjalanan</th><th className="num">Margin total</th>
+          </tr></thead>
+          <tbody>
+            {v.grup.map(x => (
+              <tr key={x.nama}>
+                <td>{x.nama}</td><td className="num font-mono">{fmt(x.n)}</td>
+                <td className={cx('num font-mono', x.rugi > 0 && 'text-red')}>{fmt(x.rugi)}{x.rugi > 0 && <span className="text-faint"> ({fmt(x.rugiIsiKurang)} isi &lt; 80%)</span>}</td>
+                <td className={cx('num font-mono', x.isiN > 0 && x.isiS / x.isiN < 0.8 && 'text-amber')}>{x.isiN ? fmtPct(x.isiS / x.isiN, 0) : '–'}</td>
+                <td className="num font-mono">{fmt(x.biaya / x.n)}</td><td className="num font-mono">{fmt(x.tagih / x.n)}</td>
+                <td className="num font-mono"><MarginSatuan v={(x.tagih - x.biaya) / x.n} /></td>
+                <td className="num font-mono"><Margin v={x.tagih - x.biaya} compact /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {v.terburuk.length > 0 && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-[13px] font-semibold">Perjalanan paling rugi ({fmt(v.terburuk.length)})</summary>
+          <div className="overflow-x-auto mt-2">
+            <table className="tbl-dense !min-w-[980px]">
+              <thead><tr>
+                <th>Tanggal</th><th>No FOAD</th><th>Transporter</th><th>Truk</th><th>Zona</th><th className="num">DO</th><th className="num">Zak</th><th className="num">Ton</th>
+                <th className="num">Isi</th><th className="num">Bayar truk</th><th className="num">Ongkir toko</th><th className="num">Margin</th>
+              </tr></thead>
+              <tbody>
+                {v.terburuk.map(t => (
+                  <tr key={t.foad}>
+                    <td className="whitespace-nowrap">{t.tgl ? fmtDate(t.tgl) : '–'}</td><td className="font-mono text-[12px]">{t.foad}</td><td className="text-[12px]">{t.transporter}</td>
+                    <td className="text-[12px]">{t.truk || '–'}</td><td className="text-[12px]">{t.zona}</td><td className="num font-mono">{fmt(t.doN)}</td>
+                    <td className="num font-mono">{fmt(t.zak)}</td><td className="num font-mono">{fmtTon(t.ton)}{t.campur && <span className="text-faint" title="Truk juga membawa barang non-semen"> +{fmtTon(t.non)} non</span>}</td>
+                    <td className={cx('num font-mono', t.isi != null && t.isi < 0.8 && 'text-amber')}>{t.isi == null ? '–' : fmtPct(t.isi, 0)}</td>
+                    <td className="num font-mono">{fmt(t.biaya)}</td><td className="num font-mono">{fmt(t.tagih!)}</td><td className="num font-mono"><MarginSatuan v={t.tagih! - t.biaya} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+      <p className="text-faint text-[12px] mt-2">
+        Ongkir toko = jumlah ongkir semua DO di truk itu (tarif per zak x zak, dari J073; DO yang ikut beberapa truk dibagi menurut ton). Bayar truk = ORDB019 untuk No FOAD itu,
+        termasuk kalau truk juga membawa barang non-semen. Truk milik toko tidak dihitung. Filter tipe kirim tidak berlaku di sini (satu truk bisa membawa beberapa tipe kirim).
+      </p>
+    </section>
   );
 }

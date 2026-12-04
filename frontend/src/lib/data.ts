@@ -165,6 +165,9 @@ export const DataSource = {
   /** Libur nasional dari database (37_tahun_berikut.sql); belum ada tabelnya → daftar bawaan saja. */
   hariLibur: () => getData('libur', () => apiGetAll('v_hari_libur', '?select=tanggal').catch(() => [] as Row[])),
   /** Ongkos per kemasan sebenarnya (36_ongkos_kemasan.sql): zak 40 kg / 50 kg per zona & tipe kirim. */
+  /** Ongkir dari toko vs bayar truk per perjalanan (49_ongkos_perjalanan.sql). */
+  ongkosPerjalanan: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:perjalanan:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
+    apiGetAll('v_ongkos_perjalanan', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}&order=dist_code.asc,periode.asc,foad.asc`)),
   ongkosKemasan: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:kemasan:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
     apiGetAll('v_ongkos_kemasan', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}&order=dist_code.asc,kemasan_kg.asc`)),
   /** Muatan truk semen + non-semen, biaya bagian semen (44_muatan.sql). */
