@@ -8,6 +8,7 @@
      ongkir toko  = yang tertulis di baris DO J073: Delivery Price - Delivery Discount + Delivery Add (TANPA handling; handling kolom sendiri)
      bayar truk   = ORDB019 / rekap per baris produk (v_ongkos_truk_do); perjalanan tanpa harga per baris dibagi menurut berat
      *_both       = hanya DO + produk yang punya KEDUANYA (ongkir di DO dan ongkos truk), untuk margin yang sebanding;
+     margin       = (ongkir + handling di DO) - bayar truk; handling ikut dihitung (handling_both_x).
                     zak = yang lebih kecil dari zak DO dan zak terkirim, nilai = per zak masing-masing x zak itu.
    Kunci baris hasil: distributor x bulan DO x produk x tipe kirim x zona J073 x gudang. Loco: tarif kirim 0. */
 SET NOCOUNT ON;
@@ -125,6 +126,7 @@ SELECT d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1) AS perio
        CAST(SUM(d.zak_both) AS decimal(20,2)) AS zak_both,
        CAST(SUM(CASE WHEN d.zak_both > 0 THEN d.tagih / NULLIF(d.zak_tagih, 0) * d.zak_both ELSE 0 END) AS decimal(20,2)) AS tagih_both_x,
        CAST(SUM(CASE WHEN d.zak_both > 0 THEN d.truk / NULLIF(d.zak_truk, 0) * d.zak_both ELSE 0 END) AS decimal(20,2)) AS truk_both_x,
+       CAST(SUM(CASE WHEN d.zak_both > 0 THEN d.handling_toko / NULLIF(d.zak_tagih, 0) * d.zak_both ELSE 0 END) AS decimal(20,2)) AS handling_both_x,
        -- ongkir DO vs tarif (franco): zak per kelompok, selisih rupiah total dan per komponen (jumlah 4 komponen = selisih)
        CAST(SUM(CASE WHEN d.dicek = 1 THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_cek,
        CAST(SUM(CASE WHEN d.dicek = 1 AND ABS(d.selisih) <= d.zak_order_rinci THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_sesuai,
