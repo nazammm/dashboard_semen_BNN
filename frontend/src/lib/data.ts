@@ -118,7 +118,7 @@ export const DataSource = {
   outstandingRingkas: () => getData('po:ringkas', () => apiGetAll('v_outstanding_do_ringkas', '?select=*&order=tanggal_order.asc,region.asc,distributor.asc,semen.asc,status.asc,estimasi_kirim.asc,posisi.asc')),
   osDoPemesan: () => getData('po:pemesan', () => apiGetAll('v_os_do_pemesan', '?select=*')),
   promoJ073Bulanan: () => getData('promo:j073:bulan', () => apiGetAll('v_promo_j073_bulanan', '?select=*&order=periode.asc')),
-  promoJ073Efek: () => getData('promo:j073:efek', () => apiGetAll('v_promo_j073_efek', '?select=*')),
+  promoProduk: () => getData('promo:produk', () => apiGetAll('v_promo_produk', '?select=*&order=periode.asc')),
   outstandingInfo: () => getData<Row | null>('po:info', async () => (await apiGet<Row[]>('v_outstanding_do_info?select=*'))[0] || null),
   poBulanan: () => getData('po:bulanan', () => apiGetAll('v_sellin_po_bulanan', '?select=*&order=tahun.asc,bulan.asc,region.asc,distributor.asc,semen.asc')),
   /** Stock semen: info tanggal, ringkasan harian (tanggal x region x jenis), dan isi per daerah untuk tanggal tertentu. */

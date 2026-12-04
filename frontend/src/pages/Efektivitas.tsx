@@ -298,43 +298,9 @@ function Isi({ zona, kec, muatan, isi, promo, efek, nama, semua, semenSaja, judu
       )}
 
       {/* ---------- 3 ---------- */}
-      <h2 className="section-title">3. Promo & subsidi ke toko · {judulPeriode}</h2>
-      {p.rows.length === 0 ? <p className="text-soft text-[13px]">Belum ada data promo. Datanya dari job ERP J078 DO Promo Detail (Nazam Auto Task), atau upload di <Link to="/kelola-data?data=ongkos&menu=promo">Kelola Data</Link>.</p> : (
-        <>
-          <div className="grid-kpi">
-            <Kpi title="Biaya promo" value={fmtIDRCompact(p.biaya)} delta={<span className="text-faint text-[11.5px]">potongan langsung + cash back voucher diberikan</span>} />
-            <Kpi title="Biaya promo per ton" value={p.tonSemua > 0 ? fmtIDR(p.biaya / p.tonSemua) : '–'} delta={<span className="text-faint text-[11.5px]">dibagi {fmtTon(p.tonSemua)} ton di DO J078</span>} />
-            <Kpi title="Terhadap nilai DO" value={fmtPct(p.nilaiDo > 0 ? p.biaya / p.nilaiDo : null, 1)} delta={<span className="text-faint text-[11.5px]">nilai DO kotor {fmtIDRCompact(p.nilaiDo)}</span>} />
-            <Kpi title="Promo tidak menambah volume" value={<span className={p.biayaKurangi > 0 ? 'text-red' : ''}>{fmtIDRCompact(p.biayaKurangi)}</span>}
-              delta={<span className="text-faint text-[11.5px]">{fmt(p.rows.filter(x => x.vonis === 'kurangi').length)} promo, kandidat dikurangi</span>} />
-          </div>
-          <TableWrap className="mt-3.5">
-            <table className="tbl-dense">
-              <thead><tr>
-                {th(ps, 'promo', 'Promo')}<Th>Jenis</Th><Th num>DO</Th>{th(ps, 'ton', 'Ton', true)}{th(ps, 'biaya', 'Biaya', true)}{th(ps, 'bton', 'Biaya / ton', true)}
-                <Th num title="Rata-rata ton per toko per bulan: bulan dapat promo / bulan beli tanpa promo (toko yang sama, semua bulan J078)">Ton/bulan saat vs tanpa</Th>
-                {th(ps, 'lift', 'Kenaikan', true)}{th(ps, 'btambah', 'Biaya / ton tambahan', true, 'Biaya promo dibagi ton tambahan dibanding bulan tanpa promo')}<Th>Penilaian</Th>
-              </tr></thead>
-              <tbody>{ps.sorted.slice(0, 40).map(x => (
-                <tr key={x.jenis + x.promo}>
-                  <td className="text-[12.5px]">{x.promo}</td><td className="text-[12px]">{JENIS_PROMO[x.jenis] || x.jenis}</td>
-                  <td className="num font-mono">{fmt(x.doN)}</td><td className="num font-mono">{fmtTon(x.ton)}</td>
-                  <td className="num font-mono">{fmtIDRCompact(x.biaya)}</td><td className="num font-mono">{x.biayaTon == null ? '–' : fmtIDR(x.biayaTon)}</td>
-                  <td className="num font-mono whitespace-nowrap">{x.tonSaat == null || x.tonTanpa == null ? '–' : `${fmt(x.tonSaat, 1)} vs ${fmt(x.tonTanpa, 1)}`}</td>
-                  <td className={cx('num font-mono', x.lift != null && (x.lift <= 0 ? 'text-red' : x.lift >= 0.1 ? 'text-green' : ''))}>{x.lift == null ? '–' : (x.lift > 0 ? '+' : '') + fmtPct(x.lift)}</td>
-                  <td className="num font-mono">{x.biayaTambahan == null ? '–' : fmtIDR(x.biayaTambahan)}</td>
-                  <td className={cx('text-[12px]', VONIS[x.vonis].cls)}>{VONIS[x.vonis].label}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </TableWrap>
-          <p className="text-faint text-[12px] mt-2">
-            Kenaikan = ton per bulan toko saat dapat promo dibanding bulan toko itu membeli tanpa promo tersebut (J073, toko yang sama, semua bulan sejak data J078 ada).
-            Ini petunjuk, bukan bukti: musim, perubahan harga, dan promo lain di bulan yang sama ikut berpengaruh. Penilaian butuh minimal 5 toko pembanding.
-            {p.pakaiVoucher > 0 && ` Pemakaian voucher lama ${fmtIDRCompact(p.pakaiVoucher)} tidak dihitung lagi (sudah dihitung saat voucher diberikan).`}
-          </p>
-        </>
-      )}
+      <h2 className="section-title">3. Promo & subsidi ke toko</h2>
+      <p className="text-soft text-[13px]">Analisis promo (J078) pindah ke <Link to="/logistik-harga?tab=promo">Harga & promo → Promo</Link>: biaya per program, potongan per zak 40 / 50 kg, dan kenaikan pembelian toko.
+        {p.rows.length > 0 && <> Ringkasnya {fmtIDRCompact(p.biaya)} biaya promo pada periode ini; tetap ada di Download Excel halaman ini.</>}</p>
     </>
   );
 }
