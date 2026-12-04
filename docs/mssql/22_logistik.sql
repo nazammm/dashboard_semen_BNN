@@ -284,10 +284,10 @@ SELECT k.dist_code, k.periode, k.do_no, k.biaya, k.biaya_logistik, k.ton_kirim, 
        j.zona_kirim, j.kecamatan, j.kabupaten, j.ton_do,
        CASE WHEN j.ton_do > 0 THEN j.net * k.ton_kirim / j.ton_do END AS omzet,
        CASE WHEN j.ton_do > 0 AND j.delivery_type IS NOT NULL THEN
-         (CASE WHEN j.ada_rincian = 1 THEN j.tagih_rincian WHEN j.delivery_type LIKE N'LG%' OR j.tipe_loco = 1 THEN 0
+         (CASE WHEN j.tipe_floor = 1 THEN NULL WHEN j.ada_rincian = 1 THEN j.tagih_rincian WHEN j.delivery_type LIKE N'LG%' OR j.tipe_loco = 1 THEN 0
                WHEN j.baris_tanpa_tarif = 0 THEN j.tagih_tarif
                WHEN j.tagih_harga IS NOT NULL THEN j.tagih_harga END) * k.ton_kirim / j.ton_do END AS tagih,   -- kosong = belum bisa dihitung (NULL), bukan 0
-       CASE WHEN j.delivery_type IS NULL THEN NULL WHEN j.ada_rincian = 1 THEN N'rincian' WHEN j.delivery_type LIKE N'LG%' OR j.tipe_loco = 1 THEN N'lg'
+       CASE WHEN j.delivery_type IS NULL THEN NULL WHEN j.tipe_floor = 1 THEN N'floor' WHEN j.ada_rincian = 1 THEN N'rincian' WHEN j.delivery_type LIKE N'LG%' OR j.tipe_loco = 1 THEN N'lg'
             WHEN j.baris_tanpa_tarif = 0 THEN N'tarif' WHEN j.tagih_harga IS NOT NULL THEN N'harga' ELSE N'kosong' END AS tagih_sumber,
        CASE WHEN j.ton_do > 0 AND j.delivery_type IS NOT NULL THEN j.handling * k.ton_kirim / j.ton_do END AS handling,
        CASE WHEN j.ton_do > 0 AND j.delivery_type IS NOT NULL THEN j.tagih_harga * k.ton_kirim / j.ton_do END AS tagih_dari_harga,
@@ -314,14 +314,15 @@ OUTER APPLY (
          MAX(s.delivery_type) AS delivery_type, MAX(s.zona_kirim) AS zona_kirim, MAX(s.kecamatan) AS kecamatan, MAX(s.kabupaten) AS kabupaten,
          SUM(x.ton) AS ton_do, SUM(s.net_amount) AS net,
          MAX(CASE WHEN ISNULL(s.harga_kirim, 0) <> 0 OR ISNULL(s.diskon_kirim, 0) <> 0 OR ISNULL(s.tambah_kirim, 0) <> 0 THEN 1 ELSE 0 END) AS ada_rincian,
-         SUM((ISNULL(s.harga_kirim, 0) - ISNULL(s.diskon_kirim, 0) + ISNULL(s.tambah_kirim, 0) + ISNULL(s.handling, 0)) * s.order_qty) AS tagih_rincian,   -- ongkir + bongkar
+         SUM((ISNULL(s.harga_kirim, 0) - ISNULL(s.diskon_kirim, 0) + ISNULL(s.tambah_kirim, 0)) * s.order_qty) AS tagih_rincian,   -- ongkir angkut saja, tanpa handling
          SUM(CASE WHEN s.harga_produk IS NOT NULL AND hl.loco IS NOT NULL
-                  THEN (CASE WHEN s.harga_produk > hl.loco THEN s.harga_produk - hl.loco ELSE 0 END) * s.order_qty END) AS tagih_harga,
+                  THEN (CASE WHEN s.harga_produk - ISNULL(s.handling, 0) > hl.loco THEN s.harga_produk - ISNULL(s.handling, 0) - hl.loco ELSE 0 END) * s.order_qty END) AS tagih_harga,
          SUM(ISNULL(s.handling, 0) * s.order_qty) AS handling,
          SUM(tk.ongkir * s.order_qty) AS tagih_tarif,
          SUM(tk.subsidi * s.order_qty) AS subsidi_tarif,
          SUM(CASE WHEN tk.ongkir IS NULL THEN 1 ELSE 0 END) AS baris_tanpa_tarif,
          MAX(CASE WHEN tm.delivery_type LIKE N'LOCO%' THEN 1 ELSE 0 END) AS tipe_loco,
+         MAX(CASE WHEN tm.delivery_type LIKE N'%FLOOR%' THEN 1 ELSE 0 END) AS tipe_floor,   -- franco floor: belum dibandingkan (ORDB019 tanpa handling)
          SUM(CASE WHEN hl.loco IS NOT NULL THEN hl.loco * s.order_qty END) AS nilai_loco,
          SUM(CASE WHEN hl.loco IS NOT NULL THEN x.ton END) AS ton_loco,
          SUM(CASE WHEN s.harga_produk IS NOT NULL THEN s.harga_produk * s.order_qty END) AS nilai_harga,
@@ -344,7 +345,8 @@ OUTER APPLY (
   -- tarif resmi: kode tipe J073 (kata pertama Delivery Type) -> tipe di tabel harga, zona J073 = Zone harga, gudang seperti harga Loco
   OUTER APPLY (SELECT TOP (1) m.delivery_type FROM sementrack.harga_tipe_map m
                WHERE m.kode = UPPER(LEFT(LTRIM(s.delivery_type), CHARINDEX(N' ', LTRIM(s.delivery_type) + N' ') - 1))) tm
-  OUTER APPLY (SELECT TOP (1) hk.ongkir, ISNULL(hk.subsidi, 0) + ISNULL(hk.subsidi2, 0) AS subsidi FROM sementrack.harga_kirim hk
+  -- ongkir angkut tarif = Transport + Subsidi (tanpa Handling dan Handling Disc); padanan kolom dicek di 52_cek_ongkir_tarif.sql
+  OUTER APPLY (SELECT TOP (1) hk.ongkir - ISNULL(hk.handling, 0) - ISNULL(hk.subsidi2, 0) AS ongkir, ISNULL(hk.subsidi, 0) AS subsidi FROM sementrack.harga_kirim hk
                WHERE tm.delivery_type NOT LIKE N'LOCO%' AND hk.dist_code = s.dist_code AND hk.product_code = s.product_code
                  AND hk.delivery_type = tm.delivery_type AND hk.zone = UPPER(TRIM(ISNULL(s.zona_kirim, N'')))
                  AND s.do_date >= hk.berlaku_dari AND (hk.berlaku_sampai IS NULL OR s.do_date <= hk.berlaku_sampai)

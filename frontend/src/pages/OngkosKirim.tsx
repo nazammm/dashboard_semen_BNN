@@ -17,9 +17,10 @@ import { exportRowsToExcel } from '../lib/xlsx';
    Ongkos Kirim: ongkos kirim dari gudang distributor ke toko.
    - Ongkos real  : yang dibayar ke transporter, dari laporan ORDB019 (per perjalanan / No Foad, per DO).
    - Ongkir dibayar toko (ditagih): bagian harga DO di atas harga ambil sendiri. J073: Product Price = harga Loco + Delivery Price
-     − Delivery Discount + Delivery Add + Handling Cost. Urutan: kolom Delivery diisi -> (DP − DDP + DAP + Handling) × qty;
-     kosong pada DO kirim -> tarif resmi ERP per tipe kirim x zona (Net Price − (Price − Discount)) × qty; belum ada tarifnya ->
-     (Product Price − harga Loco kolom Price, gudang sama) × qty. Diskon / promo / cash back = potongan
+     − Delivery Discount + Delivery Add + Handling Cost. Yang dibandingkan dengan bayar truk = ongkir angkut TANPA handling:
+     kolom Delivery diisi -> (DP − DDP + DAP) × qty; kosong pada DO kirim -> tarif resmi ERP (Transport + Subsidi) × qty;
+     belum ada tarifnya -> (Product Price − Handling − harga Loco kolom Price, gudang sama) × qty.
+     Franco floor (sampai barang turun, ada handling) belum dibandingkan: ORDB019 tidak punya kolom handling (54_ongkir_tanpa_handling.sql). Diskon / promo / cash back = potongan
      harga semen per toko, tidak dihitung sebagai potongan ongkir.
    - Margin       : ongkir dibayar toko − bayar truk, dari DO yang sama. Plus = untung (hijau), minus = rugi / ditanggung distributor.
    Angkutan ke gudang (baris ORDB019 tanpa No DO) dipisah dan tidak masuk hitungan ke toko.
@@ -471,9 +472,10 @@ function Body({ info }: { info: Row[] }) {
           <TanpaOngkir v={v} />
 
           <p className="text-faint text-[12px] mt-4 leading-relaxed max-w-[900px]">
-            Bayar truk dari ORDB019, dibagi ke DO sesuai baris laporan (bulan = bulan kirim); baris tanpa No DO (angkutan ke gudang) dipisah. Ongkir dibayar toko = (Delivery Price − Delivery Discount Price + Delivery Add Price + Handling Cost) × qty dari J073;
-            kalau kolom Delivery kosong pada DO kirim, dipakai tarif resmi ERP untuk tipe kirim dan zona itu pada tanggal DO (Transport + Subsidi + Handling, halaman Price & Promo Simulation);
-            kalau tarifnya belum ada, dihitung dari harga: (Product Price − harga Loco kolom Price, gudang yang sama, pada tanggal DO) × qty, minimal 0.
+            Bayar truk dari ORDB019, dibagi ke DO sesuai baris laporan (bulan = bulan kirim); baris tanpa No DO (angkutan ke gudang) dipisah. Ongkir dibayar toko = (Delivery Price − Delivery Discount Price + Delivery Add Price) × qty dari J073, tanpa Handling Cost;
+            kalau kolom Delivery kosong pada DO kirim, dipakai tarif resmi ERP untuk tipe kirim dan zona itu pada tanggal DO (Transport + Subsidi, halaman Price & Promo Simulation);
+            kalau tarifnya belum ada, dihitung dari harga: (Product Price − Handling Cost − harga Loco kolom Price, gudang yang sama, pada tanggal DO) × qty, minimal 0.
+            Franco floor (dikirim sampai barang turun, ada handling) belum dibandingkan karena ORDB019 tidak punya kolom handling; ongkirnya dianggap belum bisa dihitung.
             Diskon / promo / cash back tidak dihitung, karena itu potongan harga semen per toko (toko yang ambil sendiri juga dapat), bukan potongan ongkir. Per ton / per zak, omzet, dan margin hanya memakai DO yang semua perjalanannya sudah ada biayanya.
             Truk toko (Eks. Toko) memang tanpa biaya; armada sendiri (mis. LAM) biayanya di luar ERP dan tidak dihitung.
             Kalau rekap logistik distributor sudah diunggah: perjalanan (FOAD) yang di ORDB019 biayanya 0 atau bulannya belum diunduh memakai Jml Harga rekap (baris semen; kalau 0, semua baris FOAD itu),
@@ -887,7 +889,8 @@ function CaraBaca() {
         <ul className="mt-1.5 ml-4 list-disc">
           <li>Toko yang <b>ambil sendiri</b> di gudang bayar <b>69.950</b>. Ini harga semen saja (Loco).</li>
           <li>Toko yang <b>dikirim</b> bayar <b>71.350</b> (Product Price J073). Selisih <b>1.400</b> itu <b>ongkir yang dibayar toko</b>, sudah termasuk di harga DO.
-            Di J073 kadang ditulis rinciannya (Delivery Price 1.950 − Delivery Discount 550 + Handling Cost bongkar), kadang kosong; kalau kosong, halaman ini memakai tarif resmi ERP untuk zona itu (Transport + Subsidi + Handling).</li>
+            Di J073 kadang ditulis rinciannya (Delivery Price 1.950 − Delivery Discount 550, plus Handling Cost untuk bongkar), kadang kosong; kalau kosong, halaman ini memakai tarif resmi ERP untuk zona itu (Transport + Subsidi).
+            Yang dibandingkan dengan bayar truk hanya ongkir angkut, tanpa handling; franco floor (dibongkar) belum dibandingkan karena ORDB019 tidak punya kolom handling.</li>
           <li>Diskon / promo / cash back toko <b>tidak</b> mengurangi ongkir: itu potongan harga semen, toko yang ambil sendiri juga dapat.</li>
           <li>Distributor membayar truk (ORDB019), misalnya <b>2.960</b> per zak.</li>
           <li><b>Margin</b> = ongkir dibayar toko − bayar truk = 1.400 − 2.960 = <b className="text-red">−1.560</b> per zak: rugi, selisihnya ditanggung distributor.

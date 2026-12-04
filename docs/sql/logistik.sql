@@ -206,10 +206,10 @@ select k.dist_code, k.periode, k.do_no, k.biaya, k.biaya_logistik, k.ton_kirim, 
        j.zona_kirim, j.kecamatan, j.kabupaten, j.ton_do,
        case when j.ton_do > 0 then j.net * k.ton_kirim / j.ton_do end as omzet,
        case when j.ton_do > 0 and j.delivery_type is not null then
-         (case when j.ada_rincian then j.tagih_rincian when split_part(j.delivery_type, ' ', 1) = 'LG' or j.tipe_loco then 0
+         (case when j.tipe_floor then null when j.ada_rincian then j.tagih_rincian when split_part(j.delivery_type, ' ', 1) = 'LG' or j.tipe_loco then 0
                when j.baris_tanpa_tarif = 0 then j.tagih_tarif
                when j.tagih_harga is not null then j.tagih_harga end) * k.ton_kirim / j.ton_do end as tagih,
-       case when j.delivery_type is null then null when j.ada_rincian then 'rincian' when split_part(j.delivery_type, ' ', 1) = 'LG' or j.tipe_loco then 'lg'
+       case when j.delivery_type is null then null when j.tipe_floor then 'floor' when j.ada_rincian then 'rincian' when split_part(j.delivery_type, ' ', 1) = 'LG' or j.tipe_loco then 'lg'
             when j.baris_tanpa_tarif = 0 then 'tarif' when j.tagih_harga is not null then 'harga' else 'kosong' end as tagih_sumber,
        case when j.ton_do > 0 and j.delivery_type is not null then j.handling * k.ton_kirim / j.ton_do end as handling,
        case when j.ton_do > 0 and j.delivery_type is not null then j.tagih_harga * k.ton_kirim / j.ton_do end as tagih_dari_harga,
@@ -236,13 +236,14 @@ left join lateral (
          max(s.delivery_type) as delivery_type, max(s.zona_kirim) as zona_kirim, max(s.kecamatan) as kecamatan, max(s.kabupaten) as kabupaten,
          sum(sementrack.j073_ton(s.product_code, s.product_name, s.order_qty)) as ton_do, sum(s.net_amount) as net,
          bool_or(coalesce(s.harga_kirim, 0) <> 0 or coalesce(s.diskon_kirim, 0) <> 0 or coalesce(s.tambah_kirim, 0) <> 0) as ada_rincian,
-         sum((coalesce(s.harga_kirim, 0) - coalesce(s.diskon_kirim, 0) + coalesce(s.tambah_kirim, 0) + coalesce(s.handling, 0)) * s.order_qty) as tagih_rincian,
-         sum(greatest(s.harga_produk - hl.loco, 0) * s.order_qty) filter (where s.harga_produk is not null and hl.loco is not null) as tagih_harga,
+         sum((coalesce(s.harga_kirim, 0) - coalesce(s.diskon_kirim, 0) + coalesce(s.tambah_kirim, 0)) * s.order_qty) as tagih_rincian,
+         sum(greatest(s.harga_produk - coalesce(s.handling, 0) - hl.loco, 0) * s.order_qty) filter (where s.harga_produk is not null and hl.loco is not null) as tagih_harga,
          sum(coalesce(s.handling, 0) * s.order_qty) as handling,
          sum(tk.ongkir * s.order_qty) as tagih_tarif,
          sum(tk.subsidi * s.order_qty) as subsidi_tarif,
          count(*) filter (where tk.ongkir is null) as baris_tanpa_tarif,
          coalesce(bool_or(tm.delivery_type like 'LOCO%'), false) as tipe_loco,
+         coalesce(bool_or(tm.delivery_type like '%FLOOR%'), false) as tipe_floor,
          sum(hl.loco * s.order_qty) filter (where hl.loco is not null) as nilai_loco,
          sum(sementrack.j073_ton(s.product_code, s.product_name, s.order_qty)) filter (where hl.loco is not null) as ton_loco,
          sum(s.harga_produk * s.order_qty) filter (where s.harga_produk is not null) as nilai_harga,
@@ -260,7 +261,7 @@ left join lateral (
                      order by (h.warehouse = coalesce(s.warehouse, '')) desc, h.berlaku_dari desc limit 1) hl on true
   left join lateral (select m.delivery_type from sementrack.harga_tipe_map m
                      where m.kode = upper(split_part(btrim(s.delivery_type), ' ', 1)) limit 1) tm on true
-  left join lateral (select hk.ongkir, coalesce(hk.subsidi, 0) + coalesce(hk.subsidi2, 0) as subsidi from sementrack.harga_kirim hk
+  left join lateral (select hk.ongkir - coalesce(hk.handling, 0) - coalesce(hk.subsidi2, 0) as ongkir, coalesce(hk.subsidi, 0) as subsidi from sementrack.harga_kirim hk
                      where tm.delivery_type not like 'LOCO%' and hk.dist_code = s.dist_code and hk.product_code = s.product_code
                        and hk.delivery_type = tm.delivery_type and hk.zone = upper(btrim(coalesce(s.zona_kirim, '')))
                        and s.do_date >= hk.berlaku_dari and (hk.berlaku_sampai is null or s.do_date <= hk.berlaku_sampai)

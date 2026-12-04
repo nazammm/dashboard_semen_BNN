@@ -8,7 +8,8 @@
      ongkir toko  = yang tertulis di baris DO J073: Delivery Price - Delivery Discount + Delivery Add (TANPA handling; handling kolom sendiri)
      bayar truk   = ORDB019 / rekap per baris produk (v_ongkos_truk_do); perjalanan tanpa harga per baris dibagi menurut berat
      *_both       = hanya DO + produk yang punya KEDUANYA (ongkir di DO dan ongkos truk), untuk margin yang sebanding;
-     margin       = (ongkir + handling di DO) - bayar truk; handling ikut dihitung (handling_both_x).
+     margin       = ongkir angkut (Delivery Price - Discount + Add) - bayar truk, TANPA handling; franco floor tidak dibandingkan
+                    (sampai barang turun = ada handling, ORDB019 tidak punya kolom handling).
                     zak = yang lebih kecil dari zak DO dan zak terkirim, nilai = per zak masing-masing x zak itu.
    Kunci baris hasil: distributor x bulan DO x produk x tipe kirim x zona J073 x gudang. Loco: tarif kirim 0. */
 SET NOCOUNT ON;
@@ -97,7 +98,7 @@ SELECT d0.*,
        CASE WHEN loco = 1 THEN 0 ELSE ongkir END AS tagih,
        CASE WHEN loco = 1 THEN 0 ELSE handling END AS handling_toko,
        -- zak yang punya keduanya (ongkir di DO dan ongkos truk)
-       CASE WHEN ISNULL(zak_truk, 0) > 0 AND (loco = 1 OR zak_rinci > 0)
+       CASE WHEN ISNULL(zak_truk, 0) > 0 AND (loco = 1 OR zak_rinci > 0) AND tipe NOT LIKE N'%FLOOR%'   -- franco floor belum: ORDB019 tanpa handling
             THEN CASE WHEN zak_truk < (CASE WHEN loco = 1 THEN zak ELSE zak_rinci END) THEN zak_truk ELSE (CASE WHEN loco = 1 THEN zak ELSE zak_rinci END) END
             ELSE 0 END AS zak_both,
        -- cek DO vs tarif (franco, ada rincian di DO, tarif ketemu); selisih = (ongkir DO + handling DO) - ongkir tarif, rupiah
