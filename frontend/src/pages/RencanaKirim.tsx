@@ -73,7 +73,6 @@ export default function RencanaKirim() {
   const osDist = useMemo(() => (d?.os || []).filter(r => String(r.dist_code) === dist && n(r.ton_sisa) > 0), [d, dist]);
   // DO non-semen yang belum dikirim (J073, 44_muatan.sql); yang beratnya belum diketahui dihitung terpisah
   const nonDist = useMemo(() => (d?.non || []).filter(r => String(r.dist_code) === dist && n(r.qty_sisa) > 0).map(r => Object.assign({}, r, { _non: true }) as Row), [d, dist]);
-  const nonTanpaBerat = nonDist.filter(r => r.ton_sisa == null && zonaCocok(r.zona_kirim)).length;
   const zonaOpsi = useMemo(() => {
     const ton = new Map<string, number>();
     osDist.forEach(r => { const z = String(r.zona_kirim || '(tanpa zona)'); ton.set(z, (ton.get(z) || 0) + n(r.ton_sisa)); });
@@ -82,6 +81,8 @@ export default function RencanaKirim() {
   }, [osDist, d, dist]);
   useEffect(() => { setZona(zonaOpsi.find(o => o.ket)?.value || 'all'); setAsal(''); setVendor(''); setKapPilih(''); setTonIsi(''); }, [dist]); // eslint-disable-line react-hooks/exhaustive-deps
   const zonaCocok = (z: unknown) => semua(zona) || daftar(zona).includes(String(z || '(tanpa zona)'));
+  // setelah zonaCocok (dipakai di sini; sebelumnya dipanggil sebelum dibuat -> halaman error kalau ada DO non-semen tanpa berat)
+  const nonTanpaBerat = nonDist.filter(r => r.ton_sisa == null && zonaCocok(r.zona_kirim)).length;
 
   /* ---------- toko yang menunggu kiriman ---------- */
   const tokoMenunggu = useMemo(() => {
