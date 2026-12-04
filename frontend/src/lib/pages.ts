@@ -74,8 +74,11 @@ export const MENU: { label: string; items: MenuItem[] }[] = [
   ] },
   { label: 'Logistik', items: [
     { key: 'log-pabrik', label: 'Order ke pabrik', icon: ICONS.outstanding, dalam: true, tabs: [{ id: 'logistik-pabrik', label: 'Order ke pabrik' }] },
-    { key: 'log-toko', label: 'Kirim ke toko', icon: ICONS.truk, dalam: true, tabs: [{ id: 'logistik-toko', label: 'Kirim ke toko' }] },
-    { key: 'log-biaya', label: 'Biaya & harga', icon: ICONS.harga, dalam: true, tabs: [{ id: 'logistik-biaya', label: 'Biaya & harga' }] },
+    { key: 'log-toko', label: 'Vendor', icon: ICONS.truk, dalam: true, tabs: [{ id: 'logistik-toko', label: 'Vendor' }] },
+  ] },
+  { label: 'Harga & Ongkos', items: [
+    { key: 'log-biaya', label: 'Ongkos kirim', icon: ICONS.truk, dalam: true, tabs: [{ id: 'logistik-biaya', label: 'Ongkos kirim' }] },
+    { key: 'log-harga', label: 'Harga & promo', icon: ICONS.harga, dalam: true, tabs: [{ id: 'logistik-harga', label: 'Harga & promo' }] },
   ] },
   { label: '', items: [
     { key: 'pengaturan', label: 'Pengaturan', icon: ICONS.kelola, tabs: [{ id: 'kelola-data', label: 'Kelola data' }, { id: 'kelola-akses', label: 'Akses akun' }, { id: 'interaksi-web', label: 'Interaksi web' }] },
@@ -92,12 +95,13 @@ export const IZIN_HALAMAN: Record<string, string[]> = {
   'logistik-darat': ['lacak'],
   'logistik-stok': ['lacak', 'stock'],
   'logistik-toko': ['os-do-toko', 'lacak'],
-  'logistik-biaya': ['ongkos-kirim', 'efektivitas', 'harga-produk'],
+  'logistik-biaya': ['ongkos-kirim', 'efektivitas'],
+  'logistik-harga': ['harga-produk', 'efektivitas'],
 };
 /** Bagian Logistik untuk tab lama (?tab=...) supaya tautan lama tetap jalan. */
 export const BAGIAN_TAB: Record<string, string> = {
   pabrik: 'logistik-pabrik', rekapdo: 'logistik-pabrik', stok: 'logistik-stok', kapal: 'logistik-kapal', darat: 'logistik-darat',
-  toko: 'logistik-toko', rencana: 'logistik-toko', vendor: 'logistik-toko', ongkos: 'logistik-biaya', efektivitas: 'logistik-biaya', harga: 'logistik-biaya',
+  toko: 'logistik-toko', rencana: 'logistik-toko', vendor: 'logistik-toko', ongkos: 'logistik-biaya', efektivitas: 'logistik-biaya', harga: 'logistik-harga', promo: 'logistik-harga',
 };
 export const keLogistik = (tab: string) => `/${BAGIAN_TAB[tab] || 'lacak'}?tab=${tab}`;
 /** Menu tempat sebuah halaman berada. */
