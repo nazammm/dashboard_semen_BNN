@@ -62,7 +62,7 @@ with s0 as (
 )
 select d0.*, case when loco then zak else zak_rinci end as zak_tagih, case when loco then 0 else ongkir end as tagih,
        case when loco then 0 else handling end as handling_toko,
-       case when coalesce(zak_truk, 0) > 0 and (loco or zak_rinci > 0) then least(zak_truk, case when loco then zak else zak_rinci end) else 0 end as zak_both,
+       case when coalesce(zak_truk, 0) > 0 and (loco or zak_rinci > 0) and tipe not like '%FLOOR%' then least(zak_truk, case when loco then zak else zak_rinci end) else 0 end as zak_both,
        (not loco and zak_order_rinci > 0 and t_ongkir is not null) as dicek,
        case when not loco and zak_order_rinci > 0 and t_ongkir is not null then ongkir + handling - t_ongkir * zak_order_rinci end as selisih
 from d0;
