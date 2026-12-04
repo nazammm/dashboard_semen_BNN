@@ -81,6 +81,7 @@ select d.dist_code, date_trunc('month', d.do_date)::date as periode, d.product_c
        round(sum(coalesce(d.zak_truk, 0)), 2) as zak_truk, round(sum(coalesce(d.truk, 0)), 2) as truk_x, round(sum(d.zak_both), 2) as zak_both,
        round(sum(case when d.zak_both > 0 then d.tagih / nullif(d.zak_tagih, 0) * d.zak_both else 0 end), 2) as tagih_both_x,
        round(sum(case when d.zak_both > 0 then d.truk / nullif(d.zak_truk, 0) * d.zak_both else 0 end), 2) as truk_both_x,
+       round(sum(case when d.zak_both > 0 then d.handling_toko / nullif(d.zak_tagih, 0) * d.zak_both else 0 end), 2) as handling_both_x,
        round(sum(case when d.dicek then d.zak_rinci else 0 end), 2) as zak_cek,
        round(sum(case when d.dicek and abs(d.selisih) <= d.zak_order_rinci then d.zak_rinci else 0 end), 2) as zak_sesuai,
        round(sum(case when d.dicek and d.selisih > d.zak_order_rinci then d.zak_rinci else 0 end), 2) as zak_mahal,
