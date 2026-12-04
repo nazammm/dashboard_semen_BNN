@@ -36,7 +36,7 @@ type LL = [number, number];
 const IKON: Record<string, { warna: string; svg: string; label: string }> = {
   pabrik: { warna: '#6B4FA0', label: 'Pabrik / terminal Indocement',
     svg: '<path d="M3 20V10l5 3V10l5 3V6h3v14z"/><path d="M17 20V4h3v16"/><path d="M2 20h20"/>' },
-  pelabuhan: { warna: '#2E6FA0', label: 'Pelabuhan',
+  pelabuhan: { warna: '#5B6472', label: 'Pelabuhan',
     svg: '<circle cx="12" cy="5" r="2"/><path d="M12 7v13"/><path d="M5 13a7 7 0 0 0 14 0"/><path d="M8 10h8"/>' },
   gudang: { warna: '#2E7D4F', label: 'Gudang distributor',
     svg: '<path d="M3 10 12 5l9 5v10H3z"/><path d="M7 20v-6h10v6M7 17h10"/>' },
