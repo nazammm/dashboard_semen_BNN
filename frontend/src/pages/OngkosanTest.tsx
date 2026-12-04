@@ -27,11 +27,11 @@ const judul = (s: unknown) => String(s ?? '').toLowerCase().replace(/(^|[\s(/.-]
 const kunci = (r: Row) => [erpDasar(r.dist_code), tgl(r.periode).slice(0, 7), r.product_code, r.tipe, r.zona || '', r.warehouse || ''].join('|');
 
 type Agr = { zak: number; zakT: number; tr: number; sub: number; hand: number; hdisc: number; ong: number; zakTagih: number; handToko: number; zakTruk: number;
-  zakBoth: number; tagihB: number; trukB: number;
+  zakBoth: number; tagihB: number; trukB: number; handB: number;
   // ongkir DO vs tarif ERP (franco)
   zakCek: number; zakSesuai: number; zakMahal: number; zakMurah: number; sel: number; selMahal: number; selMurah: number;
   selTr: number; selSub: number; selHand: number; selAdd: number; zakTanpaTarif: number; zakTanpaRinci: number };
-const AGR_KEYS: (keyof Agr)[] = ['zak', 'zakT', 'tr', 'sub', 'hand', 'hdisc', 'ong', 'zakTagih', 'handToko', 'zakTruk', 'zakBoth', 'tagihB', 'trukB',
+const AGR_KEYS: (keyof Agr)[] = ['zak', 'zakT', 'tr', 'sub', 'hand', 'hdisc', 'ong', 'zakTagih', 'handToko', 'zakTruk', 'zakBoth', 'tagihB', 'trukB', 'handB',
   'zakCek', 'zakSesuai', 'zakMahal', 'zakMurah', 'sel', 'selMahal', 'selMurah', 'selTr', 'selSub', 'selHand', 'selAdd', 'zakTanpaTarif', 'zakTanpaRinci'];
 const baru = (): Agr => Object.fromEntries(AGR_KEYS.map(k => [k, 0])) as Agr;
 const tambah = (a: Agr, b: Agr) => { AGR_KEYS.forEach(k => { a[k] += b[k]; }); };
@@ -63,7 +63,7 @@ export default function OngkosanTest() {
       const x = ambil(r); x.nama = String(r.product_name || x.nama);
       x.zak += n(r.zak); x.zakT += n(r.zak_bertarif); x.tr += n(r.transport_x); x.sub += n(r.subsidi_x); x.hand += n(r.handling_x);
       x.hdisc += n(r.handling_disc_x); x.ong += n(r.ongkir_x); x.zakTagih += n(r.zak_tagih); x.handToko += n(r.handling_toko_x);
-      x.zakTruk += n(r.zak_truk); x.zakBoth += n(r.zak_both); x.tagihB += n(r.tagih_both_x); x.trukB += n(r.truk_both_x);
+      x.zakTruk += n(r.zak_truk); x.zakBoth += n(r.zak_both); x.tagihB += n(r.tagih_both_x); x.trukB += n(r.truk_both_x); x.handB += n(r.handling_both_x);
       x.zakCek += n(r.zak_cek); x.zakSesuai += n(r.zak_sesuai); x.zakMahal += n(r.zak_mahal); x.zakMurah += n(r.zak_murah);
       x.sel += n(r.selisih_x); x.selMahal += n(r.sel_mahal_x); x.selMurah += n(r.sel_murah_x);
       x.selTr += n(r.sel_transport_x); x.selSub += n(r.sel_subsidi_x); x.selHand += n(r.sel_handling_x); x.selAdd += n(r.sel_tambah_x);
@@ -126,25 +126,27 @@ export default function OngkosanTest() {
 
   const t = v.total;
   // ongkir toko, bayar truk, margin: hanya zak yang punya keduanya (ongkir di DO dan ongkos truk)
-  const tagihZ = (a: Agr) => bagi(a.tagihB, a.zakBoth), trukZ = (a: Agr) => bagi(a.trukB, a.zakBoth);
-  const marginZ = (a: Agr) => { const x = tagihZ(a), y = trukZ(a); return x == null || y == null ? null : x - y; };
+  // margin = (ongkir + handling yang dibayar toko) - bayar truk
+  const tagihZ = (a: Agr) => bagi(a.tagihB, a.zakBoth), handZ = (a: Agr) => bagi(a.handB, a.zakBoth), trukZ = (a: Agr) => bagi(a.trukB, a.zakBoth);
+  const marginZ = (a: Agr) => { const x = tagihZ(a), h = handZ(a), y = trukZ(a); return x == null || y == null ? null : x + (h ?? 0) - y; };
+  const marginAngkutZ = (a: Agr) => { const x = tagihZ(a), y = trukZ(a); return x == null || y == null ? null : x - y; };
   const kepala = <>
     <th className="num">Zak terjual</th>
     <th className="num" title="Ongkir yang tertulis di baris DO J073 (Delivery Price − Discount + Add, tanpa handling) ÷ zak">Ongkir toko /zak</th>
+    <th className="num" title="Handling Cost di baris DO J073 ÷ zak (= tarif Handling + Handling Disc), dibayar toko">Handling toko /zak</th>
     <th className="num" title="ORDB019: Total baris produk ÷ Qty (perjalanan tanpa harga per baris dibagi menurut berat)">Bayar truk /zak</th>
-    <th className="num">Margin /zak</th>
-    <th className="num" title="Zak yang punya ongkir di DO dan ongkos truk (dipakai untuk 3 kolom sebelumnya) ÷ zak terjual">Dibandingkan</th>
-    <th className="num" title="Handling Cost di baris DO J073 ÷ zak; dibayar toko untuk bongkar, tidak termasuk di ongkir dan margin">Handling toko /zak</th>
+    <th className="num" title="Ongkir toko + handling toko − bayar truk. Angka kecil di bawahnya: tanpa handling">Margin /zak</th>
+    <th className="num" title="Zak yang punya ongkir di DO dan ongkos truk (dipakai untuk 4 kolom sebelumnya) ÷ zak terjual">Dibandingkan</th>
     <th className="num" title="Tarif ERP Transport ditimbang zak (Power BI: Rasio Ongkir)">Tarif Transport</th>
     <th className="num">Tarif Subsidi</th><th className="num">Tarif Handling</th><th className="num" title="Subsidi kedua (setelah Handling) di harga ERP">Tarif H. Disc</th>
   </>;
   const kolom = (a: Agr) => <>
     <td className="num font-mono">{fmt(a.zak)}</td>
     <td className="num font-mono"><Angka v={tagihZ(a)} /></td>
+    <td className="num font-mono"><Angka v={handZ(a)} /></td>
     <td className="num font-mono"><Angka v={trukZ(a)} tebal /></td>
-    <td className="num font-mono"><Margin v={marginZ(a)} /></td>
+    <td className="num font-mono"><Margin v={marginZ(a)} />{marginAngkutZ(a) != null && handZ(a) ? <div className="text-[10px] text-faint">tanpa handling {fmt(marginAngkutZ(a)!)}</div> : null}</td>
     <td className={cx('num font-mono text-[12px]', a.zak > 0 && a.zakBoth / a.zak < 0.8 ? 'text-amber' : 'text-soft')}>{a.zak > 0 ? fmtPct(Math.min(1, a.zakBoth / a.zak), 0) : '–'}</td>
-    <td className="num font-mono text-soft"><Angka v={bagi(a.handToko, a.zakTagih)} /></td>
     <td className="num font-mono text-soft"><Angka v={bagi(a.tr, a.zakT)} /></td>
     <td className="num font-mono text-soft"><Angka v={bagi(a.sub, a.zakT)} /></td>
     <td className="num font-mono text-soft"><Angka v={bagi(a.hand, a.zakT)} /></td>
@@ -167,10 +169,10 @@ export default function OngkosanTest() {
       {!rows.length ? <EmptyBox>Belum ada DO J073 pada bulan ini.</EmptyBox> : (
         <>
           <div className="grid-kpi min-[1180px]:grid-cols-4">
-            <Kpi title="Ongkir dibayar toko /zak" value={tagihZ(t) == null ? '–' : fmt(tagihZ(t)!)} delta={`dari baris DO J073, tanpa handling · ${fmt(t.zakBoth)} zak dibandingkan (${fmtPct(t.zak ? Math.min(1, t.zakBoth / t.zak) : null, 0)})`} />
+            <Kpi title="Ongkir dibayar toko /zak" value={tagihZ(t) == null ? '–' : fmt(tagihZ(t)!)} delta={`dari baris DO J073 · handling ${handZ(t) == null ? '–' : fmt(handZ(t)!)}/zak · ${fmt(t.zakBoth)} zak dibandingkan (${fmtPct(t.zak ? Math.min(1, t.zakBoth / t.zak) : null, 0)})`} />
             <Kpi title="Bayar truk /zak" value={trukZ(t) == null ? '–' : fmt(trukZ(t)!)} delta="ORDB019 per baris produk; zak yang sama dengan kartu ongkir" />
             <Kpi title="Margin /zak" value={marginZ(t) == null ? '–' : `${marginZ(t)! > 0 ? '+' : ''}${fmt(marginZ(t)!)}`}
-              delta={marginZ(t) == null ? '–' : marginZ(t)! < 0 ? 'rugi: bayar truk lebih besar dari ongkir toko' : 'untung'} />
+              delta={marginZ(t) == null ? '–' : `ongkir + handling − bayar truk · tanpa handling ${fmt(marginAngkutZ(t)!)} · ${marginZ(t)! < 0 ? 'rugi' : 'untung'}`} />
             <Kpi title="Tarif ERP Transport /zak" value={bagi(t.tr, t.zakT) == null ? '–' : fmt(bagi(t.tr, t.zakT)!)} delta="pembanding: daftar harga (rumus Power BI lama)" />
           </div>
 
@@ -207,7 +209,7 @@ export default function OngkosanTest() {
 
           <div className="text-faint text-[12px] mt-3 leading-relaxed max-w-[1000px]">
             <p><b>Cara hitung:</b> semua "per zak" = jumlah rupiah ÷ jumlah zak, jadi otomatis rata-rata ditimbang zak terjual (sama dengan Σ nilai × % share di Power BI lama).
-              Ongkir toko = Delivery Price − Discount + Add di baris DO J073 (handling dipisah: biaya bongkar, bukan ongkos angkut); bayar truk dari ORDB019 per baris produk
+              Ongkir toko = Delivery Price − Discount + Add di baris DO J073, handling toko = Handling Cost di baris DO; margin = ongkir + handling − bayar truk; bayar truk dari ORDB019 per baris produk
               (Qty × Harga UOM), perjalanan yang ongkosnya hanya satu angka dibagi menurut berat. Ongkir toko, bayar truk, dan margin hanya dari DO + produk yang punya
               keduanya, supaya sebanding. Kolom tarif (abu-abu) = daftar harga ERP yang berlaku di tanggal DO, sebagai pembanding.</p>
             <p className="mt-1">Kolom "Dibandingkan" = zak yang punya ongkir di DO dan ongkos truk ÷ zak terjual. Di bawah 80% (kuning) berarti ORDB019 / rekap atau rincian
