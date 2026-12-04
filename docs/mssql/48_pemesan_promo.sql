@@ -69,9 +69,15 @@ SELECT p.dist_code, DATEFROMPARTS(YEAR(p.do_date), MONTH(p.do_date), 1) AS perio
        MAX(p.promo_type) AS promo_type, ISNULL(p.product_code, N'') AS product_code, MAX(p.product_name) AS product_name, k.kg,
        COUNT(DISTINCT p.do_no) AS do_n, COUNT(DISTINCT p.cust_code) AS toko,
        CAST(SUM(ISNULL(p.qty, 0)) AS decimal(20,3)) AS zak, CAST(SUM(p.ton) AS decimal(20,3)) AS ton,
-       CAST(SUM(ISNULL(p.nilai, 0)) AS decimal(20,2)) AS biaya, CAST(SUM(ISNULL(p.net_amount, 0)) AS decimal(20,2)) AS net
+       CAST(SUM(ISNULL(p.nilai, 0)) AS decimal(20,2)) AS biaya, CAST(SUM(ISNULL(p.net_amount, 0)) AS decimal(20,2)) AS net,
+       -- baris produk: J078 memuat SEMUA DO (bukan hanya yang berpromo); bagian DO yang dapat potongan / voucher:
+       COUNT(DISTINCT CASE WHEN a.ada = 1 THEN p.do_no END) AS do_promo,
+       CAST(SUM(CASE WHEN a.ada = 1 THEN ISNULL(p.qty, 0) ELSE 0 END) AS decimal(20,3)) AS zak_promo
 FROM sementrack.promo_do p
 CROSS APPLY (SELECT CASE WHEN p.product_name LIKE N'%40%KG%' THEN 40 WHEN p.product_name LIKE N'%50%KG%' THEN 50 END AS kg) k
+CROSS APPLY (SELECT CASE WHEN p.jenis = N'produk' AND EXISTS (SELECT 1 FROM sementrack.promo_do q
+                  WHERE q.dist_code = p.dist_code AND q.do_no = p.do_no AND q.jenis IN (N'potongan', N'voucher')
+                    AND ISNULL(q.product_code, N'') = ISNULL(p.product_code, N'')) THEN 1 ELSE 0 END AS ada) a
 WHERE p.ton > 0
 GROUP BY p.dist_code, DATEFROMPARTS(YEAR(p.do_date), MONTH(p.do_date), 1), ISNULL(p.segmen, N'RETAIL'), p.jenis,
          CASE WHEN p.jenis = N'produk' THEN N'' WHEN p.jenis = N'pakai_voucher' THEN N'Pemakaian voucher' ELSE ISNULL(p.promo, N'(tanpa nama)') END,

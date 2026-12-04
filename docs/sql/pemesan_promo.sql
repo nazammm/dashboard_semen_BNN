@@ -33,14 +33,18 @@ where j.product_code ~ '^(CMT|RJW|CWC)[0-9]'
 group by 1, 2, 3, 5, 7, 8;
 
 drop view if exists sementrack.v_promo_j073_efek;
-create or replace view sementrack.v_promo_produk as
+drop view if exists sementrack.v_promo_produk;
+create view sementrack.v_promo_produk as
 select p.dist_code, date_trunc('month', p.do_date)::date as periode, coalesce(p.segmen, 'RETAIL') as segmen, p.jenis,
        case when p.jenis = 'produk' then '' when p.jenis = 'pakai_voucher' then 'Pemakaian voucher' else coalesce(p.promo, '(tanpa nama)') end as promo,
        max(p.promo_type) as promo_type, coalesce(p.product_code, '') as product_code, max(p.product_name) as product_name,
        case when p.product_name ilike '%40%KG%' then 40 when p.product_name ilike '%50%KG%' then 50 end as kg,
        count(distinct p.do_no)::int as do_n, count(distinct p.cust_code)::int as toko,
-       round(sum(coalesce(p.qty, 0)), 3) as zak, round(sum(p.ton), 3) as ton, round(sum(coalesce(p.nilai, 0)), 2) as biaya, round(sum(coalesce(p.net_amount, 0)), 2) as net
+       round(sum(coalesce(p.qty, 0)), 3) as zak, round(sum(p.ton), 3) as ton, round(sum(coalesce(p.nilai, 0)), 2) as biaya, round(sum(coalesce(p.net_amount, 0)), 2) as net,
+       count(distinct case when a.ada then p.do_no end)::int as do_promo, round(sum(case when a.ada then coalesce(p.qty, 0) else 0 end), 3) as zak_promo
 from sementrack.promo_do p
+cross join lateral (select p.jenis = 'produk' and exists (select 1 from sementrack.promo_do q where q.dist_code = p.dist_code and q.do_no = p.do_no
+                      and q.jenis in ('potongan', 'voucher') and coalesce(q.product_code, '') = coalesce(p.product_code, '')) as ada) a
 where p.ton > 0
 group by 1, 2, 3, 4, 5, 7, 9;
 
