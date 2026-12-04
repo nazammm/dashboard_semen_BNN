@@ -28,8 +28,9 @@ Warehouse) lalu dikirim ke SEMENTRACK. Gudang ERP → daerah stok diatur di Kelo
     python j028_harian.py --bagian STOCK
 
 Ongkos kirim (halaman Ongkos Kirim): per distributor di ONGKOS_DIST (13 distributor; INSA-E ikut INSA 4094):
-- jadwal mingguan (--jadwal, ONGKOS_HARI): J073 bulan ini + 2 bulan sebelumnya (satu job), ORDB019 bulan ini dan bulan lalu,
-  plus dua bulan lalu sekali lagi setelah bulan itu tutup.
+- jadwal mingguan (--jadwal, ONGKOS_HARI): ORDB019 (+ J082, J078) bulan ini dan bulan lalu, plus dua bulan lalu sekali lagi setelah
+  bulan itu tutup. J073 bulan berjalan TIDAK diunduh lagi (sudah dari J073 harian, tabel sama); hanya salinan final bulan yang
+  sudah tutup kalau belum ada (sekali).
 - rentang pilihan (paling panjang 3 bulan): --ongkos-dari / --ongkos-sampai / --ongkos-dist.
 - isi data lama: --isi-ulang 2026-01 [--ongkos-dist ...] (ongkos kirim dilacak mulai Januari 2026, ONGKOS_MULAI), per bulan untuk semua distributor bersamaan, dicatat di
   isi_ulang_ongkos.json; kalau terhenti jalankan lagi, yang sudah masuk dilewati.
@@ -93,7 +94,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.03.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.04.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -1597,15 +1598,24 @@ class Hasil:
 
 
 def kiriman_ongkos(hari: date, dists: list[str], mulai: date | None = None) -> list[dict]:
-    """Daftar job / laporan Ongkos Kirim. Bawaan: J073 bulan ini + 2 bulan sebelumnya (satu job, batas 3 bulan ERP) dan
-    ORDB019 bulan lalu + bulan ini. Isi ulang (mulai): J073 per 3 bulan dan ORDB019 per bulan sejak `mulai`."""
+    """Daftar job / laporan Ongkos Kirim. Bawaan: ORDB019 (+ J082, J078) bulan lalu + bulan ini. J073 TIDAK diminta lagi untuk
+    bulan berjalan: J073 harian (bagian J073, semua distributor) sudah mengisi tabel yang sama (sellout_j073) dan salinannya
+    disimpan di folder salinan. Yang masih diminta hanya salinan final bulan lalu / dua bulan lalu setelah bulannya tutup,
+    sekali saja (kalau belum ada salinan final). Isi ulang (mulai): J073 per 3 bulan dan ORDB019 per bulan sejak `mulai`."""
     hasil = []
     if mulai:
         mulai = max(mulai, ONGKOS_MULAI)
     for d in dists:
-        jendela = jendela_3bulan(mulai, hari) if mulai else [(max(awal_bulan(hari, 2), ONGKOS_MULAI), hari)]
+        if mulai:
+            jendela = jendela_3bulan(mulai, hari)
+        else:
+            # salinan final bulan yang sudah tutup (dua bulan lalu, bulan lalu) yang belum ada; digabung jadi satu job
+            perlu = [m for m in (awal_bulan(hari, 2), awal_bulan(hari, 1))
+                     if m >= ONGKOS_MULAI and not file_j073_lokal(d, m, awal_bulan(hari) - timedelta(days=1) if m == awal_bulan(hari, 1)
+                                                                   else awal_bulan(hari, 1) - timedelta(days=1), hari)]
+            jendela = [(perlu[0], awal_bulan(hari) - timedelta(days=1))] if perlu else []
         for a, b in jendela:
-            hasil.append({"jenis": "J073", "dist": d, "dari": a, "sampai": b, "kunci": f"J073|{d}|{a}|{b if mulai is None or b < awal_bulan(hari) else 'kini'}"})
+            hasil.append({"jenis": "J073", "dist": d, "dari": a, "sampai": b, "kunci": f"J073|{d}|{a}|{b if b < awal_bulan(hari) else 'kini'}"})
         bulan = []
         if mulai:
             m = mulai.replace(day=1)
@@ -1890,7 +1900,7 @@ def ambil_erp(pw, bagian: set[str], dari: date, sampai: date, daftar_bulan: list
             # ERP menolak J073 lebih dari 3 bulan (job tidak pernah muncul di View Job): rentang panjang dipecah per 3 bulan
             jendela = jendela_3bulan(dari, sampai)
             antre += [dict(bagian="J073", label=f"J073 {d}" + (f" {a:%b %Y}–{b:%b %Y}" if len(jendela) > 1 else ""), kode="J073", jenis="job",
-                           dist=d.upper(), kirim=(lambda d=d, a=a, b=b: kirim_j073(page, d, a, b)))
+                           dist=d.upper(), rentang=(a, b), kirim=(lambda d=d, a=a, b=b: kirim_j073(page, d, a, b)))
                       for d in j073_dist() if d.upper() not in dobel for a, b in jendela]
         for k in ongkos:
             if k["jenis"] == "J073":
@@ -1956,6 +1966,13 @@ def ambil_erp(pw, bagian: set[str], dari: date, sampai: date, daftar_bulan: list
                 return a
             else:
                 (h.j073 if a["bagian"] == "J073" else h.j028).append(tujuan)
+                if a["bagian"] == "J073" and a.get("rentang"):
+                    # salinan juga di folder salinan Ongkos kirim, supaya Ongkos kirim tidak mengunduh J073 yang sama lagi
+                    try:
+                        simpan_lokal(tujuan, {"jenis": "J073", "dist": a["dist"], "dari": a["rentang"][0], "sampai": a["rentang"][1],
+                                              "kunci": f"J073|{a['dist']}|{a['rentang'][0]}|kini"})
+                    except Exception as e:  # noqa: BLE001
+                        print(f"  salinan J073 {a['dist']} tidak tersimpan di folder salinan: {pesan(e)}")
             print(f"  terunduh: {tujuan.name}")
             return a
 
