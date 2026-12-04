@@ -28,9 +28,10 @@ WITH r AS (   -- baris produk semen per perjalanan, dengan qty (zak) dan ongkos 
   SELECT r.dist_code, r.periode, r.foad, r.do_no, r.qty,
          CAST(ROUND(r.ton * 1000 / r.qty, 0) AS int) AS kg, r.ton,
          t.zona, t.segmen, t.transporter, t.truk, t.jalur, t.status_transporter,
-         CASE WHEN tb.total_baris > 0 THEN r.total
+         -- baris semen bertotal 0 di perjalanan yang ongkosnya per baris: ongkosnya tidak diketahui, tidak dihitung
+         CASE WHEN tb.total_baris > 0 THEN CASE WHEN r.total > 0 THEN r.total END
               WHEN t.biaya > 0 THEN t.biaya * r.ton / NULLIF(ts.ton_semen + ISNULL(m.ton_non_semen, 0), 0) END AS biaya,
-         CASE WHEN tb.total_baris > 0 THEN N'per_baris' WHEN t.biaya > 0 THEN N'bagi_berat' END AS sumber
+         CASE WHEN tb.total_baris > 0 THEN CASE WHEN r.total > 0 THEN N'per_baris' END WHEN t.biaya > 0 THEN N'bagi_berat' END AS sumber
   FROM r
   JOIN sementrack.v_ongkos_trip t ON t.dist_code = r.dist_code AND t.periode = r.periode AND t.foad = r.foad
   JOIN ts ON ts.dist_code = r.dist_code AND ts.foad = r.foad
