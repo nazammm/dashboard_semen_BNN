@@ -30,6 +30,7 @@ const pages: Record<string, ComponentType> = {
   'logistik-toko': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="toko" /> }))),
   'logistik-biaya': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="biaya" /> }))),
   'logistik-harga': lazy(() => import('./pages/Lacak').then(m => ({ default: () => <m.default bagian="harga" /> }))),
+  'logistik-ongkosan-test': lazy(() => import('./pages/OngkosanTest')),
   'harga-produk': () => <Navigate to="/logistik-harga" replace />,
   'efektivitas': () => <Navigate to="/logistik-biaya?tab=efektivitas" replace />,
   'sell-out-bnn': lazy(() => import('./pages/SellOutBnn')),
