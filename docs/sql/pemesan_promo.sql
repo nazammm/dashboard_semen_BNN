@@ -33,41 +33,16 @@ where j.product_code ~ '^(CMT|RJW|CWC)[0-9]'
 group by 1, 2, 3, 5, 7, 8;
 
 drop view if exists sementrack.v_promo_j073_efek;
-create view sementrack.v_promo_j073_efek as
-with tm as (
-  select j.dist_code, j.customer_code, date_trunc('month', j.do_date)::date as bulan, sum(coalesce(j.product_qty, j.order_qty)) as zak,
-         max(case when nullif(btrim(j.promo_id), '') is not null then 1 else 0 end) as ada_promo
-  from sementrack.sellout_j073 j where j.product_code ~ '^(CMT|RJW|CWC)[0-9]' group by 1, 2, 3
-), pt as (
-  select j.dist_code, nullif(btrim(j.promo_id), '') as promo_id, j.customer_code, date_trunc('month', j.do_date)::date as bulan,
-         sum(coalesce(j.product_qty, j.order_qty)) as zak, sum(coalesce(j.bonus_qty, 0)) as zak_bonus, count(distinct j.do_no) as do_n,
-         sum(coalesce(j.net_amount, 0)) as nilai_bersih, sum(abs(coalesce(j.bonus_amount, 0))) as bonus_amount, sum(abs(coalesce(j.discount_amount, 0))) as discount_amount,
-         sum(abs(coalesce(j.cash_back_amount, 0))) as cash_back_amount, sum(abs(coalesce(j.promo_amount, 0))) as promo_amount, sum(greatest(abs(coalesce(j.promo_amount, 0)), abs(coalesce(j.bonus_amount, 0)) + abs(coalesce(j.discount_amount, 0)) + abs(coalesce(j.cash_back_amount, 0)))) as potongan
-  from sementrack.sellout_j073 j
-  where nullif(btrim(j.promo_id), '') is not null and j.product_code ~ '^(CMT|RJW|CWC)[0-9]' group by 1, 2, 3, 4
-), p as (select dist_code, promo_id, min(bulan) as bulan_awal, max(bulan) as bulan_akhir from pt group by 1, 2
-), banding as (
-  select t.dist_code, t.promo_id, t.customer_code, t.bulan_saat, t.zak_saat, count(*) as bulan_tanpa, sum(tm.zak) as zak_tanpa
-  from (select dist_code, promo_id, customer_code, count(*) as bulan_saat, sum(zak) as zak_saat from pt group by 1, 2, 3) t
-  join p on p.dist_code = t.dist_code and p.promo_id = t.promo_id
-  join tm on tm.dist_code = t.dist_code and tm.customer_code = t.customer_code and tm.ada_promo = 0
-         and tm.bulan between (p.bulan_awal - interval '3 month')::date and (p.bulan_akhir + interval '3 month')::date
-  group by 1, 2, 3, 4, 5
-), b as (
-  select dist_code, promo_id, count(*) as toko_banding, sum(bulan_saat) as bulan_saat, sum(zak_saat) as zak_saat, sum(bulan_tanpa) as bulan_tanpa, sum(zak_tanpa) as zak_tanpa
-  from banding group by 1, 2
-), agg as (
-  select p.dist_code, p.promo_id, p.bulan_awal, p.bulan_akhir, count(distinct pt.customer_code) as toko, sum(pt.do_n) as do_n, count(distinct pt.bulan) as bulan_promo,
-         sum(pt.zak) as zak, sum(pt.zak_bonus) as zak_bonus, sum(pt.nilai_bersih) as nilai_bersih, sum(pt.bonus_amount) as bonus_amount, sum(pt.discount_amount) as discount_amount,
-         sum(pt.cash_back_amount) as cash_back_amount, sum(pt.promo_amount) as promo_amount, sum(pt.potongan) as potongan
-  from p join pt on pt.dist_code = p.dist_code and pt.promo_id = p.promo_id group by 1, 2, 3, 4
-)
-select a.dist_code, a.promo_id, a.bulan_awal, a.bulan_akhir, a.toko::int, a.do_n::int, a.bulan_promo::int, round(a.zak, 3) as zak, round(a.zak_bonus, 3) as zak_bonus,
-       round(a.nilai_bersih, 2) as nilai_bersih, round(a.bonus_amount, 2) as bonus_amount, round(a.discount_amount, 2) as discount_amount,
-       round(a.cash_back_amount, 2) as cash_back_amount, round(a.promo_amount, 2) as promo_amount, round(a.potongan, 2) as potongan,
-       coalesce(b.toko_banding, 0)::int as toko_banding, b.bulan_saat::int, round(b.zak_saat / nullif(b.bulan_saat, 0), 3) as zak_per_bulan_saat,
-       b.bulan_tanpa::int, round(b.zak_tanpa / nullif(b.bulan_tanpa, 0), 3) as zak_per_bulan_tanpa
-from agg a left join b on b.dist_code = a.dist_code and b.promo_id = a.promo_id;
+create or replace view sementrack.v_promo_produk as
+select p.dist_code, date_trunc('month', p.do_date)::date as periode, coalesce(p.segmen, 'RETAIL') as segmen, p.jenis,
+       case when p.jenis = 'produk' then '' when p.jenis = 'pakai_voucher' then 'Pemakaian voucher' else coalesce(p.promo, '(tanpa nama)') end as promo,
+       max(p.promo_type) as promo_type, coalesce(p.product_code, '') as product_code, max(p.product_name) as product_name,
+       case when p.product_name ilike '%40%KG%' then 40 when p.product_name ilike '%50%KG%' then 50 end as kg,
+       count(distinct p.do_no)::int as do_n, count(distinct p.cust_code)::int as toko,
+       round(sum(coalesce(p.qty, 0)), 3) as zak, round(sum(p.ton), 3) as ton, round(sum(coalesce(p.nilai, 0)), 2) as biaya, round(sum(coalesce(p.net_amount, 0)), 2) as net
+from sementrack.promo_do p
+where p.ton > 0
+group by 1, 2, 3, 4, 5, 7, 9;
 
 create or replace view sementrack.v_wilayah_titik as
 with c as (
