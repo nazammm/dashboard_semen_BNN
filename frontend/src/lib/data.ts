@@ -173,7 +173,6 @@ export const DataSource = {
     apiGetAll('v_ongkos_zak', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}`)),
   /** Halaman Ongkosan test: tarif ERP ditimbang zak J073 (51_ongkosan_test.sql, cara Power BI lama). */
   ongkosanTest: () => getData('ongkosan:test', () => apiGetAll('v_ongkosan_test', '?select=*')),
-  ongkosanTruk: () => getData('ongkosan:truk', () => apiGetAll('v_ongkosan_truk', '?select=*')),
   ongkosKemasan: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:kemasan:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
     apiGetAll('v_ongkos_kemasan', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}&order=dist_code.asc,kemasan_kg.asc`)),
   /** Muatan truk semen + non-semen, biaya bagian semen (44_muatan.sql). */
