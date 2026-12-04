@@ -21,7 +21,7 @@ import { Card, ChartBox, EmptyBox, ErrorBox, FilterBar, Kpi, Select, TableWrap, 
    - produk        : baris produk DO yang dapat promo (zak di DO berpromo)
    v_promo_produk (48_pemesan_promo.sql): per bulan x distributor x program x produk, dengan kg per zak dari nama produk.
    v_promo_efek (25_efektivitas.sql): toko yang sama, ton per bulan saat dapat promo vs bulan beli tanpa promo itu (J073).
-   v_promo_j073_bulanan: total zak semen J073 per bulan, pembanding persentase.
+   J078 memuat semua DO (zak dan potongannya sama dengan J073, dicek 4 Des); zak_promo = zak yang dapat potongan / voucher.
 ============================================================================ */
 
 const n = (v: unknown) => (v == null || v === '' ? 0 : Number(v) || 0);
@@ -45,8 +45,8 @@ const MEREK: Record<string, string> = { STR: 'Tiga Roda', RJW: 'Rajawali', CWC: 
 
 export default function Promo() {
   const load = useAsync(async () => {
-    const [produk, efek, j073] = await Promise.all([DataSource.promoProduk(), DataSource.promoEfek().catch(() => [] as Row[]), DataSource.promoJ073Bulanan().catch(() => [] as Row[])]);
-    return { produk, efek, j073 };
+    const [produk, efek] = await Promise.all([DataSource.promoProduk(), DataSource.promoEfek().catch(() => [] as Row[])]);
+    return { produk, efek };
   }, []);
   const nama = useNamaDist();
   const [per, setPer] = useState('6');
@@ -88,22 +88,24 @@ export default function Promo() {
     const b = biayaRows.filter(r => lolos(r, ''));
     const pot = b.filter(r => r.jenis === 'potongan'), vou = b.filter(r => r.jenis === 'voucher');
     const sum = (xs: P[], k: string) => xs.reduce((a, r) => a + n(r[k]), 0);
-    // zak di DO berpromo (baris produk J078) dan total zak semen J073 pada periode & distributor yang sama
-    const zakDoPromo = sum(rows.filter(r => r.jenis === 'produk' && cocok(dist, r._d)), 'zak');
-    const zakJ073 = (load.data?.j073 || []).filter(r => tgl(r.periode) >= batas && cocok(dist, erpDasar(r.dist_code)) && cocok(semen, r.semen)
-      && (segmen === 'all' || String(r.segmen) === segmen)).reduce((a, r) => a + n(r.zak), 0);
+    // J078 memuat SEMUA DO (cocok dengan J073: zak dan potongan sama). Baris produk: zak semua DO, zak_promo = zak yang dapat potongan / voucher.
+    // Satu zak bisa dapat beberapa baris potongan (promo bertumpuk), jadi "per zak" dibagi zak_promo, bukan jumlah Qty Diskon.
+    const prod = rows.filter(r => r.jenis === 'produk' && cocok(dist, r._d));
+    const zakDoPromo = sum(prod, 'zak_promo'), zakSemua = sum(prod, 'zak');
+    const zakPromoProduk = new Map<string, number>();
+    prod.forEach(r => { const k = String(r.product_code || r.product_name); zakPromoProduk.set(k, (zakPromoProduk.get(k) || 0) + n(r.zak_promo)); });
     const bulan = new Map<string, { potongan: number; voucher: number; zak: number }>();
     b.forEach(r => { const k = tgl(r.periode).slice(0, 7), x = bulan.get(k) || { potongan: 0, voucher: 0, zak: 0 };
       if (r.jenis === 'potongan') { x.potongan += n(r.biaya); x.zak += n(r.zak); } else x.voucher += n(r.biaya); bulan.set(k, x); });
     // per produk (kemasan sebenarnya): potongan langsung per zak, voucher per zak produk yang dapat voucher
-    const produk = new Map<string, { nama: string; kg: number | null; zakPot: number; pot: number; zakVou: number; vou: number }>();
-    b.forEach(r => { const k = String(r.product_code || r.product_name), x = produk.get(k) || { nama: String(r.product_name || k), kg: r.kg == null ? null : n(r.kg), zakPot: 0, pot: 0, zakVou: 0, vou: 0 };
-      if (r.jenis === 'potongan') { x.zakPot += n(r.zak); x.pot += n(r.biaya); } else { x.zakVou += n(r.zak); x.vou += n(r.biaya); } produk.set(k, x); });
-    const kemasan = new Map<string, { zakPot: number; pot: number; zakVou: number; vou: number }>();
-    [...produk.values()].forEach(p => { const k = p.kg ? `Zak ${p.kg} kg` : 'Berat tidak diketahui', x = kemasan.get(k) || { zakPot: 0, pot: 0, zakVou: 0, vou: 0 };
-      x.zakPot += p.zakPot; x.pot += p.pot; x.zakVou += p.zakVou; x.vou += p.vou; kemasan.set(k, x); });
+    const produk = new Map<string, { nama: string; kg: number | null; zak: number; pot: number; vou: number }>();
+    b.forEach(r => { const k = String(r.product_code || r.product_name), x = produk.get(k) || { nama: String(r.product_name || k), kg: r.kg == null ? null : n(r.kg), zak: zakPromoProduk.get(k) || 0, pot: 0, vou: 0 };
+      if (r.jenis === 'potongan') x.pot += n(r.biaya); else x.vou += n(r.biaya); produk.set(k, x); });
+    const kemasan = new Map<string, { zak: number; pot: number; vou: number }>();
+    [...produk.values()].forEach(p => { const k = p.kg ? `Zak ${p.kg} kg` : 'Berat tidak diketahui', x = kemasan.get(k) || { zak: 0, pot: 0, vou: 0 };
+      x.zak += p.zak; x.pot += p.pot; x.vou += p.vou; kemasan.set(k, x); });
     const pakaiVoucher = sum(rows.filter(r => r.jenis === 'pakai_voucher' && cocok(dist, r._d)), 'biaya');
-    return { pot: sum(pot, 'biaya'), zakPot: sum(pot, 'zak'), vou: sum(vou, 'biaya'), vouN: vou.reduce((a, r) => a + n(r.do_n), 0), zakDoPromo, zakJ073, pakaiVoucher,
+    return { pot: sum(pot, 'biaya'), zakPot: sum(pot, 'zak'), vou: sum(vou, 'biaya'), vouN: vou.reduce((a, r) => a + n(r.do_n), 0), zakDoPromo, zakSemua, pakaiVoucher,
       bulan: [...bulan.entries()].sort((a, c) => a[0].localeCompare(c[0])), produk: [...produk.values()].sort((a, c) => (c.pot + c.vou) - (a.pot + a.vou)),
       kemasan: [...kemasan.entries()].sort((a, c) => a[0].localeCompare(c[0])), program: new Set(b.map(r => `${r.jenis}|${r.promo}`)).size };
   }, [biayaRows, rows, dist, kel, promo, jenis, load.data, batas, semen, segmen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -194,10 +196,10 @@ export default function Promo() {
         <>
           <div className="grid-kpi min-[1180px]:grid-cols-5">
             <Kpi title="Biaya promo" value={fmtIDRCompact(total)} delta={`${fmt(v.program)} program · potongan ${fmtIDRCompact(v.pot)} + voucher ${fmtIDRCompact(v.vou)}`} />
-            <Kpi title="Potongan langsung per zak" value={v.zakPot > 0 ? fmtIDR(v.pot / v.zakPot) : '–'} delta={`${fmt(v.zakPot)} zak dapat potongan`} />
+            <Kpi title="Biaya promo per zak" value={v.zakDoPromo > 0 ? fmtIDR(total / v.zakDoPromo) : '–'} delta={v.zakDoPromo > 0 ? `potongan ${fmtIDR(v.pot / v.zakDoPromo)} + voucher ${fmtIDR(v.vou / v.zakDoPromo)} per zak yang dapat promo` : '–'} />
             <Kpi title="Cash back voucher" value={fmtIDRCompact(v.vou)} delta={`${fmt(v.vouN)} DO dapat voucher`} />
-            <Kpi title="Zak di DO berpromo" value={fmt(v.zakDoPromo)} unit="zak"
-              delta={v.zakJ073 > 0 ? `${fmt(Math.min(100, v.zakDoPromo / v.zakJ073 * 100), 1)}% dari ${fmt(v.zakJ073)} zak semen (J073)` : 'pembanding J073 belum ada'} />
+            <Kpi title="Zak yang dapat promo" value={fmt(v.zakDoPromo)} unit="zak"
+              delta={v.zakSemua > 0 ? `${fmt(v.zakDoPromo / v.zakSemua * 100, 1)}% dari ${fmt(v.zakSemua)} zak semen terkirim` : '–'} />
             <Kpi title="Efektif / tidak menambah" value={`${fmt(program.filter(p => p.vonis === 'efektif').length)} / ${fmt(program.filter(p => p.vonis === 'kurangi').length)}`}
               delta={`dari ${fmt(program.length)} program · ${fmt(program.filter(p => p.vonis === 'kurang').length)} datanya belum cukup`} />
           </div>
@@ -288,24 +290,24 @@ export default function Promo() {
             </Card>
             <Card title="Per kemasan dan produk">
               <table className="tbl-dense !min-w-0">
-                <thead><tr><th>Produk</th><th className="num">Zak dapat potongan</th><th className="num">Potongan /zak</th><th className="num">Voucher /zak</th></tr></thead>
+                <thead><tr><th>Produk</th><th className="num">Zak dapat promo</th><th className="num">Potongan /zak</th><th className="num">Voucher /zak</th></tr></thead>
                 <tbody>
                   {v.kemasan.map(([k, x]) => (
                     <tr key={k} className="bg-[#f3f7f5]">
-                      <td className="font-semibold">{k}</td><td className="num font-mono font-semibold">{fmt(x.zakPot)}</td>
-                      <td className="num font-mono font-semibold">{x.zakPot > 0 ? fmt(x.pot / x.zakPot) : '–'}</td>
-                      <td className="num font-mono font-semibold">{x.zakVou > 0 ? fmt(x.vou / x.zakVou) : '–'}</td>
+                      <td className="font-semibold">{k}</td><td className="num font-mono font-semibold">{fmt(x.zak)}</td>
+                      <td className="num font-mono font-semibold">{x.zak > 0 ? fmt(x.pot / x.zak) : '–'}</td>
+                      <td className="num font-mono font-semibold">{x.zak > 0 ? fmt(x.vou / x.zak) : '–'}</td>
                     </tr>
                   ))}
                   {v.produk.map(p => (
                     <tr key={p.nama}>
-                      <td className="!pl-6 text-[12.5px] text-soft">{p.nama}</td><td className="num font-mono">{fmt(p.zakPot)}</td>
-                      <td className="num font-mono">{p.zakPot > 0 ? fmt(p.pot / p.zakPot) : '–'}</td><td className="num font-mono">{p.zakVou > 0 ? fmt(p.vou / p.zakVou) : '–'}</td>
+                      <td className="!pl-6 text-[12.5px] text-soft">{p.nama}</td><td className="num font-mono">{fmt(p.zak)}</td>
+                      <td className="num font-mono">{p.zak > 0 ? fmt(p.pot / p.zak) : '–'}</td><td className="num font-mono">{p.zak > 0 ? fmt(p.vou / p.zak) : '–'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <p className="text-faint text-[12px] mt-2">Per zak sungguhan per produk: potongan = Total Diskon ÷ Qty Diskon; voucher = nilai voucher ÷ zak produk yang dapat voucher. Zak 40 kg dan 50 kg dihitung terpisah.</p>
+              <p className="text-faint text-[12px] mt-2">Per zak = total potongan (atau voucher) produk itu ÷ zak produk itu yang dapat promo. Satu zak bisa dapat beberapa potongan sekaligus, jadi tidak dibagi Qty Diskon. Zak 40 kg dan 50 kg terpisah.</p>
             </Card>
           </div>
 
