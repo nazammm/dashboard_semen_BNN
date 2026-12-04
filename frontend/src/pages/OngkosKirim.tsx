@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChartConfiguration } from 'chart.js';
 import { DataSource } from '../lib/data';
-import { useAsync, useDocTitle, useSort } from '../lib/hooks';
+import { useAsync, useBersama, useDocTitle, useSort } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { COLORS, fmt, fmtIDR, fmtIDRCompact } from '../lib/format';
 import { MONTHS_FULL, fmtDate } from '../lib/dates';
@@ -34,11 +34,19 @@ const n = (v: unknown) => Number(v || 0);
 const fmtTon = (t: number) => fmt(t, t > 0 && t < 10 ? 1 : 0);
 const perTon = (rp: number, ton: number) => (ton > 0 ? rp / ton : null);
 const fmtRpTon = (v: number | null) => (v == null ? '–' : fmt(v));
-/* Satuan tampilan. Ongkos truk dihitung per muatan (ton), jadi per zak = per ton x berat zak:
-   zak 50 kg = 1/20 ton, zak 40 kg = 1/25 ton. Zak 40 kg ongkosnya 80% zak 50 kg (truk membawa ton, bukan zak). */
-type Satuan = { f: number; lbl: string; kata: string };
-// Semua tabel per ton; per zak dihitung sungguhan per kemasan (40 kg / 50 kg) di bagian 'Per kemasan', bukan ton x 0,04 / 0,05.
-const satuanOf = (_s: string): Satuan => ({ f: 1, lbl: '/ton', kata: 'per ton' });
+/* Satuan tampilan: per zak 40 kg, per zak 50 kg, atau per ton.
+   - Bayar truk: truk dibayar per perjalanan, dan 36_ongkos_kemasan.sql membagi biaya itu ke tiap zak menurut beratnya,
+     jadi bayar truk per zak = (bayar truk per kg) x berat zak sebenarnya (40 / 50 kg dari produk J073).
+   - Ongkir dibayar toko: tarif ERP per zak, tidak selalu sebanding berat. Di mode zak angkanya diambil sungguhan dari
+     harga kirim per baris DO per kemasan (v_ongkos_kemasan), bukan per ton dikali berat. Tidak ada datanya = '–'. */
+type Satuan = { f: number; lbl: string; kata: string; kg: number | null };
+const SATUAN_OPTS = [{ value: 'zak40', label: 'Per zak 40 kg' }, { value: 'zak50', label: 'Per zak 50 kg' }, { value: 'ton', label: 'Per ton' }];
+const satuanOf = (s: string): Satuan => (s === 'zak40' ? { f: 0.04, lbl: '/zak', kata: 'per zak 40 kg', kg: 40 }
+  : s === 'zak50' ? { f: 0.05, lbl: '/zak', kata: 'per zak 50 kg', kg: 50 } : { f: 1, lbl: '/ton', kata: 'per ton', kg: null });
+type Kem = { zak: number; biaya: number; tagih: number; zakTagih: number };
+const kemBaru = (): Kem => ({ zak: 0, biaya: 0, tagih: 0, zakTagih: 0 });
+const tambahKem = (x: Kem, r: Row) => { x.zak += n(r.zak); x.biaya += n(r.biaya); x.tagih += n(r.tagih); x.zakTagih += n(r.zak_tagih); };
+const tagihZak = (x?: Kem) => (x && x.zakTagih >= 1 ? x.tagih / x.zakTagih : null);
 const SEGMEN_OPTS = [{ value: 'all', label: 'Retail + proyek' }, { value: 'RETAIL', label: 'Retail' }, { value: 'PROJECT', label: 'Proyek' }];
 /** Margin = ongkir dibayar toko − bayar truk. Plus = untung (hijau), minus = rugi / ditanggung distributor (merah). */
 const judulMargin = (v: number) => (v > 0 ? 'Untung: ongkir dari toko lebih besar dari bayar truk' : v < 0 ? 'Rugi: bayar truk lebih besar dari ongkir dari toko, selisihnya ditanggung distributor' : undefined);
@@ -114,7 +122,7 @@ function Body({ info }: { info: Row[] }) {
   const [tipe, setTipe] = useState('all');
   const [trans, setTrans] = useState('all');
   const [zonaBuka, setZonaBuka] = useState<Set<string>>(() => new Set());
-  const satuan = 'ton';
+  const [satuan, setSatuan] = useBersama('ongkos-satuan', 'zak40');
   const [segmen, setSegmen] = useState('all');
   const [jalur, setJalur] = useState('all');
   const S = satuanOf(satuan);
@@ -159,6 +167,17 @@ function Body({ info }: { info: Row[] }) {
   const tipes = useMemo(() => [...new Set((data?.dos || []).map(d => d.tipe))].sort((a, b) => (a === '?' ? 1 : b === '?' ? -1 : a.localeCompare(b))), [data]);
   const transOk = trans === 'all' || transporters.includes(trans) ? trans : 'all';
   const tipeOk = tipe === 'all' || tipes.includes(tipe) ? tipe : 'all';
+  /* per zak sungguhan per kemasan (v_ongkos_kemasan): total, per zona, per tipe kirim untuk berat zak terpilih */
+  const kem = useMemo(() => {
+    const rows = (load.data?.kemasan || []).filter(r => (tipeOk === 'all' || String(r.tipe_kirim) === tipeOk) && Number(r.kemasan_kg) === S.kg);
+    const total = kemBaru(), zona = new Map<string, Kem>(), tipe = new Map<string, Kem>();
+    rows.forEach(r => {
+      tambahKem(total, r);
+      const z = judul(r.zona) || 'Tanpa zona'; if (!zona.has(z)) zona.set(z, kemBaru()); tambahKem(zona.get(z)!, r);
+      const t = String(r.tipe_kirim || '?'); if (!tipe.has(t)) tipe.set(t, kemBaru()); tambahKem(tipe.get(t)!, r);
+    });
+    return { total, zona, tipe, ada: !!load.data?.kemasan };
+  }, [load.data, tipeOk, S.kg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const adaRekap = useMemo(() => !!data?.trips.some(t => t.jalur), [data]);
   const jalurOk = adaRekap ? jalur : 'all';
@@ -231,6 +250,7 @@ function Body({ info }: { info: Row[] }) {
           <Select label="Segmen" value={segmen} onChange={e => setSegmen(e.target.value)} style={{ minWidth: 140 }} options={SEGMEN_OPTS} />
           {adaRekap && <Select label="Jalur" value={jalurOk} onChange={e => setJalur(e.target.value)} style={{ minWidth: 160 }} options={JALUR_OPTS} />}
         </>}>
+        <Select label="Satuan" value={satuan} onChange={e => setSatuan(e.target.value)} style={{ minWidth: 140 }} options={SATUAN_OPTS} />
         <Select label="Periode kirim" value={bulanOk} onChange={e => setBulan(e.target.value)} style={{ minWidth: 160 }}
           options={[...periodes.map(p => ({ value: p, label: bulanLabel(p) })), ...(periodes.length >= 3 ? [{ value: '3', label: '3 bulan terakhir' }] : [])]} />
         <Select label="Distributor" value={dist} onChange={e => { setDist(e.target.value); setTrans('all'); }} style={{ minWidth: 170 }}
@@ -254,15 +274,22 @@ function Body({ info }: { info: Row[] }) {
               delta={v.tonLengkap ? <>{fmtIDR((v.realTon ?? 0) * S.f)} {S.kata} · {fmt(v.tripBerbiaya)} perjalanan</> : 'belum ada biaya di ORDB019'} />
             <Kpi title="Ongkos terhadap omzet" value={fmtPct(v.pctOmzet)}
               delta={v.omzetDasar ? <>dari omzet muatan {fmtIDRCompact(v.omzetDasar)}</> : v.tonLengkap ? 'omzet DO belum ada di J073' : 'belum ada biaya di ORDB019'} />
+            {S.kg ? (
+              <Kpi title={`Ongkir dibayar toko, zak ${S.kg} kg`} value={tagihZak(kem.total) == null ? '–' : fmtIDR(tagihZak(kem.total)!)} unit={tagihZak(kem.total) == null ? undefined : '/zak'}
+                delta={tagihZak(kem.total) != null && v.satuZak.truk != null
+                  ? <span>bayar truk {fmtIDR(v.satuZak.truk * S.f)}/zak · margin <MarginSatuan v={tagihZak(kem.total)! - v.satuZak.truk * S.f} />/zak · {fmt(kem.total.zakTagih)} zak</span>
+                  : kem.ada ? `belum ada DO zak ${S.kg} kg dengan ongkir pada filter ini` : 'jalankan 36_ongkos_kemasan.sql'} />
+            ) : (
             <Kpi title="Ongkir dibayar toko" value={v.tagihTon == null ? '–' : fmtIDR(v.tagihTon * S.f)} unit={v.tagihTon == null ? undefined : S.lbl}>
               <Tutup pct={v.tertutup} adaTagih={v.tagihTon != null} />
             </Kpi>
+            )}
             <Kpi title="Margin ongkos" value={v.doTagih ? <Margin v={v.tanggung} compact /> : '–'}
-              delta={v.doTagih ? <>{fmtIDR((v.tanggungTon ?? 0) * S.f)} {S.kata} · {v.tanggung > 0 ? 'untung' : v.tanggung < 0 ? 'rugi, ditanggung distributor' : 'impas'} · {fmt(v.doTagih)} DO</> : v.tonLengkap ? 'butuh J073 dengan kolom pengiriman' : 'belum ada biaya di ORDB019'} />
+              delta={v.doTagih ? <>{S.kg ? (tagihZak(kem.total) != null && v.satuZak.truk != null ? fmtIDR(tagihZak(kem.total)! - v.satuZak.truk * S.f) : '–') : fmtIDR((v.tanggungTon ?? 0) * S.f)} {S.kata} · {v.tanggung > 0 ? 'untung' : v.tanggung < 0 ? 'rugi, ditanggung distributor' : 'impas'} · {fmt(v.doTagih)} DO</> : v.tonLengkap ? 'butuh J073 dengan kolom pengiriman' : 'belum ada biaya di ORDB019'} />
           </div>
 
-          <div className="mt-4"><SatuZak v={v} S={S} /></div>
-          {load.data?.kemasan && <PerKemasan rows={load.data.kemasan} tipe={tipeOk} />}
+          {!S.kg && <div className="mt-4"><SatuZak v={v} S={S} /></div>}
+          {load.data?.kemasan && <PerKemasan rows={load.data.kemasan} tipe={tipeOk} trukTon={v.satuZak.truk} />}
 
           <Tren info={infoScope} S={S} />
           <WaktuKirim v={v} />
@@ -279,7 +306,10 @@ function Body({ info }: { info: Row[] }) {
                 <span className="inline-flex items-center gap-1.5"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: COLORS.blue }} />Bayar truk</span>
                 <span className="inline-flex items-center gap-1.5"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: COLORS.sub }} />Ongkir dibayar toko</span>
               </div>
-              <TipeBars rows={v.tipe} f={S.f} />
+              <TipeBars rows={S.kg ? v.tipe.filter(r => r.ton > 0 && tagihZak(kem.tipe.get(r.tipe)) != null).map(r => {
+                // bayar truk per zak dari DO yang sama (per kg x berat zak), ongkir dibayar toko per zak sungguhan dari kemasan itu
+                const z = kem.tipe.get(r.tipe)!; return { tipe: r.tipe, ton: z.zakTagih, biaya: r.biaya / r.ton * S.f * z.zakTagih, tagih: z.tagih };
+              }) : v.tipe} f={S.kg ? 1 : S.f} unit={S.kg ? `zak ${S.kg} kg` : 'ton'} />
             </Card>
             {dist !== 'all' && <Card title={`Bayar truk ${S.kata} menurut transporter`}>
               <p className="text-faint text-[12px] -mt-1 mb-3">DO yang biayanya lengkap. Ada biaya = perjalanan yang sudah ada ongkosnya di ORDB019.</p>
@@ -318,8 +348,17 @@ function Body({ info }: { info: Row[] }) {
                     return <>
                       <td className="num font-mono">{fmtTon(x.ton)}</td>
                       <td className={cx('num font-mono', mahal && 'text-red font-semibold')} title={mahal ? 'Lebih dari 10% di atas rata-rata zona ini' : undefined}>{rp(rt)}</td>
+                      {S.kg ? (() => {
+                        // ongkir dibayar toko per zak sungguhan untuk zona ini (sama untuk semua transporter di zona itu)
+                        const tz = tagihZak(kem.zona.get(z.nama));
+                        return <>
+                          <td className="num font-mono">{tz == null ? '–' : fmt(tz)}</td>
+                          <td className="num font-mono">{tz == null || rt == null ? '–' : <MarginSatuan v={tz - rt * S.f} />}</td>
+                        </>;
+                      })() : <>
                       <td className="num font-mono">{x.tonTagih ? rp(perTon(x.tagih, x.tonTagih)) : '–'}</td>
                       <td className="num font-mono">{x.tonTagih ? <MarginSatuan v={(perTon(x.tanggung, x.tonTagih) ?? 0) * S.f} /> : '–'}</td>
+                      </>}
                       <td className="num font-mono">{x.tonTagih ? <Margin v={x.tanggung} /> : '–'}</td>
                       <td className="num font-mono">{x.omzet ? fmtPct(x.biayaOmzet / x.omzet) : '–'}</td>
                     </>;
@@ -395,7 +434,7 @@ function Body({ info }: { info: Row[] }) {
             Truk toko (Eks. Toko) memang tanpa biaya; armada sendiri (mis. LAM) biayanya di luar ERP dan tidak dihitung.
             Kalau rekap logistik distributor sudah diunggah: perjalanan (FOAD) yang di ORDB019 biayanya 0 atau bulannya belum diunduh memakai Jml Harga rekap (baris semen; kalau 0, semua baris FOAD itu),
             dibagi ke DO menurut ton; biaya ORDB019 tetap didahulukan. Jalur dan waktu kirim juga dari rekap.
-            Margin = ongkir dibayar toko − bayar truk, dari DO yang sama: plus (hijau) = untung, minus (merah) = rugi / ditanggung distributor. Per zak = per ton x berat zak (50 kg = 1/20 ton, 40 kg = 1/25 ton).
+            Margin = ongkir dibayar toko − bayar truk, dari DO yang sama: plus (hijau) = untung, minus (merah) = rugi / ditanggung distributor. Per zak: bayar truk = per kg x berat zak; ongkir dibayar toko dan margin dari harga kirim per baris DO untuk kemasan itu.
           </p>
         </div>
       )}
@@ -810,7 +849,7 @@ function CaraBaca() {
           <li><b>Margin</b> = ongkir dibayar toko − bayar truk = 1.400 − 2.960 = <b className="text-red">−1.560</b> per zak: rugi, selisihnya ditanggung distributor.
             Kalau toko membayar ongkir 3.400 dan truk 2.974, margin <b className="text-green">+426</b>: untung.</li>
         </ul>
-        <p className="mt-1.5">Per zak = per ton x berat zak (50 kg = 1/20 ton, 40 kg = 1/25 ton), karena truk dibayar per muatan. Angkutan dari pelabuhan / terminal ke gudang distributor
+        <p className="mt-1.5">Bayar truk per zak = bayar truk per kg x berat zak (40 / 50 kg), karena truk dibayar per muatan. Ongkir dibayar toko per zak diambil dari harga kirim per baris DO per kemasan. Angkutan dari pelabuhan / terminal ke gudang distributor
           (baris ORDB019 tanpa No DO) ditampilkan terpisah dan tidak ikut dihitung.</p>
       </div>
     </details>
@@ -819,7 +858,7 @@ function CaraBaca() {
 
 /** Kartu "satu zak": harga ambil sendiri + ongkir dibayar toko, dibanding bayar ke truk. */
 /** Per kemasan sebenarnya: zak 40 kg dan 50 kg punya ongkir per zak sendiri (dari harga kirim per baris DO). */
-function PerKemasan({ rows, tipe }: { rows: Row[]; tipe: string }) {
+function PerKemasan({ rows, tipe, trukTon }: { rows: Row[]; tipe: string; trukTon: number | null }) {
   const per = new Map<number, { zak: number; ton: number; biaya: number; tagih: number; zakTagih: number; zakRinci: number; dos: number }>();
   rows.filter(r => tipe === 'all' || String(r.tipe_kirim) === tipe).forEach(r => {
     const kg = Number(r.kemasan_kg);
@@ -840,7 +879,8 @@ function PerKemasan({ rows, tipe }: { rows: Row[]; tipe: string }) {
           </tr></thead>
           <tbody>
             {baris.map(([kg, x]) => {
-              const tagih = x.zakTagih > 0 ? x.tagih / x.zakTagih : null, truk = x.zak > 0 ? x.biaya / x.zak : null;
+              // bayar truk per zak: dari DO yang biayanya lengkap (sama dengan kartu di atas), per kg x berat zak
+              const tagih = x.zakTagih > 0 ? x.tagih / x.zakTagih : null, truk = trukTon != null ? trukTon * kg / 1000 : null;
               const m = tagih != null && truk != null ? tagih - truk : null;
               return (
                 <tr key={kg}>
@@ -857,7 +897,7 @@ function PerKemasan({ rows, tipe }: { rows: Row[]; tipe: string }) {
           </tbody>
         </table>
       </div>
-      <p className="text-faint text-[12px] mt-2">Ongkir dibayar toko: harga kirim per zak di baris DO (J073); DO tanpa rincian memakai ongkir DO dibagi menurut berat. Bayar truk dibayar per perjalanan (ORDB019), jadi dibagi ke tiap zak menurut beratnya.</p>
+      <p className="text-faint text-[12px] mt-2">Ongkir dibayar toko: harga kirim per zak di baris DO (J073); DO tanpa rincian memakai ongkir DO dibagi menurut berat. Bayar truk dibayar per perjalanan (ORDB019): per kg dari DO yang biayanya lengkap, dikali berat zak.</p>
     </section>
   );
 }
@@ -992,7 +1032,7 @@ function BarList({ rows, sideTitle }: { rows: { key: string; label: string; sub:
   );
 }
 
-function TipeBars({ rows, f }: { rows: Hasil['tipe']; f: number }) {
+function TipeBars({ rows, f, unit = 'ton' }: { rows: Hasil['tipe']; f: number; unit?: string }) {
   if (!rows.length) return <p className="text-faint text-[13px]">Butuh J073 dengan kolom pengiriman untuk DO pada periode ini.</p>;
   const max = Math.max(...rows.map(r => Math.max(r.biaya, r.tagih) / r.ton * f));
   return (
@@ -1001,7 +1041,7 @@ function TipeBars({ rows, f }: { rows: Hasil['tipe']; f: number }) {
         const real = r.biaya / r.ton * f, tg = r.tagih / r.ton * f;
         return (
           <li key={r.tipe}>
-            <div className="text-[13px] text-ink mb-1">{tipeLabel(r.tipe)} <span className="text-faint text-[11.5px]">· {fmtTon(r.ton)} ton</span></div>
+            <div className="text-[13px] text-ink mb-1">{tipeLabel(r.tipe)} <span className="text-faint text-[11.5px]">· {unit === 'ton' ? fmtTon(r.ton) : fmt(r.ton)} {unit}</span></div>
             {[[real, COLORS.blue, 'Bayar truk'], [tg, COLORS.sub, 'Dibayar toko']].map(([val, c, l]) => (
               <div key={String(l)} className="flex items-center gap-2 mb-0.5">
                 <div className="h-2.5 rounded-sm" style={{ width: `${Math.max(Number(val) > 0 ? 2 : 0, (Number(val) / max) * 80)}%`, background: String(c) }} aria-hidden="true" />
@@ -1038,7 +1078,8 @@ function Tren({ info, S }: { info: Row[]; S: Satuan }) {
   }, [info, S.f]);
   if (t.keys.length < 2) return null;
   const labels = t.keys.map(k => `${MONTHS_FULL[Number(k.slice(5))].slice(0, 3)} ${k.slice(2, 4)}`);
-  const duaGaris = t.adaLengkap && t.tagih.some(x => x != null);
+  // mode zak: ongkir dibayar toko per bulan tidak dari rincian per kemasan, jadi hanya garis bayar truk
+  const duaGaris = !S.kg && t.adaLengkap && t.tagih.some(x => x != null);
   const ds: any[] = [{ label: 'Bayar truk', data: t.rp, borderColor: COLORS.accent, backgroundColor: t.cov.map(c => (c < 0.8 ? '#fff' : COLORS.accent)),
     pointBorderColor: COLORS.accent, pointRadius: 3.5, borderWidth: 2.2, tension: 0.25, spanGaps: true }];
   if (duaGaris) ds.push({ label: 'Ongkir dibayar toko', data: t.tagih, borderColor: COLORS.green, backgroundColor: COLORS.green, pointRadius: 3, borderWidth: 2, borderDash: [5, 4], tension: 0.25, spanGaps: true });

@@ -18,7 +18,9 @@ import Stock, { KapalBagian } from './Stock';
 import OutstandingDo from './OutstandingDo';
 import OsDoToko from './OsDoToko';
 import RencanaKirim from './RencanaKirim';
-import RekapDo from './RekapDo';
+import RekapVendor from './RekapVendor';
+import Promo from './Promo';
+import SimulasiKirim from './SimulasiKirim';
 import OngkosKirim from './OngkosKirim';
 import Efektivitas from './Efektivitas';
 import HargaProduk from './HargaProduk';
@@ -194,26 +196,28 @@ const CONTOH: [string, string][] = [
 const TAB = [
   { id: 'ringkasan', label: 'Semua stok', izin: 'lacak', bagian: 'ringkasan' },
   { id: 'darat', label: 'Darat', izin: 'lacak', bagian: 'darat' },
-  { id: 'rekapdo', label: 'Rekap DO (admin)', izin: 'outstanding-do', bagian: 'pabrik' },
+  // Rekap DO admin tidak ditampilkan lagi (OS DO TIRO = data resmi); datanya tetap dipakai untuk nama subdist yang memesan lewat akun 4401
   { id: 'pabrik', label: 'Order di TIRO (OS DO)', izin: 'outstanding-do', bagian: 'pabrik' },
   { id: 'kapal', label: 'Kapal', izin: 'lacak', bagian: 'kapal' },
   { id: 'stok', label: 'Stok gudang', izin: 'lacak', bagian: 'stok' },
-  { id: 'toko', label: 'Pesanan toko', izin: 'os-do-toko', bagian: 'toko' },
+  { id: 'vendor', label: 'Rekap vendor', izin: 'lacak', bagian: 'toko' },
   { id: 'rencana', label: 'Rencana kirim', izin: 'lacak', bagian: 'toko' },
-  { id: 'vendor', label: 'Vendor angkutan', izin: 'lacak', bagian: 'toko' },
+  { id: 'toko', label: 'Pesanan toko', izin: 'os-do-toko', bagian: 'toko' },
   { id: 'ongkos', label: 'Ongkos kirim', izin: 'ongkos-kirim', bagian: 'biaya' },
   { id: 'efektivitas', label: 'Efektivitas', izin: 'efektivitas', bagian: 'biaya' },
-  { id: 'harga', label: 'Harga produk', izin: 'harga-produk', bagian: 'biaya' },
+  { id: 'harga', label: 'Harga produk', izin: 'harga-produk', bagian: 'harga' },
+  { id: 'promo', label: 'Promo', izin: 'harga-produk', bagian: 'harga' },
 ] as const;
-type Bagian = 'ringkasan' | 'pabrik' | 'kapal' | 'darat' | 'stok' | 'toko' | 'biaya';
+type Bagian = 'ringkasan' | 'pabrik' | 'kapal' | 'darat' | 'stok' | 'toko' | 'biaya' | 'harga';
 const JUDUL: Record<Bagian, [string, string]> = {
   ringkasan: ['Semua Stok', 'Semen milik distributor sekarang ada di mana: di gudang, di kapal, dan di truk menuju gudang, ditambah order yang siap dikirim pabrik.'],
   darat: ['Darat', 'Truk dari pabrik / terminal yang sedang menuju gudang distributor.'],
-  pabrik: ['Order ke Pabrik', 'Rekap DO admin BNN dicocokkan ke TIRO (verifikasi, ditolak, terkirim) dan ERP.'],
+  pabrik: ['Order ke Pabrik', 'Order resmi di TIRO (OS DO): siapa yang memesan, sudah diverifikasi, terkirim, atau ditolak.'],
   kapal: ['Kapal', 'Kapal yang sedang muat, berlayar, dan bongkar, serta riwayat pelayaran.'],
   stok: ['Stok Gudang', 'Stok per gudang dan cukup untuk berapa hari.'],
-  toko: ['Kirim ke Toko', 'DO toko yang belum dikirim, rencana truk dan rute, kinerja vendor angkutan.'],
-  biaya: ['Biaya & Harga', 'Ongkos kirim, efektivitas angkutan per zona dan kecamatan, harga produk.'],
+  toko: ['Vendor', 'Vendor angkutan darat dan kapal: siapa yang tersedia di tiap kecamatan / zona, simulasi rencana kirim, dan DO toko yang belum dikirim.'],
+  biaya: ['Ongkos Kirim', 'Bayar truk dibanding ongkir yang dibayar toko, per zak 40 kg / 50 kg atau per ton, dan efektivitas angkutan.'],
+  harga: ['Harga & Promo', 'Harga produk per gudang dan zona, dan hasil program promo ke toko dari J073.'],
 };
 type TabId = typeof TAB[number]['id'];
 const kode = (s: unknown) => String(s ?? '').split(' - ')[0].trim();
@@ -542,75 +546,6 @@ function RiwayatKapal({ cocok }: { cocok: (r: Row) => boolean }) {
   );
 }
 
-function TabVendor() {
-  const load = useAsync(() => DataSource.vendorRapor(), []);
-  const periode = useMemo(() => [...new Set((load.data || []).map(r => tgl(r.periode).slice(0, 7)))].sort().reverse(), [load.data]);
-  const [bulan, setBulan] = useState('3');
-  const [dist, setDist] = useState('all');
-  const v = useMemo(() => {
-    if (!load.data) return null;
-    const pilih = bulan === '1' || bulan === '3' ? new Set(periode.slice(0, Number(bulan))) : new Set([bulan]);
-    type V = { nama: string; dist: Set<string>; status: string; trip: number; truk: number; ton: number; biaya: number; tonB: number; tonIsi: number; kap: number; kurang: number; tonEst: number; telat: number; hxt: number; tonW: number };
-    const per = new Map<string, V>();
-    load.data.filter(r => pilih.has(tgl(r.periode).slice(0, 7)) && (dist === 'all' || r.dist_code === dist)).forEach(r => {
-      const k = String(r.transporter);
-      const x = per.get(k) || { nama: k, dist: new Set<string>(), status: String(r.status_transporter ?? ''), trip: 0, truk: 0, ton: 0, biaya: 0, tonB: 0, tonIsi: 0, kap: 0, kurang: 0, tonEst: 0, telat: 0, hxt: 0, tonW: 0 };
-      x.dist.add(String(r.dist_code)); x.trip += n(r.trip); x.truk = Math.max(x.truk, n(r.truk)); x.ton += n(r.ton); x.biaya += n(r.biaya); x.tonB += n(r.ton_berbiaya);
-      x.tonIsi += n(r.ton_isi); x.kap += n(r.kapasitas); x.kurang += n(r.trip_kurang_isi); x.tonEst += n(r.ton_est); x.telat += n(r.ton_telat); x.hxt += n(r.hari_x_ton); x.tonW += n(r.ton_waktu);
-      per.set(k, x);
-    });
-    return [...per.values()].sort((a, b) => b.ton - a.ton);
-  }, [load.data, bulan, dist, periode]);
-  const dists = useMemo(() => [...new Set((load.data || []).map(r => String(r.dist_code)))].sort(), [load.data]);
-  if (load.error) return <ErrorBox error={load.error} />;
-  if (!v) return <div className="h-[300px] skel rounded-md" />;
-  const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : null);
-  return (
-    <div className="card overflow-x-auto">
-      <div className="flex flex-wrap items-end gap-3 mb-3">
-        <h2 className="text-[15px] font-semibold mr-auto">Rapor vendor angkutan</h2>
-        <select aria-label="Periode" value={bulan} onChange={e => setBulan(e.target.value)} className="!min-w-0">
-          <option value="1">Bulan terakhir</option><option value="3">3 bulan terakhir</option>
-          {periode.map(p => <option key={p} value={p}>{fmtDate(`${p}-01`).replace(/^\d+\s/, '')}</option>)}
-        </select>
-        <select aria-label="Distributor" value={dist} onChange={e => setDist(e.target.value)} className="!min-w-0">
-          <option value="all">Semua distributor</option>{dists.map(d => <option key={d} value={d}>{d}</option>)}
-        </select>
-      </div>
-      {!v.length ? <EmptyBox>Belum ada data perjalanan (ORDB019 / J082) untuk pilihan ini.</EmptyBox> : (
-        <table className="tbl-dense !min-w-[860px]">
-          <thead><tr>
-            <th>Transporter</th><th>Distributor</th><th className="num">Perjalanan</th><th className="num">Ton</th>
-            <th className="num" title="Ton dibawa ÷ kapasitas truk, perjalanan yang tipe truknya diketahui">Isi truk</th>
-            <th className="num" title="Perjalanan dengan isi di bawah 80% kapasitas">&lt; 80% isi</th>
-            <th className="num">Ongkos / ton</th>
-            <th className="num" title="Ton yang dikirim pada / sebelum Est. Delv. Date DO">Tepat jadwal</th>
-            <th className="num" title="Rata-rata hari dari tanggal DO sampai dikirim">DO → kirim</th>
-          </tr></thead>
-          <tbody>
-            {v.map(x => {
-              const isi = pct(x.tonIsi, x.kap), tepat = x.tonEst > 0 ? 100 - (x.telat / x.tonEst) * 100 : null, hari = x.tonW > 0 ? x.hxt / x.tonW : null;
-              return (
-                <tr key={x.nama}>
-                  <td>{x.nama}{x.status && !['null', 'normal', ''].includes(x.status) ? <span className="text-faint text-[11.5px]"> · {x.status.replace(/_/g, ' ')}</span> : null}</td>
-                  <td className="font-mono text-[12px]">{[...x.dist].join(', ')}</td>
-                  <td className="num font-mono">{fmt(x.trip)}</td><td className="num font-mono">{fmtTon(x.ton)}</td>
-                  <td className={cx('num font-mono', isi != null && isi < 80 && 'text-red', isi != null && isi > 110 && 'text-faint')} title={isi != null && isi > 110 ? 'Lebih dari kapasitas: satu perjalanan ERP kemungkinan beberapa rit' : undefined}>{isi == null ? '–' : isi > 110 ? '>100%' : `${fmt(isi, 0)}%`}</td>
-                  <td className={cx('num font-mono', x.kurang > 0 && 'text-red')}>{x.kurang ? fmt(x.kurang) : '–'}</td>
-                  <td className="num font-mono">{x.tonB > 0 ? `Rp${fmt(x.biaya / x.tonB)}` : '–'}</td>
-                  <td className={cx('num font-mono', tepat != null && tepat < 90 && 'text-red')}>{tepat == null ? '–' : `${fmt(tepat, 0)}%`}</td>
-                  <td className="num font-mono">{hari == null ? '–' : `${fmt(hari, 1)} hari`}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-      <p className="text-[12px] text-faint mt-2">Dari ORDB019 (perjalanan, truk, ongkos) dan J082 (tipe truk, Est. Delv. Date, tanggal kirim). Isi truk di atas 100% biasanya karena satu perjalanan ERP memuat beberapa rit.</p>
-    </div>
-  );
-}
-
 export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
   useDocTitle(JUDUL[bagian][0]);
   const { pageAllowed } = useAuth();
@@ -695,12 +630,12 @@ export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
             {tab === 'darat' && <TabDarat />}
             {tab === 'stok' && <Stock tertanam />}
             {tab === 'toko' && <OsDoToko />}
-            {tab === 'vendor' && <TabVendor />}
-            {tab === 'rencana' && <RencanaKirim />}
-            {tab === 'rekapdo' && <RekapDo />}
+            {tab === 'vendor' && <RekapVendor />}
+            {tab === 'rencana' && <><SimulasiKirim /><h2 className="section-title mt-6">Rencana dari DO toko yang menunggu</h2><RencanaKirim /></>}
             {tab === 'ongkos' && <OngkosKirim />}
             {tab === 'efektivitas' && <Efektivitas />}
             {tab === 'harga' && <HargaProduk />}
+            {tab === 'promo' && <Promo />}
           </Tertanam.Provider>
         </>
       )}

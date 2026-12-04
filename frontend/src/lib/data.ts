@@ -116,6 +116,9 @@ export const DataSource = {
   sellinDaily: () => getData('sellin:daily', () => apiGetAll('v_sellin_bnn_daily', '?select=*&order=tanggal.asc,region.asc,produk.asc,tipe_pesanan.asc,loco_franco.asc')),
   /** Outstanding DO: ringkasan (region x distributor x semen x status x tanggal order), info posisi, order per bulan. */
   outstandingRingkas: () => getData('po:ringkas', () => apiGetAll('v_outstanding_do_ringkas', '?select=*&order=tanggal_order.asc,region.asc,distributor.asc,semen.asc,status.asc,estimasi_kirim.asc,posisi.asc')),
+  osDoPemesan: () => getData('po:pemesan', () => apiGetAll('v_os_do_pemesan', '?select=*')),
+  promoJ073Bulanan: () => getData('promo:j073:bulan', () => apiGetAll('v_promo_j073_bulanan', '?select=*&order=periode.asc')),
+  promoJ073Efek: () => getData('promo:j073:efek', () => apiGetAll('v_promo_j073_efek', '?select=*')),
   outstandingInfo: () => getData<Row | null>('po:info', async () => (await apiGet<Row[]>('v_outstanding_do_info?select=*'))[0] || null),
   poBulanan: () => getData('po:bulanan', () => apiGetAll('v_sellin_po_bulanan', '?select=*&order=tahun.asc,bulan.asc,region.asc,distributor.asc,semen.asc')),
   /** Stock semen: info tanggal, ringkasan harian (tanggal x region x jenis), dan isi per daerah untuk tanggal tertentu. */
@@ -134,6 +137,7 @@ export const DataSource = {
   lacak: (q: string) => apiRpc<Row[]>('lacak_cari', { p_q: q }),
   /** Peta alur barang (31_peta_alur.sql): titik pabrik / terminal / pelabuhan, titik gudang, arus kirim pabrik 30 hari. */
   titikPeta: () => getData('peta:titik', () => apiGetAll('v_titik_peta', '?select=*')),
+  wilayahTitik: () => getData('peta:wilayah', () => apiGetAll('v_wilayah_titik', '?select=*')),
   gudangTitik: () => getData('peta:gudang', () => apiGetAll('v_gudang_titik', '?select=*')),
   logistikHari: () => getData('logistik:hari', () => apiGetAll('v_logistik_hari', '?select=*')),
   vendorRapor: () => getData('logistik:vendor', () => apiGetAll('v_vendor_rapor', '?select=*&order=periode.desc,ton.desc')),
