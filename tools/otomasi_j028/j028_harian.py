@@ -31,7 +31,7 @@ Ongkos kirim (halaman Ongkos Kirim): per distributor di ONGKOS_DIST (13 distribu
 - jadwal mingguan (--jadwal, ONGKOS_HARI): ORDB019 (+ J082, J078) bulan ini dan bulan lalu, plus dua bulan lalu sekali lagi setelah
   bulan itu tutup. J073 bulan berjalan TIDAK diunduh lagi (sudah dari J073 harian, tabel sama); hanya salinan final bulan yang
   sudah tutup kalau belum ada (sekali).
-- rentang pilihan (paling panjang 3 bulan): --ongkos-dari / --ongkos-sampai / --ongkos-dist.
+- rentang pilihan (sepanjang apa pun; J073 dipecah per 3 bulan): --ongkos-dari / --ongkos-sampai / --ongkos-dist.
 - isi data lama: --isi-ulang 2026-01 [--ongkos-dist ...] (ongkos kirim dilacak mulai Januari 2026, ONGKOS_MULAI), per bulan untuk semua distributor bersamaan, dicatat di
   isi_ulang_ongkos.json; kalau terhenti jalankan lagi, yang sudah masuk dilewati.
 - upload ulang salinan J073 lokal (2026 ke atas) tanpa membuka ERP: --unggah-ulang-j073 [--ongkos-dist ...]. Dipakai sekali
@@ -94,7 +94,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.04.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.04.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -1640,14 +1640,11 @@ def kiriman_ongkos(hari: date, dists: list[str], mulai: date | None = None) -> l
 
 
 def cek_rentang_ongkos(dari: date, sampai: date | None, dist: str | None) -> tuple[date, list[str]]:
-    """Rentang pilihan Ongkos kirim: paling panjang 3 bulan kalender (batas J073 di ERP), tidak lewat hari ini."""
+    """Rentang pilihan Ongkos kirim, sepanjang apa pun (J073 dipecah per 3 bulan, batas ERP), tidak lewat hari ini."""
     hari = date.today()
-    batas = jendela_3bulan(dari, dari.replace(year=dari.year + 1, day=1))[0][1]   # akhir bulan ketiga dari bulan awal
-    sampai = sampai or min(batas, hari)
+    sampai = sampai or hari
     if sampai < dari:
         raise ValueError("Ongkos kirim: tanggal akhir sebelum tanggal awal.")
-    if sampai > batas:
-        raise ValueError(f"Ongkos kirim: paling panjang 3 bulan (dari {dari} paling jauh s.d. {batas}).")
     if dari > hari:
         raise ValueError("Ongkos kirim: tanggal awal setelah hari ini.")
     if dari < ONGKOS_MULAI:
@@ -1657,10 +1654,11 @@ def cek_rentang_ongkos(dari: date, sampai: date | None, dist: str | None) -> tup
 
 
 def kiriman_rentang(dari: date, sampai: date, dists: list[str]) -> list[dict]:
-    """Rentang pilihan: satu J073 per distributor untuk dari..sampai, ORDB019 tiap bulan di rentang itu."""
+    """Rentang pilihan: J073 per distributor dipecah per 3 bulan (batas ERP, dikirim bergantian), ORDB019 / J082 / J078 tiap bulan."""
     hasil = []
     for d in dists:
-        hasil.append({"jenis": "J073", "dist": d, "dari": dari, "sampai": sampai, "kunci": f"J073|{d}|{dari}|{sampai}"})
+        for a, b in jendela_3bulan(dari, sampai):
+            hasil.append({"jenis": "J073", "dist": d, "dari": a, "sampai": b, "kunci": f"J073|{d}|{a}|{b}"})
         m = dari.replace(day=1)
         while m <= sampai:
             hasil.append({"jenis": "ORDB", "dist": d, "bulan": m, "kunci": f"ORDB|{d}|{m:%Y-%m}"})
@@ -2727,7 +2725,7 @@ def main() -> None:
     ap.add_argument("--tanpa-layar", action="store_true", help="browser tidak ditampilkan")
     ap.add_argument("--tanpa-jeda", action="store_true", help="exe langsung tertutup setelah selesai (untuk jadwal)")
     ap.add_argument("--jadwal", action="store_true", help="dijalankan jadwal: Ongkos kirim hanya kalau sudah ONGKOS_HARI hari sejak terakhir berhasil")
-    ap.add_argument("--ongkos-dari", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Ongkos kirim rentang pilihan (paling panjang 3 bulan): awal")
+    ap.add_argument("--ongkos-dari", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Ongkos kirim rentang pilihan: awal (J073 dipecah per 3 bulan)")
     ap.add_argument("--ongkos-sampai", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Ongkos kirim rentang pilihan: akhir (bawaan: akhir bulan ketiga / hari ini)")
     ap.add_argument("--ongkos-dist", metavar="KODE,KODE", help="Ongkos kirim rentang pilihan: distributor tertentu saja (bawaan: ONGKOS_DIST)")
     ap.add_argument("--harga-dari", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Harga Loco: baca ulang semua masa berlaku sejak tanggal ini")

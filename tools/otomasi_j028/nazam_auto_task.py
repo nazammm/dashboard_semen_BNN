@@ -250,7 +250,7 @@ def jalankan_aplikasi() -> None:
                 self.saat_ubah()
 
     class DialogOngkos(tk.Toplevel):
-        """Ambil ongkos kirim: pilih distributor (centang), lalu rentang tanggal (maks 3 bulan) atau isi data lama sejak bulan tertentu."""
+        """Ambil ongkos kirim: pilih distributor (centang), lalu rentang tanggal (J073 dipecah per 3 bulan) atau isi data lama sejak bulan tertentu."""
         def __init__(self, app):
             super().__init__(app)
             self.app = app
@@ -274,7 +274,7 @@ def jalankan_aplikasi() -> None:
             tk.Label(f, text="Waktu", bg=C["card"], fg=C["muted"]).grid(row=2, column=0, sticky="nw", pady=(14, 0))
             w = tk.Frame(f, bg=C["card"])
             w.grid(row=2, column=1, columnspan=3, sticky="w", pady=(14, 0))
-            ttk.Radiobutton(w, text="Rentang tanggal (paling panjang 3 bulan)", value="rentang", variable=self.mode, command=self.hitung).grid(row=0, column=0, columnspan=4, sticky="w")
+            ttk.Radiobutton(w, text="Rentang tanggal (J073 diambil per 3 bulan bergantian)", value="rentang", variable=self.mode, command=self.hitung).grid(row=0, column=0, columnspan=4, sticky="w")
             r = tk.Frame(w, bg=C["card"])
             r.grid(row=1, column=0, columnspan=4, sticky="w", padx=(24, 0), pady=(4, 8))
             def tgl(kunci, bawaan):
@@ -316,7 +316,8 @@ def jalankan_aplikasi() -> None:
                     sampai, _ = mesin.cek_rentang_ongkos(self.dari.nilai, self.sampai.nilai, ",".join(dists))
                     k = mesin.kiriman_rentang(self.dari.nilai, sampai, dists)
                     bln = len({x["bulan"] for x in k if x["jenis"] == "ORDB"})
-                    teks = (f"{len(dists)} distributor × (1 J073 + {bln} × ORDB019, J082, J078) = {len(k)} job/laporan, "
+                    n073 = len(mesin.jendela_3bulan(self.dari.nilai, sampai))
+                    teks = (f"{len(dists)} distributor × ({n073} J073 per 3 bulan + {bln} × ORDB019, J082, J078) = {len(k)} job/laporan, "
                             f"{tanggal_id(self.dari.nilai)} – {tanggal_id(sampai)}.")
                 except ValueError as e:
                     self.galat = str(e).replace("Ongkos kirim: ", "")
@@ -691,7 +692,7 @@ def jalankan_aplikasi() -> None:
 
             # 2. ongkos kirim
             f = kartu(0, 1, "Ongkos kirim (J073, ORDB019, J082, J078)",
-                      "Pilih distributor dan rentang (maks 3 bulan), atau isi data lama sejak bulan tertentu (J073 ikut diunduh). Jadwal biasa: "
+                      "Pilih distributor dan rentang tanggal (J073 otomatis dipecah per 3 bulan), atau isi data lama sejak bulan tertentu (J073 ikut diunduh). Jadwal biasa: "
                       "ORDB019 / J082 / J078 bulan lalu + bulan ini seminggu sekali; J073 bulan berjalan dari J073 harian.")
             self.tombol(f, "Pilih distributor & tanggal…", self.dialog_ongkos, kecil=True).pack(anchor="w")
 
@@ -910,7 +911,7 @@ def jalankan_aplikasi() -> None:
             kotak = PilihDist(f, self, self.v_akun["ONGKOS_DIST"].get().split(","), kolom=2)
             kotak.grid(row=8, column=1, columnspan=2, sticky="w", pady=(8, 0))
             kotak.saat_berubah = lambda pilihan: self.v_akun["ONGKOS_DIST"].set(",".join(pilihan))
-            tk.Label(f, text="Dipakai jadwal mingguan: J073 3 bulan terakhir; ORDB019, J082, J078 bulan lalu + bulan ini. "
+            tk.Label(f, text="Dipakai jadwal mingguan: ORDB019, J082, J078 bulan lalu + bulan ini (J073 dari J073 harian). "
                              "INSA-E tidak perlu (datanya ikut INSA 4094).",
                      bg=C["card"], fg=C["muted"], font=self.f_kecil, wraplength=240, justify="left").grid(row=9, column=1, columnspan=2, sticky="w")
             isian(f, 10, "Folder salinan", "ONGKOS_FOLDER", nilai=akun.get("ONGKOS_FOLDER", mesin.FOLDER_FILE_BAWAAN) or mesin.FOLDER_FILE_BAWAAN)
