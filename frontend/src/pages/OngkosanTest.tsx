@@ -27,19 +27,27 @@ const judul = (s: unknown) => String(s ?? '').toLowerCase().replace(/(^|[\s(/.-]
 const kunci = (r: Row) => [erpDasar(r.dist_code), tgl(r.periode).slice(0, 7), r.product_code, r.tipe, r.zona || '', r.warehouse || ''].join('|');
 
 type Agr = { zak: number; zakT: number; tr: number; sub: number; hand: number; hdisc: number; ong: number; zakTagih: number; handToko: number; zakTruk: number;
-  zakBoth: number; tagihB: number; trukB: number };
-const AGR_KEYS: (keyof Agr)[] = ['zak', 'zakT', 'tr', 'sub', 'hand', 'hdisc', 'ong', 'zakTagih', 'handToko', 'zakTruk', 'zakBoth', 'tagihB', 'trukB'];
-const baru = (): Agr => ({ zak: 0, zakT: 0, tr: 0, sub: 0, hand: 0, hdisc: 0, ong: 0, zakTagih: 0, handToko: 0, zakTruk: 0, zakBoth: 0, tagihB: 0, trukB: 0 });
+  zakBoth: number; tagihB: number; trukB: number;
+  // ongkir DO vs tarif ERP (franco)
+  zakCek: number; zakSesuai: number; zakMahal: number; zakMurah: number; sel: number; selMahal: number; selMurah: number;
+  selTr: number; selSub: number; selHand: number; selAdd: number; zakTanpaTarif: number; zakTanpaRinci: number };
+const AGR_KEYS: (keyof Agr)[] = ['zak', 'zakT', 'tr', 'sub', 'hand', 'hdisc', 'ong', 'zakTagih', 'handToko', 'zakTruk', 'zakBoth', 'tagihB', 'trukB',
+  'zakCek', 'zakSesuai', 'zakMahal', 'zakMurah', 'sel', 'selMahal', 'selMurah', 'selTr', 'selSub', 'selHand', 'selAdd', 'zakTanpaTarif', 'zakTanpaRinci'];
+const baru = (): Agr => Object.fromEntries(AGR_KEYS.map(k => [k, 0])) as Agr;
 const tambah = (a: Agr, b: Agr) => { AGR_KEYS.forEach(k => { a[k] += b[k]; }); };
 const bagi = (x: number, z: number) => (z >= 1 ? x / z : null);
 const Angka = ({ v, tebal }: { v: number | null; tebal?: boolean }) => <span className={cx(tebal && 'font-semibold')}>{v == null ? '–' : fmt(v)}</span>;
+const Sel = ({ v }: { v: number | null }) => (v == null ? <>–</> : <span className={cx(Math.abs(v) >= 1 && (v > 0 ? 'text-amber' : 'text-accent'))}>{v > 0 ? '+' : ''}{fmt(v)}</span>);
 const Margin = ({ v }: { v: number | null }) => (v == null ? <>–</> : <span className={v < 0 ? 'text-red' : 'text-green'}>{v > 0 ? '+' : ''}{fmt(v)}</span>);
 
 type Baris = Agr & { d: string; b: string; p: string; nama: string; tipe: string; loco: boolean; zona: string; gudang: string };
 
 export default function OngkosanTest() {
   useDocTitle('Ongkosan test');
-  const load = useAsync(async () => ({ tarif: await DataSource.ongkosanTest() }), []);
+  const load = useAsync(async () => {
+    const [tarif, selisih] = await Promise.all([DataSource.ongkosanTest(), DataSource.ongkirSelisihDo().catch(() => null)]);
+    return { tarif, selisih };
+  }, []);
   const nama = useNamaDist();
 
   /* gabung tarif + ongkir DO + bayar truk per kunci */
@@ -56,6 +64,10 @@ export default function OngkosanTest() {
       x.zak += n(r.zak); x.zakT += n(r.zak_bertarif); x.tr += n(r.transport_x); x.sub += n(r.subsidi_x); x.hand += n(r.handling_x);
       x.hdisc += n(r.handling_disc_x); x.ong += n(r.ongkir_x); x.zakTagih += n(r.zak_tagih); x.handToko += n(r.handling_toko_x);
       x.zakTruk += n(r.zak_truk); x.zakBoth += n(r.zak_both); x.tagihB += n(r.tagih_both_x); x.trukB += n(r.truk_both_x);
+      x.zakCek += n(r.zak_cek); x.zakSesuai += n(r.zak_sesuai); x.zakMahal += n(r.zak_mahal); x.zakMurah += n(r.zak_murah);
+      x.sel += n(r.selisih_x); x.selMahal += n(r.sel_mahal_x); x.selMurah += n(r.sel_murah_x);
+      x.selTr += n(r.sel_transport_x); x.selSub += n(r.sel_subsidi_x); x.selHand += n(r.sel_handling_x); x.selAdd += n(r.sel_tambah_x);
+      x.zakTanpaTarif += n(r.zak_tanpa_tarif); x.zakTanpaRinci += n(r.zak_tanpa_rinci);
     });
     return [...m.values()];
   }, [load.data]);
@@ -80,11 +92,14 @@ export default function OngkosanTest() {
     const pilih = rows.filter(r => cocok(dist, r.d) && cocok(produk, r.p));
     const total = baru(), perProduk = new Map<string, Agr>(), perDP = new Map<string, Agr & { d: string; p: string }>(), perZona = new Map<string, Agr & { zona: string }>();
     const det = new Map<string, Agr & { d: string; p: string; zona: string; tipe: string; gudang: string }>();
+    const perDist = new Map<string, Agr & { d: string }>(), perDZ = new Map<string, Agr & { d: string; zona: string; tipe: string }>();
     pilih.forEach(r => {
       tambah(total, r);
       if (!perProduk.has(r.p)) perProduk.set(r.p, baru()); tambah(perProduk.get(r.p)!, r);
       const kd = `${r.d}|${r.p}`; if (!perDP.has(kd)) perDP.set(kd, { ...baru(), d: r.d, p: r.p }); tambah(perDP.get(kd)!, r);
       if (!perZona.has(r.zona)) perZona.set(r.zona, { ...baru(), zona: r.zona }); tambah(perZona.get(r.zona)!, r);
+      if (!perDist.has(r.d)) perDist.set(r.d, { ...baru(), d: r.d }); tambah(perDist.get(r.d)!, r);
+      if (!r.loco) { const kz = `${r.d}|${r.zona}|${r.tipe}`; if (!perDZ.has(kz)) perDZ.set(kz, { ...baru(), d: r.d, zona: r.zona, tipe: r.tipe }); tambah(perDZ.get(kz)!, r); }
       const k = `${r.d}|${r.p}|${r.zona}|${r.tipe}|${r.gudang}`;
       if (!det.has(k)) det.set(k, { ...baru(), d: r.d, p: r.p, zona: r.zona, tipe: r.tipe, gudang: r.gudang }); tambah(det.get(k)!, r);
     });
@@ -95,8 +110,16 @@ export default function OngkosanTest() {
     }).sort((a, b) => a.d.localeCompare(b.d) || a.p.localeCompare(b.p) || b.zak - a.zak);
     return { total, perProduk: [...perProduk.entries()].sort((a, b) => a[0].localeCompare(b[0])),
       perDP: [...perDP.values()].sort((a, b) => a.d.localeCompare(b.d) || a.p.localeCompare(b.p)),
-      perZona: [...perZona.values()].filter(z => z.zak > 0 || z.zakTruk > 0).sort((a, b) => b.zak - a.zak), detail };
+      perZona: [...perZona.values()].filter(z => z.zak > 0 || z.zakTruk > 0).sort((a, b) => b.zak - a.zak), detail,
+      cekDist: [...perDist.values()].filter(x => x.zakCek > 0 || x.zakTanpaTarif > 0 || x.zakTanpaRinci > 0).sort((a, b) => a.d.localeCompare(b.d)),
+      cekZona: [...perDZ.values()].filter(x => x.zakMahal + x.zakMurah > 0).sort((a, b) => (b.selMahal - b.selMurah) - (a.selMahal - a.selMurah)) };
   }, [rows, dist, produk]);
+
+  /* DO berselisih, saringan sama (bulan DO, distributor, produk) */
+  const doSelisih = useMemo(() => (load.data?.selisih || [])
+    .map(r => ({ d: erpDasar(r.dist_code), b: tgl(r.periode).slice(0, 7), r }))
+    .filter(x => x.b >= dariOk && x.b <= sampaiOk && cocok(dist, x.d) && cocok(produk, String(x.r.product_code)))
+    .sort((a, b) => Math.abs(n(b.r.selisih_x)) - Math.abs(n(a.r.selisih_x))), [load.data, dariOk, sampaiOk, dist, produk]);
 
   if (load.error) return <><PageHeader title="Ongkosan test" /><ErrorBox error={/v_ongkosan|Invalid object|does not exist/i.test(String(load.error)) ? new Error('Jalankan 51_ongkosan_test.sql di SSMS dulu.') : load.error} /></>;
   if (!load.data) return <><PageHeader title="Ongkosan test" /><PageSkeleton /></>;
@@ -180,6 +203,8 @@ export default function OngkosanTest() {
             ))}</tbody>
           </table></TableWrap>
 
+          <CekTarif t={t} cekDist={v.cekDist} cekZona={v.cekZona} doSelisih={doSelisih} adaDo={load.data.selisih != null} nama={nama} />
+
           <div className="text-faint text-[12px] mt-3 leading-relaxed max-w-[1000px]">
             <p><b>Cara hitung:</b> semua "per zak" = jumlah rupiah ÷ jumlah zak, jadi otomatis rata-rata ditimbang zak terjual (sama dengan Σ nilai × % share di Power BI lama).
               Ongkir toko = Delivery Price − Discount + Add di baris DO J073 (handling dipisah: biaya bongkar, bukan ongkos angkut); bayar truk dari ORDB019 per baris produk
@@ -190,6 +215,112 @@ export default function OngkosanTest() {
           </div>
         </>
       )}
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------------------
+   Ongkir DO vs tarif ERP (franco). Padanan kolom sudah dicek di data (52_cek_ongkir_tarif.sql):
+     Delivery Price = Transport · Delivery Discount = Subsidi (tanda dibalik) · Handling Cost = Handling + Handling Disc
+   Selisih per DO + produk = (Delivery Price − Discount + Add + Handling Cost) − ongkir tarif, per zak; "sesuai" = selisih ≤ Rp1/zak.
+--------------------------------------------------------------------------------------------------------------------------------- */
+type CekBaris = Agr & { d: string; zona?: string; tipe?: string };
+function CekTarif({ t, cekDist, cekZona, doSelisih, adaDo, nama }: {
+  t: Agr; cekDist: CekBaris[]; cekZona: CekBaris[]; doSelisih: { d: string; r: Row }[]; adaDo: boolean; nama: (d: string) => string;
+}) {
+  const pct = (a: number, b: number) => (b > 0 ? fmtPct(a / b, 1) : '–');
+  const kepala = <>
+    <th className="num" title="Zak franco yang punya rincian ongkir di DO dan tarif ERP-nya ketemu">Zak dicek</th>
+    <th className="num">Sesuai tarif</th>
+    <th className="num" title="Toko membayar ongkir lebih dari tarif (lebih dari Rp1/zak); di bawahnya rata-rata selisih per zak">Lebih mahal</th>
+    <th className="num" title="Toko membayar ongkir kurang dari tarif">Lebih murah</th>
+    <th className="num" title="Jumlah selisih rupiah (lebih mahal + lebih murah). Plus = toko membayar lebih dari tarif">Selisih bersih (Rp)</th>
+    <th className="num" title="Selisih per zak dicek yang berasal dari Delivery Price vs Transport">dari Transport /zak</th>
+    <th className="num" title="Delivery Discount vs Subsidi">dari Subsidi /zak</th>
+    <th className="num" title="Handling Cost vs Handling + Handling Disc">dari Handling /zak</th>
+    <th className="num" title="Delivery Add (tidak ada di tarif)">dari Add /zak</th>
+    <th className="num" title="Zak franco yang ada rincian ongkir di DO tapi tarif ERP di tanggal DO itu tidak ketemu (zona / gudang / tanggal berlaku)">Tanpa tarif</th>
+    <th className="num" title="Zak franco yang kolom pengiriman di DO-nya kosong">Tanpa rincian</th>
+  </>;
+  const kolom = (a: Agr) => <>
+    <td className="num font-mono">{fmt(a.zakCek)}</td>
+    <td className="num font-mono">{pct(a.zakSesuai, a.zakCek)}</td>
+    <td className="num font-mono">{a.zakMahal > 0 ? <>{pct(a.zakMahal, a.zakCek)} <span className="text-[11px]"><Sel v={a.selMahal / a.zakMahal} /></span></> : '–'}</td>
+    <td className="num font-mono">{a.zakMurah > 0 ? <>{pct(a.zakMurah, a.zakCek)} <span className="text-[11px]"><Sel v={a.selMurah / a.zakMurah} /></span></> : '–'}</td>
+    <td className="num font-mono"><Sel v={a.zakCek > 0 ? a.sel : null} /></td>
+    <td className="num font-mono text-soft"><Sel v={bagi(a.selTr, a.zakCek)} /></td>
+    <td className="num font-mono text-soft"><Sel v={bagi(a.selSub, a.zakCek)} /></td>
+    <td className="num font-mono text-soft"><Sel v={bagi(a.selHand, a.zakCek)} /></td>
+    <td className="num font-mono text-soft"><Sel v={bagi(a.selAdd, a.zakCek)} /></td>
+    <td className={cx('num font-mono', a.zakTanpaTarif > 0 ? 'text-amber' : 'text-soft')}>{a.zakTanpaTarif > 0 ? fmt(a.zakTanpaTarif) : '–'}</td>
+    <td className={cx('num font-mono', a.zakTanpaRinci > 0 ? 'text-amber' : 'text-soft')}>{a.zakTanpaRinci > 0 ? fmt(a.zakTanpaRinci) : '–'}</td>
+  </>;
+  const franco = t.zakCek + t.zakTanpaTarif + t.zakTanpaRinci;
+  return (
+    <>
+      <h2 className="section-title mt-9">Ongkir DO vs tarif ERP <span className="n">franco · ongkir di baris DO J073 (termasuk handling) dibanding tarif yang berlaku di tanggal DO</span></h2>
+      {!t.zakCek ? <EmptyBox>Belum ada DO franco yang bisa dicek (rincian ongkir di DO dan tarif ERP). Jalankan ulang 51_ongkosan_test.sql kalau kolomnya belum muncul.</EmptyBox> : <>
+        <div className="grid-kpi min-[1180px]:grid-cols-4">
+          <Kpi title="Sesuai tarif" value={pct(t.zakSesuai, t.zakCek)} delta={`${fmt(t.zakSesuai)} dari ${fmt(t.zakCek)} zak dicek (${pct(t.zakCek, franco)} zak franco)`} />
+          <Kpi title="Lebih mahal dari tarif" value={pct(t.zakMahal, t.zakCek)}
+            delta={t.zakMahal > 0 ? `${fmt(t.zakMahal)} zak · rata-rata +${fmt(t.selMahal / t.zakMahal)}/zak · +Rp ${fmt(t.selMahal)}` : 'tidak ada'} />
+          <Kpi title="Lebih murah dari tarif" value={pct(t.zakMurah, t.zakCek)}
+            delta={t.zakMurah > 0 ? `${fmt(t.zakMurah)} zak · rata-rata ${fmt(t.selMurah / t.zakMurah)}/zak · Rp ${fmt(t.selMurah)}` : 'tidak ada'} />
+          <Kpi title="Selisih bersih" value={`${t.sel > 0 ? '+' : ''}Rp ${fmt(t.sel)}`}
+            delta={`plus = toko bayar lebih dari tarif · belum bisa dicek: ${fmt(t.zakTanpaTarif)} zak tanpa tarif, ${fmt(t.zakTanpaRinci)} zak tanpa rincian`} />
+        </div>
+
+        <h3 className="section-title mt-6 !text-[15px]">Per distributor</h3>
+        <TableWrap><table className="tbl-dense !min-w-[1150px]">
+          <thead><tr><th>Distributor</th>{kepala}</tr></thead>
+          <tbody>{cekDist.map(a => <tr key={a.d}><td>{nama(a.d)}</td>{kolom(a)}</tr>)}</tbody>
+        </table></TableWrap>
+
+        {cekZona.length > 0 && <>
+          <h3 className="section-title mt-6 !text-[15px]">Zona yang ongkirnya beda dari tarif <span className="n">urut selisih terbesar · {fmt(Math.min(40, cekZona.length))} dari {fmt(cekZona.length)}</span></h3>
+          <TableWrap><table className="tbl-dense !min-w-[1300px]">
+            <thead><tr><th>Distributor</th><th>Zona</th><th>Tipe kirim</th>{kepala}</tr></thead>
+            <tbody>{cekZona.slice(0, 40).map(a => (
+              <tr key={`${a.d}|${a.zona}|${a.tipe}`}><td className="text-[12px]">{nama(a.d)}</td><td className="text-[12px]">{judul(a.zona) || '–'}</td>
+                <td className="text-[12px]">{judul(a.tipe)}</td>{kolom(a)}</tr>
+            ))}</tbody>
+          </table></TableWrap>
+        </>}
+
+        <h3 className="section-title mt-6 !text-[15px]">DO yang ongkirnya beda dari tarif <span className="n">{adaDo ? `urut selisih rupiah terbesar · ${fmt(Math.min(60, doSelisih.length))} dari ${fmt(doSelisih.length)} DO + produk` : 'jalankan ulang 51_ongkosan_test.sql'}</span></h3>
+        {adaDo && (!doSelisih.length ? <EmptyBox>Semua DO yang dicek sesuai tarif.</EmptyBox> :
+          <TableWrap><table className="tbl-dense !min-w-[1500px]">
+            <thead>
+              <tr><th colSpan={7}></th><th colSpan={5} className="text-center">Di DO J073 (per zak)</th><th colSpan={5} className="text-center">Tarif ERP (per zak)</th><th colSpan={2}></th></tr>
+              <tr><th>Distributor</th><th>No DO</th><th>Tanggal</th><th>Produk</th><th>Zona</th><th>Tipe</th><th className="num">Zak</th>
+                <th className="num">Delivery Price</th><th className="num">Discount</th><th className="num">Add</th><th className="num">Handling</th><th className="num">Total</th>
+                <th className="num">Transport</th><th className="num">Subsidi</th><th className="num" title="Handling + Handling Disc">Handling</th><th className="num">Total</th>
+                <th title="Tarif yang dipakai mulai berlaku tanggal ini">Berlaku dari</th>
+                <th className="num">Selisih /zak</th><th className="num">Selisih (Rp)</th></tr>
+            </thead>
+            <tbody>{doSelisih.slice(0, 60).map(({ d, r }) => (
+              <tr key={`${r.dist_code}|${r.do_no}|${r.product_code}`}>
+                <td className="text-[12px]">{nama(d)}</td><td className="font-mono text-[12px]">{String(r.do_no)}</td><td className="text-[12px]">{tgl(r.do_date)}</td>
+                <td className="text-[12px]">{String(r.product_code)}</td><td className="text-[12px]">{judul(r.zona) || '–'}</td><td className="text-[12px]">{judul(r.tipe)}</td>
+                <td className="num font-mono">{fmt(n(r.zak))}</td>
+                <td className="num font-mono">{fmt(n(r.do_transport))}</td><td className="num font-mono">{fmt(n(r.do_diskon))}</td>
+                <td className="num font-mono">{fmt(n(r.do_tambah))}</td><td className="num font-mono">{fmt(n(r.do_handling))}</td>
+                <td className="num font-mono font-semibold">{fmt(n(r.do_ongkir))}</td>
+                <td className="num font-mono text-soft">{fmt(n(r.t_transport))}</td><td className="num font-mono text-soft">{fmt(n(r.t_subsidi))}</td>
+                <td className="num font-mono text-soft">{fmt(n(r.t_handling) + n(r.t_subsidi2))}</td><td className="num font-mono font-semibold">{fmt(n(r.t_ongkir))}</td>
+                <td className="text-[12px] text-soft">{tgl(r.tarif_berlaku_dari)}</td>
+                <td className="num font-mono"><Sel v={n(r.selisih_per_zak)} /></td><td className="num font-mono"><Sel v={n(r.selisih_x)} /></td>
+              </tr>
+            ))}</tbody>
+          </table></TableWrap>)}
+
+        <div className="text-faint text-[12px] mt-3 leading-relaxed max-w-[1000px]">
+          <p><b>Padanan kolom</b> (dicek di 20.786 baris DO franco Jan–Nov 2026): Delivery Price = Transport, Delivery Discount = Subsidi (di tarif bertanda minus),
+            Handling Cost = Handling + Handling Disc. Total ongkir di DO = ongkir tarif pada 94,6% baris. Selisih dipecah per komponen; jumlah keempat kolom "dari …" = selisih bersih per zak.</p>
+          <p className="mt-1"><span className="text-amber">Plus (kuning)</span> = toko membayar lebih dari tarif, <span className="text-accent">minus (biru)</span> = lebih murah.
+            Selisih bisa karena harga di DO diisi manual, subsidi tidak dipakai di DO, atau tarif yang cocok bukan versi yang dipakai saat DO dibuat (lihat kolom "Berlaku dari").</p>
+        </div>
+      </>}
     </>
   );
 }
