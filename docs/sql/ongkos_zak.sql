@@ -13,8 +13,8 @@ with r as (
 ), x as (
   select r.dist_code, r.periode, r.foad, r.do_no, r.qty, round(r.ton * 1000 / r.qty)::int as kg, r.ton,
          t.zona, t.segmen, t.transporter, t.truk, t.jalur, t.status_transporter,
-         case when tb.total_baris > 0 then r.total when t.biaya > 0 then t.biaya * r.ton / nullif(ts.ton_semen + coalesce(m.ton_non_semen, 0), 0) end as biaya,
-         case when tb.total_baris > 0 then 'per_baris' when t.biaya > 0 then 'bagi_berat' end as sumber
+         case when tb.total_baris > 0 then case when r.total > 0 then r.total end when t.biaya > 0 then t.biaya * r.ton / nullif(ts.ton_semen + coalesce(m.ton_non_semen, 0), 0) end as biaya,
+         case when tb.total_baris > 0 then case when r.total > 0 then 'per_baris' end when t.biaya > 0 then 'bagi_berat' end as sumber
   from r
   join sementrack.v_ongkos_trip t on t.dist_code = r.dist_code and t.periode = r.periode and t.foad = r.foad
   join ts on ts.dist_code = r.dist_code and ts.foad = r.foad
