@@ -12,6 +12,9 @@ export const WILAYAH_KODE: Record<string, string> = {
 };
 
 const KODE = /\b((?:TR|RJ)[A-Z0-9]{2,})-([A-Z]+)/;
+/** Varian program yang induknya sama (dikonfirmasi Nazam 4 Des): TRPLQ425 → TRPL, RJPLPAR9 → RJPL.
+    Akhiran periode Q... (Q425) dan PAR... (PAR9) dibuang dari kode. */
+const indukKode = (k: string) => k.replace(/(Q\d{3,4}|PAR\d+)$/, '');
 /** Aturan kata kunci promo lokal, urut: yang pertama cocok dipakai. */
 export const ATURAN_LOKAL: { grup: string; pola: RegExp }[] = [
   { grup: 'Bundling', pola: /BUNDL/ },
@@ -28,7 +31,7 @@ export interface KelompokPromo { kelompok: string; berkode: boolean; wilayah: st
 export function kelompokPromo(nama: unknown): KelompokPromo {
   const s = String(nama ?? '').toUpperCase().trim();
   const m = KODE.exec(s);
-  if (m) return { kelompok: m[1], berkode: true, wilayah: WILAYAH_KODE[m[2]] || m[2] };
+  if (m) return { kelompok: indukKode(m[1]), berkode: true, wilayah: WILAYAH_KODE[m[2]] || m[2] };
   const a = ATURAN_LOKAL.find(x => x.pola.test(s));
   return { kelompok: `Lokal: ${a ? a.grup : 'lainnya'}`, berkode: false, wilayah: null };
 }
