@@ -10,6 +10,7 @@ import { MultiSelect } from '../components/MultiSelect';
 import { cocok, rapikan, semua } from '../lib/saring';
 import { erpDasar, useNamaDist } from '../lib/distErp';
 import { JENIS_PROMO } from '../lib/promoImport';
+import { ATURAN_LOKAL, kelompokPromo } from '../lib/promoKelompok';
 import { Card, ChartBox, EmptyBox, ErrorBox, FilterBar, Kpi, Select, TableWrap, cx } from '../components/ui';
 
 /* ============================================================================
@@ -39,7 +40,8 @@ const VONIS: Record<string, { label: string; cls: string }> = {
 };
 const WARNA: Record<string, string> = { potongan: '#C9822B', voucher: '#7A5AA6' };
 
-type P = Row & { _d: string; _s: string };
+type P = Row & { _d: string; _s: string; _k: string; _w: string | null; _kode: boolean };
+const MEREK: Record<string, string> = { STR: 'Tiga Roda', RJW: 'Rajawali', CWC: 'White' };
 
 export default function Promo() {
   const load = useAsync(async () => {
@@ -50,6 +52,7 @@ export default function Promo() {
   const [per, setPer] = useState('6');
   const [dist, setDist] = useState('all');
   const [promo, setPromo] = useState('all');
+  const [kel, setKel] = useState('all');
   const [jenis, setJenis] = useState('all');
   const [semen, setSemen] = useState('all');
   const [segmen, setSegmen] = useState('all');
@@ -61,25 +64,28 @@ export default function Promo() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
   }, [per, terakhir]);
   const rows: P[] = useMemo(() => (load.data?.produk || []).filter(r => tgl(r.periode) >= batas && (segmen === 'all' || String(r.segmen) === segmen))
-    .map(r => ({ ...r, _d: erpDasar(r.dist_code), _s: semenDari(r.product_code) }) as P).filter(r => cocok(semen, r._s)), [load.data, batas, segmen, semen]);
+    .map(r => { const k = kelompokPromo(r.promo); return { ...r, _d: erpDasar(r.dist_code), _s: semenDari(r.product_code), _k: k.kelompok, _w: k.wilayah, _kode: k.berkode } as P; }).filter(r => cocok(semen, r._s)), [load.data, batas, segmen, semen]);
   const biayaRows = useMemo(() => rows.filter(r => r.jenis === 'potongan' || r.jenis === 'voucher'), [rows]);
 
-  // distributor <-> program saling menyempit
-  const opsiDist = useMemo(() => {
+  // distributor, kelompok, program saling menyempit
+  const lolos = (r: P, kecuali: string) => (kecuali === 'dist' || cocok(dist, r._d)) && (kecuali === 'kel' || cocok(kel, r._k))
+    && (kecuali === 'promo' || cocok(promo, r.promo)) && cocok(jenis, r.jenis);
+  const opsi = (kunci: 'dist' | 'kel' | 'promo', ambil: (r: P) => string, label: (x: string) => string = x => x) => {
     const m = new Map<string, number>();
-    biayaRows.filter(r => cocok(promo, r.promo) && cocok(jenis, r.jenis)).forEach(r => m.set(r._d, (m.get(r._d) || 0) + n(r.biaya)));
-    return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([v]) => ({ value: v, label: nama(v) }));
-  }, [biayaRows, promo, jenis, nama]);
-  const opsiPromo = useMemo(() => {
-    const m = new Map<string, number>();
-    biayaRows.filter(r => cocok(dist, r._d) && cocok(jenis, r.jenis)).forEach(r => m.set(String(r.promo), (m.get(String(r.promo)) || 0) + n(r.biaya)));
-    return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([v, b]) => ({ value: v, label: v, ket: fmtIDRCompact(b) }));
-  }, [biayaRows, dist, jenis]);
-  const ubahDist = (v: string) => { setDist(v); setPromo(x => rapikan(x, biayaRows.filter(r => cocok(v, r._d)).map(r => String(r.promo)))); };
-  const ubahPromo = (v: string) => { setPromo(v); setDist(x => rapikan(x, biayaRows.filter(r => cocok(v, r.promo)).map(r => r._d))); };
+    biayaRows.filter(r => lolos(r, kunci)).forEach(r => m.set(ambil(r), (m.get(ambil(r)) || 0) + n(r.biaya)));
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([x, b]) => ({ value: x, label: label(x), ket: fmtIDRCompact(b) }));
+  };
+  const opsiDist = opsi('dist', r => r._d, nama), opsiKel = opsi('kel', r => r._k), opsiPromo = opsi('promo', r => String(r.promo));
+  const ubah = (kunci: 'dist' | 'kel' | 'promo', x: string) => {
+    const baru = { dist, kel, promo, [kunci]: x };
+    const sisa = biayaRows.filter(r => cocok(baru.dist, r._d) && cocok(baru.kel, r._k) && cocok(baru.promo, r.promo));
+    setDist(kunci === 'dist' ? x : rapikan(baru.dist, sisa.map(r => r._d)));
+    setKel(kunci === 'kel' ? x : rapikan(baru.kel, sisa.map(r => r._k)));
+    setPromo(kunci === 'promo' ? x : rapikan(baru.promo, sisa.map(r => String(r.promo))));
+  };
 
   const v = useMemo(() => {
-    const b = biayaRows.filter(r => cocok(dist, r._d) && cocok(promo, r.promo) && cocok(jenis, r.jenis));
+    const b = biayaRows.filter(r => lolos(r, ''));
     const pot = b.filter(r => r.jenis === 'potongan'), vou = b.filter(r => r.jenis === 'voucher');
     const sum = (xs: P[], k: string) => xs.reduce((a, r) => a + n(r[k]), 0);
     // zak di DO berpromo (baris produk J078) dan total zak semen J073 pada periode & distributor yang sama
@@ -100,14 +106,14 @@ export default function Promo() {
     return { pot: sum(pot, 'biaya'), zakPot: sum(pot, 'zak'), vou: sum(vou, 'biaya'), vouN: vou.reduce((a, r) => a + n(r.do_n), 0), zakDoPromo, zakJ073, pakaiVoucher,
       bulan: [...bulan.entries()].sort((a, c) => a[0].localeCompare(c[0])), produk: [...produk.values()].sort((a, c) => (c.pot + c.vou) - (a.pot + a.vou)),
       kemasan: [...kemasan.entries()].sort((a, c) => a[0].localeCompare(c[0])), program: new Set(b.map(r => `${r.jenis}|${r.promo}`)).size };
-  }, [biayaRows, rows, dist, promo, jenis, load.data, batas, semen, segmen]);
+  }, [biayaRows, rows, dist, kel, promo, jenis, load.data, batas, semen, segmen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const program = useMemo(() => {
     // biaya & zak dari periode terpilih; efek (toko yang sama) dari v_promo_efek, seluruh masa data J078
-    const m = new Map<string, { dist: string; jenis: string; promo: string; zak: number; biaya: number; doN: number; awal: string; akhir: string }>();
-    biayaRows.filter(r => cocok(dist, r._d) && cocok(promo, r.promo) && cocok(jenis, r.jenis)).forEach(r => {
+    const m = new Map<string, { dist: string; kel: string; jenis: string; promo: string; zak: number; biaya: number; doN: number; awal: string; akhir: string }>();
+    biayaRows.filter(r => lolos(r, '')).forEach(r => {
       const k = `${r._d}|${r.jenis}|${r.promo}`;
-      const x = m.get(k) || { dist: r._d, jenis: String(r.jenis), promo: String(r.promo), zak: 0, biaya: 0, doN: 0, awal: tgl(r.periode), akhir: tgl(r.periode) };
+      const x = m.get(k) || { dist: r._d, kel: r._k, jenis: String(r.jenis), promo: String(r.promo), zak: 0, biaya: 0, doN: 0, awal: tgl(r.periode), akhir: tgl(r.periode) };
       x.zak += n(r.zak); x.biaya += n(r.biaya); x.doN += n(r.do_n);
       if (tgl(r.periode) < x.awal) x.awal = tgl(r.periode);
       if (tgl(r.periode) > x.akhir) x.akhir = tgl(r.periode);
@@ -126,13 +132,45 @@ export default function Promo() {
         // biaya promo (seluruh masa) per zak 40 kg tambahan: ton tambahan dibagi 0,04 ton per zak
         perZakTambah: e && tambahTon && tambahTon > 0 ? n(e.biaya) / (tambahTon / 0.04) : null };
     }).sort((a, b) => b.biaya - a.biaya);
-  }, [biayaRows, load.data, dist, promo, jenis]);
+  }, [biayaRows, load.data, dist, kel, promo, jenis]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---------- per kelompok: gabungan program yang kodenya sama (atau tema promo lokal yang sama) ---------- */
+  const grup = useMemo(() => {
+    type G = { nama: string; kode: boolean; biaya: number; pot: number; zakPot: number; vou: number; program: Set<string>; wilayah: Set<string>; dists: Set<string>;
+      merek: Map<string, number>; bulan: Map<string, number>; bs: number; bt: number; ts: number; tt: number; banding: number; biayaE: number; tambah: number };
+    const m = new Map<string, G>();
+    biayaRows.filter(r => lolos(r, 'kel')).forEach(r => {
+      const g = m.get(r._k) || { nama: r._k, kode: r._kode, biaya: 0, pot: 0, zakPot: 0, vou: 0, program: new Set<string>(), wilayah: new Set<string>(), dists: new Set<string>(),
+        merek: new Map<string, number>(), bulan: new Map<string, number>(), bs: 0, bt: 0, ts: 0, tt: 0, banding: 0, biayaE: 0, tambah: 0 };
+      g.biaya += n(r.biaya); if (r.jenis === 'potongan') { g.pot += n(r.biaya); g.zakPot += n(r.zak); } else g.vou += n(r.biaya);
+      g.program.add(`${r.jenis}|${r.promo}`); if (r._w) g.wilayah.add(r._w); g.dists.add(r._d);
+      g.merek.set(r._s, (g.merek.get(r._s) || 0) + n(r.biaya));
+      const b = tgl(r.periode).slice(0, 7); g.bulan.set(b, (g.bulan.get(b) || 0) + n(r.biaya));
+      m.set(r._k, g);
+    });
+    // efek gabungan: rata-rata ton per toko per bulan, ditimbang jumlah bulan tiap program
+    const dipakai = new Set(biayaRows.filter(r => lolos(r, 'kel')).map(r => `${r._d}|${r.jenis}|${r.promo}`));
+    (load.data?.efek || []).forEach(e => {
+      const kunci = `${erpDasar(e.dist_code)}|${e.jenis}|${e.promo}`; if (!dipakai.has(kunci)) return;
+      const g = m.get(kelompokPromo(e.promo).kelompok); if (!g) return;
+      const bs = n(e.bulan_saat), bt = n(e.bulan_tanpa); if (!bs || !bt || e.ton_saat == null || e.ton_tanpa == null) return;
+      g.bs += bs; g.bt += bt; g.ts += n(e.ton_saat) * bs; g.tt += n(e.ton_tanpa) * bt; g.banding += n(e.toko_dibanding); g.biayaE += n(e.biaya);
+      g.tambah += (n(e.ton_saat) - n(e.ton_tanpa)) * bs;
+    });
+    const bulan = [...new Set([...m.values()].flatMap(g => [...g.bulan.keys()]))].sort();
+    return { bulan, rows: [...m.values()].map(g => {
+      const saat = g.bs ? g.ts / g.bs : null, tanpa = g.bt ? g.tt / g.bt : null;
+      const lift = saat != null && tanpa ? saat / tanpa - 1 : null;
+      const vonis = g.banding < 5 || lift == null ? 'kurang' : lift <= 0 ? 'kurangi' : lift < 0.1 ? 'lemah' : 'efektif';
+      return { ...g, saat, tanpa, lift, vonis, perZakTambah: g.tambah > 0 ? g.biayaE / (g.tambah / 0.04) : null };
+    }).sort((a, b) => b.biaya - a.biaya) };
+  }, [biayaRows, load.data, dist, promo, jenis]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (load.error) return <ErrorBox error={/v_promo_produk|promo_do|Invalid object|does not exist/i.test(String(load.error)) ? new Error('View promo belum dibuat: jalankan 25_efektivitas.sql lalu 48_pemesan_promo.sql di SSMS.') : load.error} />;
   if (!load.data) return <div className="h-[300px] skel rounded-md" />;
 
   const adaData = load.data.produk.some(r => r.jenis === 'potongan' || r.jenis === 'voucher');
-  const filterAktif = !semua(dist) || !semua(promo) || !semua(jenis) || !semua(semen) || segmen !== 'all' || per !== '6';
+  const filterAktif = !semua(dist) || !semua(kel) || !semua(promo) || !semua(jenis) || !semua(semen) || segmen !== 'all' || per !== '6';
   const labels = v.bulan.map(([k]) => `${MONTHS_ID[Number(k.slice(5))]} ${k.slice(2, 4)}`);
   const total = v.pot + v.vou;
 
@@ -140,13 +178,14 @@ export default function Promo() {
     <>
       <FilterBar label="Filter promo" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0">
         <Select label="Periode DO" value={per} onChange={e => setPer(e.target.value)} style={{ minWidth: 150 }} options={PERIODE} />
-        <MultiSelect label="Distributor" value={dist} onChange={ubahDist} semuaLabel="Semua distributor" minWidth={200} options={opsiDist} />
-        <MultiSelect label="Program promo" value={promo} onChange={ubahPromo} semuaLabel="Semua program" minWidth={200} options={opsiPromo} />
+        <MultiSelect label="Distributor" value={dist} onChange={x => ubah('dist', x)} semuaLabel="Semua distributor" minWidth={200} options={opsiDist} />
+        <MultiSelect label="Kelompok promo" value={kel} onChange={x => ubah('kel', x)} semuaLabel="Semua kelompok" minWidth={180} options={opsiKel} />
+        <MultiSelect label="Program" value={promo} onChange={x => ubah('promo', x)} semuaLabel="Semua program" minWidth={200} options={opsiPromo} />
         <MultiSelect label="Jenis" value={jenis} onChange={setJenis} semuaLabel="Semua jenis" minWidth={160} options={JENIS} />
         <MultiSelect label="Semen" value={semen} onChange={setSemen} semuaLabel="Semua semen" minWidth={140} options={SEMEN} />
         <Select label="Segmen" value={segmen} onChange={e => setSegmen(e.target.value)} style={{ minWidth: 140 }} options={SEGMEN} />
         {filterAktif && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center"
-          onClick={() => { setDist('all'); setPromo('all'); setJenis('all'); setSemen('all'); setSegmen('all'); setPer('6'); }}>Reset filter</button>}
+          onClick={() => { setDist('all'); setKel('all'); setPromo('all'); setJenis('all'); setSemen('all'); setSegmen('all'); setPer('6'); }}>Reset filter</button>}
       </FilterBar>
 
       {!adaData ? (
@@ -163,7 +202,68 @@ export default function Promo() {
               delta={`dari ${fmt(program.length)} program · ${fmt(program.filter(p => p.vonis === 'kurang').length)} datanya belum cukup`} />
           </div>
 
-          <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1 gap-4 mt-5">
+          <h2 className="section-title mt-7">Per kelompok promo <span className="n">program dengan kode yang sama digabung (TRPL, RJPL, RJLOY, ...); klik untuk menyaring</span></h2>
+          <TableWrap>
+            <table className="tbl-dense !min-w-[1100px]">
+              <caption className="sr-only">Biaya dan hasil per kelompok promo</caption>
+              <thead><tr>
+                <th>Kelompok</th><th className="num">Program</th><th>Wilayah</th><th>Merek (biaya)</th><th className="num">Biaya</th><th className="num">Potongan /zak</th>
+                <th className="num" title="Jumlah pasangan toko-program yang punya bulan beli dengan dan tanpa promo">Pembanding</th>
+                <th className="num" title="Rata-rata ton per toko per bulan, digabung dari semua program kelompok ini">Ton/bulan saat vs tanpa</th>
+                <th className="num">Kenaikan</th><th className="num" title="Biaya promo dibagi zak tambahan (ton tambahan ÷ 0,04 ton per zak 40 kg)">Biaya per zak tambahan</th><th>Penilaian</th>
+              </tr></thead>
+              <tbody>
+                {grup.rows.map(g => {
+                  const pilih = !semua(kel) && kel.split(',').includes(g.nama);
+                  return (
+                    <tr key={g.nama} className={cx(pilih && 'bg-[#f3f7f5]')}>
+                      <td><button type="button" className="link-btn !no-underline font-medium text-left" onClick={() => ubah('kel', pilih ? 'all' : g.nama)}>{g.nama}</button>
+                        {g.kode && <span className="text-faint text-[11px]"> · program berkode</span>}</td>
+                      <td className="num font-mono">{fmt(g.program.size)}</td>
+                      <td className="text-[12px] text-soft">{[...g.wilayah].join(', ') || '–'}</td>
+                      <td className="text-[12px] text-soft">{[...g.merek.entries()].sort((a, b) => b[1] - a[1]).map(([mk, x]) => `${MEREK[mk] || mk} ${fmt(g.biaya ? x / g.biaya * 100 : 0, 0)}%`).join(', ')}</td>
+                      <td className="num font-mono font-semibold">{fmtIDRCompact(g.biaya)}</td>
+                      <td className="num font-mono">{g.zakPot > 0 ? fmt(g.pot / g.zakPot) : '–'}</td>
+                      <td className="num font-mono">{fmt(g.banding)}</td>
+                      <td className="num font-mono whitespace-nowrap">{g.saat == null || g.tanpa == null ? '–' : `${fmtTon(g.saat)} vs ${fmtTon(g.tanpa)}`}</td>
+                      <td className={cx('num font-mono', g.lift != null && (g.lift <= 0 ? 'text-red' : g.lift >= 0.1 ? 'text-green' : ''))}>{g.lift == null ? '–' : `${g.lift > 0 ? '+' : ''}${fmt(g.lift * 100, 0)}%`}</td>
+                      <td className="num font-mono">{g.perZakTambah == null ? '–' : fmt(g.perZakTambah)}</td>
+                      <td className={cx('text-[12px]', VONIS[g.vonis].cls)}>{VONIS[g.vonis].label}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+
+          {grup.bulan.length > 1 && (
+            <>
+              <h2 className="section-title mt-7">Kapan tiap kelompok jalan <span className="n">biaya promo per bulan; makin gelap makin besar</span></h2>
+              <TableWrap>
+                <table className="tbl-dense !min-w-[760px]">
+                  <caption className="sr-only">Biaya promo per kelompok per bulan</caption>
+                  <thead><tr><th>Kelompok</th>{grup.bulan.map(b => <th key={b} className="num">{MONTHS_ID[Number(b.slice(5))]} {b.slice(2, 4)}</th>)}</tr></thead>
+                  <tbody>
+                    {(() => {
+                      const maks = Math.max(1, ...grup.rows.flatMap(g => [...g.bulan.values()]));
+                      return grup.rows.slice(0, 25).map(g => (
+                        <tr key={g.nama}>
+                          <td className="text-[12.5px] whitespace-nowrap">{g.nama}</td>
+                          {grup.bulan.map(b => {
+                            const x = g.bulan.get(b) || 0, a = x > 0 ? 0.12 + 0.78 * Math.sqrt(x / maks) : 0;
+                            return <td key={b} className="num font-mono text-[11.5px]" style={{ background: a ? `rgba(201,130,43,${a})` : undefined, color: a > 0.6 ? '#fff' : undefined }}
+                              title={`${g.nama} ${b}: ${fmtIDR(x)}`}>{x > 0 ? fmtCompact(x) : ''}</td>;
+                          })}
+                        </tr>
+                      ));
+                    })()}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </>
+          )}
+
+          <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1 gap-4 mt-7">
             <Card title="Biaya promo per bulan">
               <div className="legend">
                 <span><i style={{ background: WARNA.potongan }} aria-hidden="true" />Potongan langsung</span>
@@ -209,13 +309,13 @@ export default function Promo() {
             </Card>
           </div>
 
-          <h2 className="section-title mt-8">Hasil per program promo <span className="n">toko yang sama: ton per bulan saat dapat promo vs bulan beli tanpa promo itu</span></h2>
+          <h2 className="section-title mt-8">Rincian per program <span className="n">toko yang sama: ton per bulan saat dapat promo vs bulan beli tanpa promo itu</span></h2>
           {!program.length ? <EmptyBox>Tidak ada program pada pilihan ini.</EmptyBox> : (
             <TableWrap>
               <table className="tbl-dense !min-w-[1120px]">
                 <caption className="sr-only">Hasil program promo</caption>
                 <thead><tr>
-                  <th>Program</th><th>Jenis</th><th>Distributor</th><th>Bulan</th><th className="num">DO</th><th className="num">Zak</th>
+                  <th>Program</th><th>Kelompok</th><th>Jenis</th><th>Distributor</th><th>Bulan</th><th className="num">DO</th><th className="num">Zak</th>
                   <th className="num">Biaya</th><th className="num">Per zak</th>
                   <th className="num" title="Toko yang punya bulan beli dengan dan tanpa promo ini">Toko pembanding</th>
                   <th className="num" title="Rata-rata ton per toko per bulan (J073)">Ton/bulan saat vs tanpa</th><th className="num">Kenaikan</th>
@@ -225,6 +325,7 @@ export default function Promo() {
                   {program.slice(0, 80).map(p => (
                     <tr key={`${p.dist}|${p.jenis}|${p.promo}`}>
                       <td className="font-medium text-[12.5px]">{p.promo}</td>
+                      <td className="text-[12px] text-soft">{p.kel}</td>
                       <td className="text-[12px]">{JENIS_PROMO[p.jenis] || p.jenis}</td>
                       <td className="text-[12px]">{nama(p.dist)}</td>
                       <td className="text-[12px] whitespace-nowrap">{fmtDate(p.awal).replace(/^\d+\s/, '')}{p.akhir !== p.awal && ` – ${fmtDate(p.akhir).replace(/^\d+\s/, '')}`}</td>
@@ -246,6 +347,8 @@ export default function Promo() {
           <div className="text-faint text-[12px] mt-2 leading-relaxed max-w-[980px]">
             <p>Sumber: ERP J078 DO Promo Detail, semen saja. Biaya = potongan langsung (Total Diskon) + cash back voucher yang diberikan.
               {v.pakaiVoucher > 0 && ` Pemakaian voucher lama ${fmtIDRCompact(v.pakaiVoucher)} tidak dihitung lagi (sudah dihitung saat voucher diberikan).`}</p>
+            <p className="mt-1">Kelompok: nama promo yang memuat kode TR / RJ + wilayah (mis. "Promo RJPL-NSUM-a", "Voucher TRPL-WKAL") digabung per kode; arti kodenya tidak ditebak.
+              Promo lokal tanpa kode dikelompokkan dari kata di namanya: {ATURAN_LOKAL.map(a => a.grup).join(', ')}, sisanya "lainnya".</p>
             <p className="mt-1">Kenaikan = ton per bulan toko saat dapat promo dibanding bulan toko itu membeli tanpa promo tersebut (J073, toko yang sama, semua bulan sejak data J078 ada).
               Ini petunjuk, bukan bukti: musim, harga, dan promo lain ikut berpengaruh. Penilaian butuh minimal 5 toko pembanding; naik 10% atau lebih = efektif.</p>
           </div>
