@@ -27,11 +27,11 @@ const judul = (s: unknown) => String(s ?? '').toLowerCase().replace(/(^|[\s(/.-]
 const kunci = (r: Row) => [erpDasar(r.dist_code), tgl(r.periode).slice(0, 7), r.product_code, r.tipe, r.zona || '', r.warehouse || ''].join('|');
 
 type Agr = { zak: number; zakT: number; tr: number; sub: number; hand: number; hdisc: number; ong: number; zakTagih: number; handToko: number; zakTruk: number;
-  zakBoth: number; tagihB: number; trukB: number; handB: number;
+  zakBoth: number; tagihB: number; trukB: number; handB: number; tagihAll: number;
   // ongkir DO vs tarif ERP (franco)
   zakCek: number; zakSesuai: number; zakMahal: number; zakMurah: number; sel: number; selMahal: number; selMurah: number;
   selTr: number; selSub: number; selHand: number; selAdd: number; zakTanpaTarif: number; zakTanpaRinci: number };
-const AGR_KEYS: (keyof Agr)[] = ['zak', 'zakT', 'tr', 'sub', 'hand', 'hdisc', 'ong', 'zakTagih', 'handToko', 'zakTruk', 'zakBoth', 'tagihB', 'trukB', 'handB',
+const AGR_KEYS: (keyof Agr)[] = ['zak', 'zakT', 'tr', 'sub', 'hand', 'hdisc', 'ong', 'zakTagih', 'handToko', 'zakTruk', 'zakBoth', 'tagihB', 'trukB', 'handB', 'tagihAll',
   'zakCek', 'zakSesuai', 'zakMahal', 'zakMurah', 'sel', 'selMahal', 'selMurah', 'selTr', 'selSub', 'selHand', 'selAdd', 'zakTanpaTarif', 'zakTanpaRinci'];
 const baru = (): Agr => Object.fromEntries(AGR_KEYS.map(k => [k, 0])) as Agr;
 const tambah = (a: Agr, b: Agr) => { AGR_KEYS.forEach(k => { a[k] += b[k]; }); };
@@ -62,7 +62,7 @@ export default function OngkosanTest() {
     (load.data?.tarif || []).forEach(r => {
       const x = ambil(r); x.nama = String(r.product_name || x.nama);
       x.zak += n(r.zak); x.zakT += n(r.zak_bertarif); x.tr += n(r.transport_x); x.sub += n(r.subsidi_x); x.hand += n(r.handling_x);
-      x.hdisc += n(r.handling_disc_x); x.ong += n(r.ongkir_x); x.zakTagih += n(r.zak_tagih); x.handToko += n(r.handling_toko_x);
+      x.hdisc += n(r.handling_disc_x); x.ong += n(r.ongkir_x); x.zakTagih += n(r.zak_tagih); x.tagihAll += n(r.tagih_x); x.handToko += n(r.handling_toko_x);
       x.zakTruk += n(r.zak_truk); x.zakBoth += n(r.zak_both); x.tagihB += n(r.tagih_both_x); x.trukB += n(r.truk_both_x); x.handB += n(r.handling_both_x);
       x.zakCek += n(r.zak_cek); x.zakSesuai += n(r.zak_sesuai); x.zakMahal += n(r.zak_mahal); x.zakMurah += n(r.zak_murah);
       x.sel += n(r.selisih_x); x.selMahal += n(r.sel_mahal_x); x.selMurah += n(r.sel_murah_x);
@@ -173,7 +173,8 @@ export default function OngkosanTest() {
       {!rows.length ? <EmptyBox>Belum ada DO J073 pada bulan ini.</EmptyBox> : (
         <>
           <div className="grid-kpi min-[1180px]:grid-cols-5">
-            <Kpi title="Ongkir dibayar toko /zak" value={tagihZ(t) == null ? '–' : fmt(tagihZ(t)!)} delta={`Delivery Price − Discount + Add, tanpa handling · ${fmt(t.zakBoth)} zak dibandingkan (${fmtPct(t.zak ? Math.min(1, t.zakBoth / t.zak) : null, 0)})`} />
+            <Kpi title="Ongkir dibayar toko /zak" value={tagihZ(t) == null ? '–' : fmt(tagihZ(t)!)} delta={<>Delivery Price − Discount + Add, tanpa handling · dari {fmt(t.zakBoth)} zak yang ada ongkos truknya ({fmtPct(t.zak ? Math.min(1, t.zakBoth / t.zak) : null, 0)}).
+                {bagi(t.tagihAll, t.zakTagih) != null && <> Semua DO ({fmt(t.zakTagih)} zak): <b>{fmt(bagi(t.tagihAll, t.zakTagih)!)}</b>/zak</>}</>} />
             <Kpi title="Bayar truk /zak" value={trukZ(t) == null ? '–' : fmt(trukZ(t)!)} delta="ORDB019 per baris produk; zak yang sama dengan kartu ongkir" />
             <Kpi title="Margin /zak" value={marginZ(t) == null ? '–' : `${marginZ(t)! > 0 ? '+' : ''}${fmt(marginZ(t)!)}`}
               delta={marginZ(t) == null ? (tipe === 'floor' ? 'franco floor belum dibandingkan (ORDB019 tanpa handling)' : '–') : marginZ(t)! < 0 ? 'rugi: bayar truk lebih besar dari ongkir toko' : 'untung'} />
