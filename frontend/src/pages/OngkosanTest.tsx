@@ -136,25 +136,33 @@ export default function OngkosanTest() {
   // margin = ongkir angkut (Delivery Price − Discount + Add, tanpa handling) − bayar truk; franco floor belum dibandingkan
   const tagihZ = (a: Agr) => bagi(a.tagihB, a.zakBoth), trukZ = (a: Agr) => bagi(a.trukB, a.zakBoth);
   const marginZ = (a: Agr) => { const x = tagihZ(a), y = trukZ(a); return x == null || y == null ? null : x - y; };
+  // dua kelompok kolom, masing-masing dari kumpulan zak sendiri supaya yang dibandingkan sebanding
+  const grup = (lead: number) => (
+    <tr><th colSpan={lead + 1}></th>
+      <th colSpan={4} className="text-center !normal-case" title="Semua zak yang tarifnya ketemu / ada ongkir di DO">Tarif ERP vs ongkir di DO · semua zak</th>
+      <th colSpan={4} className="text-center !normal-case" title="Hanya zak yang punya ongkir di DO dan ongkos truk ORDB019">Margin · zak yang ada ongkos truk</th></tr>
+  );
   const kepala = <>
     <th className="num">Zak terjual</th>
-    <th className="num" title="Ongkir yang tertulis di baris DO J073 (Delivery Price − Discount + Add, tanpa handling) ÷ zak">Ongkir toko /zak</th>
-    <th className="num" title="ORDB019: Total baris produk ÷ Qty (perjalanan tanpa harga per baris dibagi menurut berat)">Bayar truk /zak</th>
-    <th className="num" title="Ongkir toko (tanpa handling) − bayar truk">Margin /zak</th>
-    <th className="num" title="Zak yang punya ongkir di DO dan ongkos truk (dipakai untuk 3 kolom sebelumnya) ÷ zak terjual; franco floor 0% (belum dibandingkan)">Dibandingkan</th>
     <th className="num" title="Tarif ERP Transport ditimbang zak (Power BI: Rasio Ongkir)">Tarif Transport</th>
-    <th className="num">Tarif Subsidi</th><th className="num">Tarif Handling</th><th className="num" title="Subsidi kedua (setelah Handling) di harga ERP">Tarif H. Disc</th>
+    <th className="num" title="Tarif ERP Subsidi ditimbang zak; minus = potongan ke toko">Tarif Subsidi</th>
+    <th className="num" title="Transport + Subsidi = ongkir menurut tarif">Tarif ongkir</th>
+    <th className="num" title="Delivery Price − Discount + Add di baris DO J073 (tanpa handling) ÷ zak, semua DO yang ada rinciannya. Seharusnya ≈ Tarif ongkir">Ongkir di DO</th>
+    <th className="num" title="Ongkir di DO, hanya zak yang ada ongkos truknya">Ongkir toko /zak</th>
+    <th className="num" title="ORDB019: Total baris produk ÷ Qty (perjalanan tanpa harga per baris dibagi menurut berat)">Bayar truk /zak</th>
+    <th className="num" title="Ongkir toko − bayar truk">Margin /zak</th>
+    <th className="num" title="Zak yang ada ongkos truknya ÷ zak terjual">Zak ada truk</th>
   </>;
   const kolom = (a: Agr) => <>
     <td className="num font-mono">{fmt(a.zak)}</td>
+    <td className="num font-mono text-soft"><Angka v={bagi(a.tr, a.zakT)} /></td>
+    <td className="num font-mono text-soft"><Angka v={bagi(a.sub, a.zakT)} /></td>
+    <td className="num font-mono"><Angka v={bagi(a.tr + a.sub, a.zakT)} /></td>
+    <td className="num font-mono"><Angka v={bagi(a.tagihAll, a.zakTagih)} tebal /></td>
     <td className="num font-mono"><Angka v={tagihZ(a)} /></td>
     <td className="num font-mono"><Angka v={trukZ(a)} tebal /></td>
     <td className="num font-mono"><Margin v={marginZ(a)} /></td>
     <td className={cx('num font-mono text-[12px]', a.zak > 0 && a.zakBoth / a.zak < 0.8 ? 'text-amber' : 'text-soft')}>{a.zak > 0 ? fmtPct(Math.min(1, a.zakBoth / a.zak), 0) : '–'}</td>
-    <td className="num font-mono text-soft"><Angka v={bagi(a.tr, a.zakT)} /></td>
-    <td className="num font-mono text-soft"><Angka v={bagi(a.sub, a.zakT)} /></td>
-    <td className="num font-mono text-soft"><Angka v={bagi(a.hand, a.zakT)} /></td>
-    <td className="num font-mono text-soft"><Angka v={bagi(a.hdisc, a.zakT)} /></td>
   </>;
 
   return (
@@ -185,19 +193,19 @@ export default function OngkosanTest() {
 
           <h2 className="section-title mt-7">Per produk <span className="n">{bulanLabel(dariOk)} – {bulanLabel(sampaiOk)}</span></h2>
           <TableWrap><table className="tbl-dense !min-w-[1000px]">
-            <thead><tr><th>Produk</th>{kepala}</tr></thead>
+            <thead>{grup(0)}<tr><th>Produk</th>{kepala}</tr></thead>
             <tbody>{v.perProduk.map(([p, a]) => <tr key={p}><td>{p} <span className="text-soft text-[12px]">· {namaProduk.get(p)}</span></td>{kolom(a)}</tr>)}</tbody>
           </table></TableWrap>
 
           <h2 className="section-title mt-7">Per zona</h2>
           <TableWrap><table className="tbl-dense !min-w-[1000px]">
-            <thead><tr><th>Zona</th>{kepala}</tr></thead>
+            <thead>{grup(0)}<tr><th>Zona</th>{kepala}</tr></thead>
             <tbody>{v.perZona.slice(0, 200).map(a => <tr key={a.zona}><td>{judul(a.zona) || 'Tanpa zona'}</td>{kolom(a)}</tr>)}</tbody>
           </table></TableWrap>
 
           <h2 className="section-title mt-7">Detail per zona, tipe kirim, gudang <span className="n">{fmt(Math.min(400, v.detail.length))} dari {fmt(v.detail.length)} baris; saring distributor / produk untuk melihat semua</span></h2>
           <TableWrap><table className="tbl-dense !min-w-[1320px]">
-            <thead><tr>
+            <thead>{grup(4)}<tr>
               <th>Distributor</th><th>Produk</th><th>Zona</th><th>Tipe kirim</th><th>Gudang</th>{kepala}
               <th className="num" title="Zak dibandingkan baris ini ÷ zak dibandingkan distributor x produk">% share</th>
               <th className="num" title="Bayar truk /zak x % share; dijumlah per distributor x produk = bayar truk /zak distributor x produk">Kontribusi</th>
