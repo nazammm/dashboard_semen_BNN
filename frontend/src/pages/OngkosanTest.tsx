@@ -31,9 +31,9 @@ type Agr = { zak: number; zakT: number; tr: number; sub: number; hand: number; h
   // ongkir DO vs tarif ERP (franco)
   zakCek: number; zakSesuai: number; zakMahal: number; zakMurah: number; sel: number; selMahal: number; selMurah: number;
   selTr: number; selSub: number; selHand: number; selAdd: number; zakTanpaTarif: number; zakTanpaRinci: number;
-  zakDalamHarga: number; zakTidakDitagih: number };
+  zakDalamHarga: number; zakTidakDitagih: number; zakTarifLama: number };
 const AGR_KEYS: (keyof Agr)[] = ['zak', 'zakT', 'tr', 'sub', 'hand', 'hdisc', 'ong', 'zakTagih', 'handToko', 'zakTruk', 'zakBoth', 'tagihB', 'trukB', 'handB', 'tagihAll',
-  'zakCek', 'zakSesuai', 'zakMahal', 'zakMurah', 'sel', 'selMahal', 'selMurah', 'selTr', 'selSub', 'selHand', 'selAdd', 'zakTanpaTarif', 'zakTanpaRinci', 'zakDalamHarga', 'zakTidakDitagih'];
+  'zakCek', 'zakSesuai', 'zakMahal', 'zakMurah', 'sel', 'selMahal', 'selMurah', 'selTr', 'selSub', 'selHand', 'selAdd', 'zakTanpaTarif', 'zakTanpaRinci', 'zakDalamHarga', 'zakTidakDitagih', 'zakTarifLama'];
 const baru = (): Agr => Object.fromEntries(AGR_KEYS.map(k => [k, 0])) as Agr;
 const tambah = (a: Agr, b: Agr) => { AGR_KEYS.forEach(k => { a[k] += b[k]; }); };
 const bagi = (x: number, z: number) => (z >= 1 ? x / z : null);
@@ -75,7 +75,7 @@ export default function OngkosanTest() {
       x.sel += n(r.selisih_x); x.selMahal += n(r.sel_mahal_x); x.selMurah += n(r.sel_murah_x);
       x.selTr += n(r.sel_transport_x); x.selSub += n(r.sel_subsidi_x); x.selHand += n(r.sel_handling_x); x.selAdd += n(r.sel_tambah_x);
       x.zakTanpaTarif += n(r.zak_tanpa_tarif); x.zakTanpaRinci += n(r.zak_tanpa_rinci);
-      x.zakDalamHarga += n(r.zak_dalam_harga); x.zakTidakDitagih += n(r.zak_tidak_ditagih);
+      x.zakDalamHarga += n(r.zak_dalam_harga); x.zakTidakDitagih += n(r.zak_tidak_ditagih); x.zakTarifLama += n(r.zak_tarif_lama);
     });
     return [...m.values()];
   }, [load.data]);
@@ -394,7 +394,7 @@ function CekTarif({ t, cekDist, cekZona, doSelisih, adaDo, nama }: {
       <h2 className="section-title mt-9">Ongkir DO vs tarif ERP <span className="n">franco retail tanpa franco floor (DO proyek tidak dicek: harga nego) · ongkir di baris DO J073 (termasuk handling) dibanding tarif yang berlaku di tanggal DO</span></h2>
       {!t.zakCek ? <EmptyBox>Belum ada DO franco yang bisa dicek (rincian ongkir di DO dan tarif ERP). Jalankan ulang 51_ongkosan_test.sql kalau kolomnya belum muncul.</EmptyBox> : <>
         <div className="grid-kpi min-[1180px]:grid-cols-4">
-          <Kpi title="Sesuai tarif" value={pct(t.zakSesuai, t.zakCek)} delta={`${fmt(t.zakSesuai)} dari ${fmt(t.zakCek)} zak dicek (${pct(t.zakCek, franco)} zak franco)`} />
+          <Kpi title="Sesuai tarif" value={pct(t.zakSesuai, t.zakCek)} delta={`${fmt(t.zakSesuai)} dari ${fmt(t.zakCek)} zak dicek (${pct(t.zakCek, franco)} zak franco)${t.zakTarifLama > 0 ? ` · ${fmt(t.zakTarifLama)} zak memakai tarif versi saat dipesan (tarif berganti sebelum tanggal DO)` : ''}`} />
           <Kpi title="Lebih mahal dari tarif" value={pct(t.zakMahal, t.zakCek)}
             delta={t.zakMahal > 0 ? `${fmt(t.zakMahal)} zak · rata-rata +${fmt(t.selMahal / t.zakMahal)}/zak · +Rp ${fmt(t.selMahal)}` : 'tidak ada'} />
           <Kpi title="Lebih murah dari tarif" value={pct(t.zakMurah, t.zakCek)}
@@ -453,7 +453,7 @@ function CekTarif({ t, cekDist, cekZona, doSelisih, adaDo, nama }: {
           <p><b>Padanan kolom</b> (dicek di 20.786 baris DO franco Jan–Nov 2026): Delivery Price = Transport, Delivery Discount = Subsidi (di tarif bertanda minus),
             Handling Cost = Handling + Handling Disc. Total ongkir di DO = ongkir tarif pada 94,6% baris. Selisih dipecah per komponen; jumlah keempat kolom "dari …" = selisih bersih per zak.</p>
           <p className="mt-1">Plus = toko membayar lebih dari tarif, minus = lebih murah. Kuning dipakai hanya untuk peringatan data (tanpa tarif / tanpa rincian).
-            Selisih bisa karena harga di DO diisi manual, subsidi tidak dipakai di DO, atau tarif yang cocok bukan versi yang dipakai saat DO dibuat (lihat kolom "Berlaku dari").</p>
+            ERP memakai tarif di tanggal ORDER: kalau tarif berganti di antara tanggal order dan tanggal DO, DO dicocokkan juga dengan tarif versi sebelumnya ("Berlaku dari" menunjukkan versi yang dipakai). Selisih yang tersisa = harga di DO memang diisi beda dari daftar harga.</p>
         </div>
       </>}
     </>

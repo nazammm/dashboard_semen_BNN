@@ -51,7 +51,9 @@ with s0 as (
 ), d0 as (
   select s.*, s.dp_x - s.dd_x + s.da_x as ongkir, tm.delivery_type as tipe_harga, coalesce(tm.delivery_type like 'LOCO%', false) as loco,
          coalesce(tm.delivery_type, upper(split_part(btrim(coalesce(s.delivery_type, '?')), ' ', 1))) as tipe,
-         tk.transport, tk.subsidi, tk.handling as t_handling, tk.subsidi2, tk.ongkir as t_ongkir, tk.berlaku_dari, t.zak_truk, t.truk, hl.loco as harga_loco
+         tk.transport as c_transport, tk.subsidi as c_subsidi, tk.handling as c_handling, tk.subsidi2 as c_subsidi2, tk.ongkir as c_ongkir, tk.berlaku_dari as c_dari,
+         tp.transport as p_transport, tp.subsidi as p_subsidi, tp.handling as p_handling, tp.subsidi2 as p_subsidi2, tp.ongkir as p_ongkir, tp.berlaku_dari as p_dari,
+         t.zak_truk, t.truk, hl.loco as harga_loco, hlp.loco as loco_prev
   from s
   left join sementrack.v_ongkos_truk_do t on t.dist_code = s.dist_code and t.do_no = s.do_no and t.product_code = s.product_code
   left join lateral (select m.delivery_type from sementrack.harga_tipe_map m where m.kode = upper(split_part(btrim(s.delivery_type), ' ', 1)) limit 1) tm on true
@@ -62,16 +64,39 @@ with s0 as (
                        and hk.delivery_type = tm.delivery_type and hk.zone = s.zona
                        and s.do_date >= hk.berlaku_dari and (hk.berlaku_sampai is null or s.do_date <= hk.berlaku_sampai)
                      order by case when hk.warehouse = s.warehouse then 0 else 1 end, hk.berlaku_dari desc limit 1) tk on true
+  left join lateral (select coalesce(hk.transport, 0) as transport, coalesce(hk.subsidi, 0) as subsidi, coalesce(hk.handling, 0) as handling,
+                            coalesce(hk.subsidi2, 0) as subsidi2, hk.ongkir, hk.berlaku_dari
+                     from sementrack.harga_kirim hk
+                     where coalesce(tm.delivery_type, '') not like 'LOCO%' and hk.dist_code = s.dist_code and hk.product_code = s.product_code
+                       and hk.delivery_type = tm.delivery_type and hk.zone = s.zona and hk.berlaku_sampai < s.do_date
+                     order by case when hk.warehouse = s.warehouse then 0 else 1 end, hk.berlaku_sampai desc limit 1) tp on true
   left join lateral (select coalesce(h.price, h.net_price) as loco from sementrack.harga_loco h
                      where s.zak_nr > 0 and h.dist_code = s.dist_code and h.product_code = s.product_code
                        and s.do_date >= h.berlaku_dari and (h.berlaku_sampai is null or s.do_date <= h.berlaku_sampai)
                      order by (h.warehouse = s.warehouse) desc, h.berlaku_dari desc limit 1) hl on true
-), d1 as (
+  left join lateral (select coalesce(h.price, h.net_price) as loco from sementrack.harga_loco h
+                     where s.zak_nr > 0 and h.dist_code = s.dist_code and h.product_code = s.product_code and h.berlaku_sampai < s.do_date
+                     order by (h.warehouse = s.warehouse) desc, h.berlaku_sampai desc limit 1) hlp on true
+), dv as (
   select d0.*,
-         case when not loco and zak_nr > 0 and order_nr_harga = order_nr and harga_loco is not null then
-           case when t_ongkir is not null and abs(harga_nr_x / order_nr - harga_loco - t_ongkir) <= 1 then transport + subsidi
-                when abs(harga_nr_x / order_nr - harga_loco) <= 1 then 0 end end as ongkir_harga
+         (not loco and zak_order_rinci > 0 and p_ongkir is not null
+          and not coalesce(c_ongkir is not null and abs((ongkir + handling) / zak_order_rinci - c_ongkir) <= 1, false)
+          and abs((ongkir + handling) / zak_order_rinci - p_ongkir) <= 1)::int as tarif_lama,
+         case when not loco and zak_nr > 0 and order_nr_harga = order_nr then harga_nr_x / order_nr end as hz
   from d0
+), d1 as (
+  select dv.*,
+         case when tarif_lama = 1 then p_transport else c_transport end as transport, case when tarif_lama = 1 then p_subsidi else c_subsidi end as subsidi,
+         case when tarif_lama = 1 then p_handling else c_handling end as t_handling, case when tarif_lama = 1 then p_subsidi2 else c_subsidi2 end as subsidi2,
+         case when tarif_lama = 1 then p_ongkir else c_ongkir end as t_ongkir, case when tarif_lama = 1 then p_dari else c_dari end as berlaku_dari,
+         case when hz is null then null
+              when harga_loco is not null and c_ongkir is not null and abs(hz - harga_loco - c_ongkir) <= 1 then c_transport + c_subsidi
+              when loco_prev is not null and c_ongkir is not null and abs(hz - loco_prev - c_ongkir) <= 1 then c_transport + c_subsidi
+              when harga_loco is not null and p_ongkir is not null and abs(hz - harga_loco - p_ongkir) <= 1 then p_transport + p_subsidi
+              when loco_prev is not null and p_ongkir is not null and abs(hz - loco_prev - p_ongkir) <= 1 then p_transport + p_subsidi
+              when harga_loco is not null and abs(hz - harga_loco) <= 1 then 0
+              when loco_prev is not null and abs(hz - loco_prev) <= 1 then 0 end as ongkir_harga
+  from dv
 ), d as (
   select d1.*, case when ongkir_harga is not null then zak_nr else 0 end as zak_dh, case when ongkir_harga is not null then order_nr else 0 end as order_dh from d1
 )
@@ -99,6 +124,7 @@ select d.dist_code, date_trunc('month', d.do_date)::date as periode, d.product_c
        round(sum(case when d.zak_both > 0 then d.handling_toko / nullif(d.zak_tagih, 0) * d.zak_both else 0 end), 2) as handling_both_x,
        round(sum(case when d.dicek then d.zak_rinci else 0 end), 2) as zak_cek,
        round(sum(case when d.dicek and abs(d.selisih) <= d.zak_order_rinci then d.zak_rinci else 0 end), 2) as zak_sesuai,
+       round(sum(case when d.dicek and d.tarif_lama = 1 then d.zak_rinci else 0 end), 2) as zak_tarif_lama,
        round(sum(case when d.dicek and d.selisih > d.zak_order_rinci then d.zak_rinci else 0 end), 2) as zak_mahal,
        round(sum(case when d.dicek and d.selisih < -d.zak_order_rinci then d.zak_rinci else 0 end), 2) as zak_murah,
        round(sum(case when d.dicek then d.selisih else 0 end), 2) as selisih_x,
