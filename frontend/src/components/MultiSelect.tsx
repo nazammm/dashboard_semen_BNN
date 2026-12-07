@@ -6,10 +6,12 @@ import { cx } from './ui';
  * dibandingkan (lihat pilih / cocok di lib/saring.ts). Pilihan yang tidak ada di daftar (mis. karena saringan lain
  * berubah) diabaikan saat ditampilkan.
  */
-export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Semua', className, minWidth = 150 }: {
+export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Semua', className, minWidth = 150, tunggal = false }: {
   label: string; value: string; onChange: (v: string) => void;
   options: { value: string; label: string; ket?: string }[];
   semuaLabel?: string; className?: string; minWidth?: number;
+  /** Pilih satu saja (distributor / region di halaman stok, sell in / out, logistik, harga, promo). Nilai tetap 'all' atau satu kode. */
+  tunggal?: boolean;
 }) {
   const [buka, setBuka] = useState(false);
   const [cari, setCari] = useState('');
@@ -37,6 +39,7 @@ export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Sem
   }, [buka]);
 
   const ubah = (v: string) => {
+    if (tunggal) { onChange(pilih.has(v) && pilih.size === 1 ? 'all' : v); setBuka(false); setCari(''); return; }
     const s = new Set([...pilih].filter(x => options.some(o => o.value === x)));
     if (s.has(v)) s.delete(v); else s.add(v);
     onChange(s.size === 0 || s.size === options.length ? 'all' : [...s].join(','));
@@ -60,17 +63,18 @@ export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Sem
         <span id={id + 'v'} className="truncate">{ringkas}</span><span aria-hidden="true" className="text-faint">▾</span>
       </button>
       {buka && (
-        <div className="ms-panel" ref={panel} style={posisi} role="listbox" aria-multiselectable="true" aria-labelledby={id + 'l'}>
+        <div className="ms-panel" ref={panel} style={posisi} role="listbox" aria-multiselectable={!tunggal} aria-labelledby={id + 'l'}>
           {options.length > 8 && (
             <input type="search" className="!w-full !text-[13px] mb-1.5" placeholder="Cari…" value={cari} onChange={e => setCari(e.target.value)} autoFocus aria-label={`Cari ${label}`} />
           )}
           <label className="ms-opsi font-medium">
-            <input type="checkbox" checked={!ada.length} onChange={() => onChange('all')} />{semuaLabel}
+            <input type={tunggal ? 'radio' : 'checkbox'} name={tunggal ? id + 'r' : undefined} checked={!ada.length} onChange={() => { onChange('all'); if (tunggal) setBuka(false); }} />{semuaLabel}
           </label>
           <div className="max-h-[280px] overflow-y-auto">
             {tampil.map(o => (
               <label key={o.value} className="ms-opsi">
-                <input type="checkbox" checked={pilih.has(o.value)} onChange={() => ubah(o.value)} />
+                <input type={tunggal ? 'radio' : 'checkbox'} name={tunggal ? id + 'r' : undefined} checked={pilih.has(o.value)} onChange={() => ubah(o.value)}
+                  onClick={tunggal && pilih.has(o.value) ? () => ubah(o.value) : undefined} />
                 <span className="truncate">{o.label}</span>{o.ket && <span className="ml-auto text-faint text-[11.5px] pl-2">{o.ket}</span>}
               </label>
             ))}

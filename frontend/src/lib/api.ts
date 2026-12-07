@@ -57,7 +57,13 @@ export async function apiGet<T = Row[]>(path: string): Promise<T> {
 export const PRODUK_RESMI = ['CMT001', 'CMT002', 'RJW003', 'RJW004', 'CWC001'];
 const RESMI = new Set(PRODUK_RESMI);
 /** Baris yang punya kolom product_code hanya dipakai kalau produknya resmi (berlaku untuk semua halaman). */
-export const produkResmi = (r: Row) => !('product_code' in r) || r.product_code == null || r.product_code === '' || RESMI.has(String(r.product_code).trim().toUpperCase());
+export const produkResmi = (r: Row) => (!('product_code' in r) || r.product_code == null || r.product_code === '' || RESMI.has(String(r.product_code).trim().toUpperCase()))
+  && retail(r);
+/** Dashboard hanya retail: baris dengan segmen / cust group proyek, relasi, dst. tidak dipakai (Sell In "Project" TIRO tidak memakai kolom ini, jadi tetap tampil). */
+const retail = (r: Row) => {
+  const g = r.segmen ?? r.cust_group;
+  return g == null || g === '' || String(g).trim().toUpperCase() === 'RETAIL';
+};
 
 export async function apiGetAll(view: string, query: string): Promise<Row[]> {
   const pageSize = 10000;

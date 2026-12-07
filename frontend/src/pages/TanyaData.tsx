@@ -51,7 +51,7 @@ export default function TanyaData() {
     const t = teks.trim();
     if (!t) return;
     const id = ++nomor.current;
-    setItems(xs => [{ id, tanya: t, jawab: null }, ...xs]);
+    setItems([{ id, tanya: t, jawab: null }]);   // jawaban baru menggantikan yang lama
     setQ('');
     try {
       const j = await jawab(t, ctx);

@@ -263,9 +263,9 @@ function Body({ peta, monthly, targets, status, ta, Y }: { peta: Peta[]; monthly
         )}>
         <Select label="Periode dari" value={mFrom} onChange={e => { const x = +e.target.value; setMFrom(x); if (x > mTo) setMTo(x); }} options={monthOpts} />
         <Select label="sampai" value={mTo} onChange={e => { const x = +e.target.value; setMTo(x); if (x < mFrom) setMFrom(x); }} options={monthOpts} />
-        <MultiSelect label="Region" value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
+        <MultiSelect label="Region" tunggal value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
           options={regions.map(r => ({ value: r, label: r }))} />
-        <MultiSelect label="Distributor" value={baris} onChange={setBaris} semuaLabel="Semua distributor" minWidth={160}
+        <MultiSelect label="Distributor" tunggal value={baris} onChange={setBaris} semuaLabel="Semua distributor" minWidth={160}
           options={barisOpts.map(p => ({ value: String(p.id), label: peta.filter(x => x.nama === p.nama).length > 1 ? `${p.nama} (${p.region})` : p.nama, ket: isSubdist(p) ? 'subdist' : undefined }))} />
         <MultiSelect label="Tipe semen" value={tipe} onChange={setTipe} semuaLabel="Semua tipe" minWidth={130} options={TIPE_OPTS.filter(o => o.value !== 'all')} />
         {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={resetFilter}>Reset filter</button>}

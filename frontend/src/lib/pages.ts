@@ -39,7 +39,7 @@ export const NAV_GROUPS = [
     { id: 'lacak', label: 'Logistik', icon: ICONS.lacak },
     { id: 'outstanding-do', label: 'Pesanan ke Pabrik (OS DO)', icon: ICONS.outstanding },
     { id: 'ongkos-kirim', label: 'Subsidi Ongkosan', icon: ICONS.truk },
-    { id: 'harga-produk', label: 'Harga Produk', icon: ICONS.harga },
+    { id: 'harga-produk', label: 'Harga & Promo', icon: ICONS.harga },
   ] },
   { label: 'Administrasi', items: [
     { id: 'kelola-data', label: 'Kelola Data', icon: ICONS.database },
@@ -75,7 +75,8 @@ export const MENU: { label: string; items: MenuItem[] }[] = [
     { key: 'log-toko', label: 'Vendor', icon: ICONS.truk, dalam: true, tabs: [{ id: 'logistik-toko', label: 'Vendor' }] },
   ] },
   { label: 'Harga & Ongkos', items: [
-    { key: 'log-harga', label: 'Harga & promo', icon: ICONS.harga, dalam: true, tabs: [{ id: 'logistik-harga', label: 'Harga & promo' }] },
+    { key: 'log-harga', label: 'Harga', icon: ICONS.harga, dalam: true, tabs: [{ id: 'logistik-harga', label: 'Harga' }] },
+    { key: 'log-promo', label: 'Promo', icon: ICONS.efek, dalam: true, tabs: [{ id: 'logistik-promo', label: 'Promo' }] },
     { key: 'subsidi-ongkosan', label: 'Subsidi Ongkosan', icon: ICONS.truk, dalam: true, tabs: [{ id: 'subsidi-ongkosan', label: 'Subsidi Ongkosan' }] },
   ] },
   { label: '', items: [
@@ -96,13 +97,14 @@ export const IZIN_HALAMAN: Record<string, string[]> = {
   'pesanan-toko': ['os-do-toko'],
   'logistik-biaya': ['efektivitas'],
   'logistik-harga': ['harga-produk', 'efektivitas'],
+  'logistik-promo': ['harga-produk', 'efektivitas'],
   'subsidi-ongkosan': ['ongkos-kirim'],
   'logistik-ongkosan-test': ['ongkos-kirim'],
 };
 /** Bagian Logistik untuk tab lama (?tab=...) supaya tautan lama tetap jalan. */
 export const BAGIAN_TAB: Record<string, string> = {
   pabrik: 'logistik-pabrik', rekapdo: 'logistik-pabrik', stok: 'logistik-stok', kapal: 'logistik-kapal', darat: 'logistik-darat',
-  toko: 'pesanan-toko', rencana: 'logistik-toko', vendor: 'logistik-toko', ongkos: 'subsidi-ongkosan', efektivitas: 'logistik-biaya', harga: 'logistik-harga', promo: 'logistik-harga',
+  toko: 'pesanan-toko', rencana: 'logistik-toko', vendor: 'logistik-toko', ongkos: 'subsidi-ongkosan', efektivitas: 'logistik-biaya', harga: 'logistik-harga', promo: 'logistik-promo',
 };
 export const keLogistik = (tab: string) => `/${BAGIAN_TAB[tab] || 'lacak'}?tab=${tab}`;
 /** Menu tempat sebuah halaman berada. */
@@ -114,5 +116,5 @@ export const PAGE_LABEL: Record<string, string> = {
   'toko-detail': 'Detail Toko',
   stock: 'Stok Gudang (pindah ke Logistik)',
   lacak: 'Semua Stok',
-  'logistik-pabrik': 'Order ke Pabrik', 'logistik-kapal': 'Kapal', 'logistik-darat': 'Darat', 'logistik-stok': 'Stok Gudang', 'logistik-toko': 'Vendor', 'pesanan-toko': 'Pesanan Toko', 'subsidi-ongkosan': 'Subsidi Ongkosan', 'logistik-biaya': 'Efektivitas Angkutan', 'logistik-harga': 'Harga & Promo', 'logistik-ongkosan-test': 'Subsidi Ongkosan',
+  'logistik-pabrik': 'Order ke Pabrik', 'logistik-kapal': 'Kapal', 'logistik-darat': 'Darat', 'logistik-stok': 'Stok Gudang', 'logistik-toko': 'Vendor', 'pesanan-toko': 'Pesanan Toko', 'subsidi-ongkosan': 'Subsidi Ongkosan', 'logistik-biaya': 'Efektivitas Angkutan', 'logistik-harga': 'Harga', 'logistik-promo': 'Promo', 'logistik-ongkosan-test': 'Subsidi Ongkosan',
 };
