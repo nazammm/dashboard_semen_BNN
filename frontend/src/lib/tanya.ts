@@ -83,7 +83,7 @@ export const CONTOH: { grup: string; items: string[] }[] = [
   ] },
   { grup: 'Salesman', items: ['Siapa salesman paling konsisten tahun ini?', 'Salesman omzet tertinggi PKB bulan ini', 'Salesman mana yang belum capai target?', 'Berapa jumlah salesman INSA?'] },
   { grup: 'Sell in & stok', items: ['Sell in Riau bulan ini', 'Region mana sell in tertinggi tahun ini?', 'Stok semen per region', 'Stok Rajawali Lampung'] },
-  { grup: 'Harga & ongkir', items: ['Margin ongkir per distributor tahun ini', 'Margin ongkir BMM per bulan', 'Zona mana margin ongkir PKB paling rendah?', 'Harga loco Rajawali PTK'] },
+  { grup: 'Harga & ongkir', items: ['Subsidi ongkosan per distributor tahun ini', 'Margin ongkir BMM per bulan', 'Zona mana margin ongkir PKB paling rendah?', 'Harga loco Rajawali PTK'] },
 ];
 
 /* ---------------- memahami pertanyaan ---------------- */

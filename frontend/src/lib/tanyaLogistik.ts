@@ -1,13 +1,13 @@
 /* ============================================================================
    Tanya Data: margin ongkir (retail) dan harga Loco.
-   Margin ongkir sama dengan halaman Margin ongkir (v_ongkosan_test, 51_ongkosan_test.sql): franco truk retail, tanpa franco floor,
+   Margin ongkir sama dengan halaman Subsidi Ongkosan (v_ongkosan_test, 51_ongkosan_test.sql): franco truk retail, tanpa franco floor,
    ongkir toko − bayar truk per zak, hanya dari zak yang punya keduanya. Harga Loco dari v_harga_produk (harga ERP yang berlaku hari ini).
 ============================================================================ */
 import { erpDasar } from './distErp';
 import type { Row } from './types';
 import { BLN, BULAN, nf, type Jawaban, type Paham } from './tanya';
 
-export const tanyaOngkir = (q: string) => /ongkir|ongkos (kirim|angkut)|bayar truk|biaya (truk|angkut)|margin angkut/.test(q);
+export const tanyaOngkir = (q: string) => /ongkir|subsidi ongkos|ongkosan|ongkos (kirim|angkut)|bayar truk|biaya (truk|angkut)|margin angkut/.test(q);
 export const tanyaHarga = (q: string) => /\bharga\b|\bloco\b/.test(q) && !/om[sz]et|penjualan/.test(q);
 
 const n = (v: unknown) => Number(v) || 0;
@@ -26,8 +26,8 @@ export const pemberiNama = (dists: { code: string }[]) => {
 };
 
 export function jawabOngkir(p: Paham, rows: Row[] | null, namaDist: (erp: string) => string): Jawaban {
-  const link = { to: '/logistik-ongkosan-test', label: 'Buka Margin ongkir' };
-  if (!rows) return { ok: false, paham: ['Margin ongkir'], teks: 'Akun Anda tidak punya akses ke data ongkos kirim.', catatan: [] };
+  const link = { to: '/subsidi-ongkosan', label: 'Buka Subsidi Ongkosan' };
+  if (!rows) return { ok: false, paham: ['Subsidi Ongkosan'], teks: 'Akun Anda tidak punya akses ke data ongkos kirim.', catatan: [] };
   const bset = new Set(p.bulan), dset = p.dists.length ? new Set(p.dists.map(erpDasar)) : null;
   const pakai = rows.filter(r => {
     const t = String(r.periode).slice(0, 7), tipe = String(r.tipe || '');
@@ -44,7 +44,7 @@ export function jawabOngkir(p: Paham, rows: Row[] | null, namaDist: (erp: string
     map.set(k, a);
   });
   const konteks = `${p.dists.length ? p.dists.join(', ') : 'semua distributor'} ${periodeTeks(p)}`;
-  const paham = ['Margin ongkir', 'Retail, franco truk', p.dists.length ? p.dists.join(', ') : 'Semua distributor', periodeTeks(p),
+  const paham = ['Subsidi Ongkosan · margin ongkir', 'Retail, franco truk', p.dists.length ? p.dists.join(', ') : 'Semua distributor', periodeTeks(p),
     `Per ${dimensi === 'bulan' ? 'bulan' : dimensi === 'zona' ? 'zona' : 'distributor'}`];
   const catatan = ['Ongkir toko = Delivery Price − Discount + Add di DO J073 (tanpa handling); bayar truk dari ORDB019; hanya zak yang punya keduanya.',
     'DO proyek, loco, dan franco floor tidak dihitung.'];
@@ -83,7 +83,7 @@ export function jawabHarga(p: Paham, rows: Row[] | null, namaDist: (erp: string)
   loco.forEach(r => { const k = [erpDasar(r.dist_code), r.product_code, r.warehouse].join('|'); const x = map.get(k); if (!x || String(r.berlaku_dari) > String(x.berlaku_dari)) map.set(k, r); });
   const baris = [...map.values()].sort((a, b) => String(a.dist_code).localeCompare(String(b.dist_code)) || String(a.product_code).localeCompare(String(b.product_code)));
   const paham = ['Harga Loco (ambil di gudang)', p.dists.length ? p.dists.join(', ') : 'Semua distributor', ...(p.jenis ? [p.jenis] : []), `Berlaku ${hari}`];
-  const catatan = ['Harga Loco = Net Price LOCO GUDANG di daftar harga ERP yang berlaku hari ini. Tarif kirim per zona ada di halaman Margin ongkir.'];
+  const catatan = ['Harga Loco = Net Price LOCO GUDANG di daftar harga ERP yang berlaku hari ini. Tarif kirim per zona ada di halaman Subsidi Ongkosan.'];
   if (p.bulanDisebut || p.tahunDisebut) catatan.unshift('Harga selalu dijawab dengan yang berlaku hari ini; riwayat perubahan ada di halaman Harga & promo.');
   if (!baris.length) return { ok: true, paham, teks: 'Belum ada harga Loco yang berlaku hari ini untuk pilihan itu.', catatan, link };
   const a = baris[0];
