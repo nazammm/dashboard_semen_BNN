@@ -94,6 +94,7 @@ src AS (
   SELECT N'J073' AS asal, j.dist_code, j.do_date, j.do_no, j.customer_code, j.product_code, j.product_name, j.order_qty,
          j.net_amount, UPPER(TRIM(j.warehouse)) AS gudang
   FROM sementrack.sellout_j073 j
+  WHERE j.product_code IN (N'CMT001', N'CMT002', N'RJW003', N'RJW004', N'CWC001')   -- produk resmi saja (60_produk_resmi.sql)
   UNION ALL
   SELECT N'J028', d.dist_code, t.do_date, t.do_no, t.customer_code, t.product_code, NULL, t.order_qty,
          ISNULL(t.net_amount, 0), NULL
