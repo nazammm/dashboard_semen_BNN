@@ -38,9 +38,7 @@ export const NAV_GROUPS = [
   { label: 'Operasional', items: [
     { id: 'lacak', label: 'Logistik', icon: ICONS.lacak },
     { id: 'outstanding-do', label: 'Pesanan ke Pabrik (OS DO)', icon: ICONS.outstanding },
-    { id: 'os-do-toko', label: 'Pesanan Toko', icon: ICONS.outstanding },
     { id: 'ongkos-kirim', label: 'Subsidi Ongkosan', icon: ICONS.truk },
-    { id: 'efektivitas', label: 'Efektivitas angkutan', icon: ICONS.efek },
     { id: 'harga-produk', label: 'Harga Produk', icon: ICONS.harga },
   ] },
   { label: 'Administrasi', items: [
@@ -74,11 +72,9 @@ export const MENU: { label: string; items: MenuItem[] }[] = [
   ] },
   { label: 'Logistik', items: [
     { key: 'log-pabrik', label: 'Order ke pabrik', icon: ICONS.outstanding, dalam: true, tabs: [{ id: 'logistik-pabrik', label: 'Order ke pabrik' }] },
-    { key: 'pesanan-toko', label: 'Pesanan Toko', icon: ICONS.outstanding, dalam: true, tabs: [{ id: 'pesanan-toko', label: 'Pesanan Toko' }] },
     { key: 'log-toko', label: 'Vendor', icon: ICONS.truk, dalam: true, tabs: [{ id: 'logistik-toko', label: 'Vendor' }] },
   ] },
   { label: 'Harga & Ongkos', items: [
-    { key: 'log-biaya', label: 'Efektivitas angkutan', icon: ICONS.truk, dalam: true, tabs: [{ id: 'logistik-biaya', label: 'Efektivitas angkutan' }] },
     { key: 'log-harga', label: 'Harga & promo', icon: ICONS.harga, dalam: true, tabs: [{ id: 'logistik-harga', label: 'Harga & promo' }] },
     { key: 'subsidi-ongkosan', label: 'Subsidi Ongkosan', icon: ICONS.truk, dalam: true, tabs: [{ id: 'subsidi-ongkosan', label: 'Subsidi Ongkosan' }] },
   ] },

@@ -569,7 +569,7 @@ export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
 
   let isiHasil: ReactNode = null;
   if (alih && tabLama) return <Navigate to={keLogistik(tabLama)} replace />;
-  if (tabParam === 'toko') return <Navigate to="/pesanan-toko" replace />;   // dulu tab, sekarang halaman sendiri
+  if (tabParam === 'toko' || tabParam === 'efektivitas') return <Navigate to="/" replace />;   // halaman sudah dihapus
   if (q && q.length < 4) isiHasil = <EmptyBox>Ketik minimal 4 karakter.</EmptyBox>;
   else if (hasil.error) isiHasil = <ErrorBox error={hasil.error} />;
   else if (q && hasil.loading && !hasil.data) isiHasil = <div className="text-faint text-[13px]">Mencari…</div>;

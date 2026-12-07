@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { DataSource } from '../lib/data';
 import { useAsync, useDocTitle, useSort } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
-import { COLORS, PALETTE, fmt, fmtCompact, fmtIDR } from '../lib/format';
+import { COLORS, fmt, fmtCompact, fmtIDR } from '../lib/format';
 import { addDays, fmtDate } from '../lib/dates';
 import type { Row } from '../lib/types';
 import { DataBadge } from '../components/DataStatus';
@@ -26,9 +26,8 @@ interface H {
 const nn = (v: unknown) => (v == null || v === '' ? null : Number(v));
 const tgl = (v: unknown) => (v ? String(v).slice(0, 10) : null);
 const judul = (s: string) => s.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-const RENTANG = [{ value: '6', label: '6 bulan terakhir' }, { value: '12', label: '12 bulan terakhir' }, { value: '2025', label: 'Sejak Januari 2025' }];
-const NILAI = [{ value: 'price', label: 'Price (sebelum promo)' }, { value: 'net', label: 'Net Price' }];
-const MAKS_GARIS = 8;
+/** Grafik: Price (harga resmi sebelum promo) 12 bulan terakhir, satu garis = rata-rata semua gudang / zona yang berlaku tiap minggu. */
+const BULAN_GRAFIK = 12;
 
 export default function HargaProduk() {
   useDocTitle('Harga Produk');
@@ -73,11 +72,9 @@ function Body({ rows }: { rows: H[] }) {
   const produk = produks.some(p => p.value === produkPilih) ? produkPilih : (produks.find(p => p.value === 'CMT002') || produks[0])?.value || '';
   const [distPilih, setDist] = useState('all');
   const dist = distPilih === 'all' || dists.some(d => d.value === distPilih) ? distPilih : 'all';
-  const [rentang, setRentang] = useState('12');
-  const [nilai, setNilai] = useState<'price' | 'net'>('price');
   const loco = tipe === 'LOCO GUDANG';
-  const dari = rentang === '2025' ? '2025-01-01' : (() => { const d = new Date(hari); d.setMonth(d.getMonth() - Number(rentang)); return d.toISOString().slice(0, 10); })();
-  const val = (r: H) => (nilai === 'price' ? r.price ?? r.net : r.net);
+  const dari = (() => { const d = new Date(hari); d.setMonth(d.getMonth() - BULAN_GRAFIK); return d.toISOString().slice(0, 10); })();
+  const val = (r: H) => r.price ?? r.net;
 
   const v = useMemo(() => {
     const cakup = diTipe.filter(r => dist === 'all' || r.dist === dist);
@@ -94,19 +91,11 @@ function Body({ rows }: { rows: H[] }) {
     for (let d = dari; d < hari; d = addDays(d, 7)) titik.push(d);
     titik.push(hari);
     const pada = (rs: H[], d: string) => rs.find(r => r.dari <= d && (r.sampai == null || d <= r.sampai));
-    // garis yang angkanya sama persis digabung jadi satu (mis. semua distributor dengan harga gudang yang sama)
-    const gabung = new Map<string, { label: string[]; data: (number | null)[] }>();
-    semuaGaris.forEach(g => {
-      const data = titik.map(d => { const r = pada(g.rows, d); return r ? val(r) : null; });
-      const k = data.join(','), x = gabung.get(k);
-      if (x) x.label.push(g.label); else gabung.set(k, { label: [g.label], data });
-    });
-    // tiap garis: harga di awal rentang dan sekarang (titik terakhir yang ada), diurutkan dari harga sekarang termahal
-    const ujung = (d: (number | null)[]) => { const a = d.find(y => y != null) ?? null; const z = [...d].reverse().find(y => y != null) ?? null; return { awal: a, akhir: z }; };
-    const semuaSeri = [...gabung.values()].filter(x => x.data.some(y => y != null))
-      .map(x => ({ label: x.label.join(', '), jumlah: x.label.length, data: x.data, ...ujung(x.data) }))
-      .sort((a, b) => (b.akhir ?? 0) - (a.akhir ?? 0));
-    const seri = semuaSeri.slice(0, MAKS_GARIS);
+    // satu garis: rata-rata harga semua distributor x gudang (x zona) yang berlaku di minggu itu (rata-rata biasa, tiap gudang / zona sama bobotnya)
+    const perGaris = semuaGaris.map(g => titik.map(d => { const r = pada(g.rows, d); return r ? val(r) : null; }));
+    const rata = titik.map((_, i) => { const xs = perGaris.map(d => d[i]).filter((y): y is number => y != null); return xs.length ? Math.round(xs.reduce((a, y) => a + y, 0) / xs.length) : null; });
+    const jumlah = titik.map((_, i) => perGaris.filter(d => d[i] != null).length);
+    const awal = rata.find(y => y != null) ?? null, akhir = [...rata].reverse().find(y => y != null) ?? null;
 
     // harga yang berlaku hari ini
     const sekarang = pr.filter(r => r.dari <= hari && (r.sampai == null || hari <= r.sampai));
@@ -114,13 +103,13 @@ function Body({ rows }: { rows: H[] }) {
     const ubah = pr.filter(r => r.dari >= dari && r.dari <= hari && ((r.priceSeb != null && r.priceSeb !== r.price) || (r.netSeb != null && r.netSeb !== r.net)))
       .sort((a, b) => b.dari.localeCompare(a.dari));
     const ubahProduk = ubah;
-    const naik = ubahProduk.map(r => ({ r, d: nilai === 'price' ? (r.price ?? 0) - (r.priceSeb ?? r.price ?? 0) : r.net - (r.netSeb ?? r.net) }))
+    const naik = ubahProduk.map(r => ({ r, d: (r.price ?? 0) - (r.priceSeb ?? r.price ?? 0) }))
       .sort((a, b) => Math.abs(b.d) - Math.abs(a.d))[0];
     const kini = sekarang.map(val).filter((x): x is number => x != null);
     const diambil = rows.reduce<string | null>((m, r) => (r.diambil && (!m || r.diambil > m) ? r.diambil : m), null);
-    return { titik, seri, lebih: semuaSeri.length - seri.length, sekarang, ubah, ubahProduk, naik, min: kini.length ? Math.min(...kini) : null, max: kini.length ? Math.max(...kini) : null, diambil };
+    return { titik, rata, jumlah, awal, akhir, garis: semuaGaris.length, sekarang, ubah, ubahProduk, naik, min: kini.length ? Math.min(...kini) : null, max: kini.length ? Math.max(...kini) : null, diambil };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [diTipe, dist, produk, dari, hari, nilai, loco]);
+  }, [diTipe, dist, produk, dari, hari, loco]);
 
   const produkNama = produks.find(p => p.value === produk)?.label || produk;
   const { canDownload } = useAuth();
@@ -144,8 +133,6 @@ function Body({ rows }: { rows: H[] }) {
           options={tipes.map(t => ({ value: t, label: t === 'LOCO GUDANG' ? 'Loco gudang (ambil sendiri)' : judul(t) }))} />
         <Select label="Produk" value={produk} onChange={e => setProduk(e.target.value)} style={{ minWidth: 220 }} options={produks} />
         <Select label="Distributor" value={dist} onChange={e => setDist(e.target.value)} style={{ minWidth: 150 }} options={[{ value: 'all', label: 'Semua distributor' }, ...dists]} />
-        <Select label="Rentang grafik" value={rentang} onChange={e => setRentang(e.target.value)} style={{ minWidth: 160 }} options={RENTANG} />
-        <Select label="Nilai" value={nilai} onChange={e => setNilai(e.target.value as 'price' | 'net')} style={{ minWidth: 170 }} options={NILAI} />
         {canDownload('harga-produk') && (
           <div className="ml-auto self-end"><button type="button" className="btn" onClick={unduh}><FileIcon />Download Excel</button></div>
         )}
@@ -158,50 +145,33 @@ function Body({ rows }: { rows: H[] }) {
           value={v.naik ? <span className={v.naik.d > 0 ? 'text-red' : v.naik.d < 0 ? 'text-green' : ''}>{v.naik.d > 0 ? '+' : ''}{fmtIDR(v.naik.d)}</span> : '–'}
           delta={v.naik ? <span className="text-faint text-[11.5px]">{v.naik.r.kode}{v.naik.r.gudang ? ` · ${v.naik.r.gudang}` : ''}, berlaku {fmtDate(v.naik.r.dari)}</span> : undefined} />
         <Kpi title={`Harga ${produk} sekarang`}
-          value={v.min == null ? '–' : v.min === v.max ? fmtIDR(v.min) : <>{fmtCompact(v.min)} – {fmtCompact(v.max!)}</>}
+          value={v.min == null ? '–' : v.min === v.max ? fmtIDR(v.min) : <>{fmtIDR(v.min)} – {fmtIDR(v.max!)}</>}
           delta={v.min != null && v.max != null && v.max > v.min ? <span className="text-faint text-[11.5px]">beda {fmtIDR(v.max - v.min)} per zak antar {dist === 'all' ? 'distributor / gudang' : 'gudang'}</span> : undefined} />
         <Kpi title="Baris harga berlaku" value={fmt(v.sekarang.length)} delta={<span className="text-faint text-[11.5px]">produk × gudang{loco ? '' : ' × zona'} hari ini</span>} />
       </div>
 
       <Card className="mt-3.5">
-        <div className="card-title">{nilai === 'price' ? 'Price' : 'Net Price'} {produkNama} per zak · {tipe === 'LOCO GUDANG' ? 'Loco gudang' : judul(tipe)}</div>
-        <p className="text-[13.5px] text-soft -mt-1 mb-3">{ringkasHarga(v.seri, dari, loco)}</p>
-        {v.seri.length ? (
-          <div className="grid grid-cols-[minmax(0,1fr)_280px] max-[980px]:grid-cols-1 gap-5 items-start">
-            <ChartBox className="tall" label={`Harga ${produkNama} per minggu: ${v.seri.map(s => `${s.label} ${fmtIDR(s.akhir ?? 0)}`).join('; ')}`}
-              deps={[v.titik.join('|'), v.seri.map(s => s.label + s.data.join(',')).join('|')]}
-              build={() => ({
-                type: 'line',
-                data: { labels: v.titik.map(d => fmtDate(d)), datasets: v.seri.map((s, i) => ({ label: s.label, data: s.data, borderColor: PALETTE[i % PALETTE.length], backgroundColor: PALETTE[i % PALETTE.length], stepped: true, borderWidth: 2,
-                  // titik hanya di minggu harga berubah, supaya kelihatan kapan naik / turun
-                  pointRadius: s.data.map((y, j) => (j > 0 && y != null && s.data[j - 1] != null && y !== s.data[j - 1] ? 4 : 0)), pointHitRadius: 6, spanGaps: false })) } as any,
-                options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'nearest', axis: 'x', intersect: false },
-                  scales: { y: { grid: { color: COLORS.line }, border: { display: false }, title: { display: true, text: 'Rp per zak' }, ticks: { callback: (x: any) => fmt(x) } },
-                    x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 8, maxRotation: 0 } } },
-                  plugins: { legend: { display: false }, tooltip: { filter: (c: any) => c.parsed.y != null, callbacks: { title: (it: any[]) => `Minggu ${it[0].label}`, label: (c: any) => ` ${c.dataset.label || 'harga'}: ${fmtIDR(c.parsed.y)}` } } } },
-              })} />
-            <div>
-              <div className="text-[11.5px] text-faint uppercase tracking-[.04em] font-medium mb-1.5">Harga sekarang · perubahan sejak {fmtDate(dari)}</div>
-              <ul className="list-none p-0 m-0 flex flex-col">
-                {v.seri.map((s, i) => {
-                  const d = s.awal != null && s.akhir != null ? s.akhir - s.awal : 0;
-                  return (
-                    <li key={s.label} className="flex items-start gap-2 py-1.5 border-b border-line last:border-0">
-                      <i className="mt-[7px] shrink-0 w-3 h-[3px] rounded" style={{ background: PALETTE[i % PALETTE.length] }} aria-hidden="true" />
-                      <span className="flex-1 min-w-0 text-[12.5px] leading-snug" title={s.label}>{s.jumlah > 3 ? `${s.jumlah} ${dist === 'all' ? 'distributor / gudang' : 'gudang'} harga sama` : s.label || 'semua'}</span>
-                      <span className="text-right whitespace-nowrap">
-                        <span className="font-mono text-[12.5px] font-semibold block">{s.akhir == null ? '–' : fmtIDR(s.akhir)}</span>
-                        <span className={cx('font-mono text-[11.5px]', d > 0 ? 'text-red' : d < 0 ? 'text-green' : 'text-faint')}>{d === 0 ? 'tetap' : `${d > 0 ? '+' : ''}${fmt(d)}`}</span>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </div>
-        ) : <p className="text-soft text-[13px] py-8 text-center">Tidak ada harga {produk} yang berlaku di rentang ini.</p>}
-        {v.lebih > 0 && <p className="text-faint text-[12px] mt-2">{v.lebih} garis lain tidak digambar. Pilih satu distributor untuk melihat semua gudang{loco ? '' : ' dan zona'}nya.</p>}
-        <p className="text-faint text-[12px] mt-2">Satu garis = satu {loco ? 'gudang' : 'gudang dan zona'}; garis dengan harga yang sama persis digabung. Garis naik / turun pada tanggal berlaku di ERP, titik menandai minggu harga berubah.
+        <div className="card-title">Rata-rata harga {produkNama} per zak · {tipe === 'LOCO GUDANG' ? 'Loco gudang' : judul(tipe)} · {dist === 'all' ? 'semua distributor' : dists.find(d => d.value === dist)?.label}</div>
+        <p className="text-[13.5px] text-soft -mt-1 mb-3">{ringkasHarga(v.awal, v.akhir, v.garis, dari, loco)}</p>
+        {v.akhir != null ? (
+          <ChartBox className="tall" label={`Rata-rata harga ${produkNama} per minggu, sekarang ${fmtIDR(v.akhir)}`}
+            deps={[v.titik.join('|'), v.rata.join(',')]}
+            build={() => ({
+              type: 'line',
+              data: { labels: v.titik.map(d => fmtDate(d)), datasets: [{ label: 'Rata-rata', data: v.rata, borderColor: COLORS.accent, backgroundColor: COLORS.accent, stepped: true, borderWidth: 2.4,
+                pointRadius: v.rata.map((y, j) => (j > 0 && y != null && v.rata[j - 1] != null && y !== v.rata[j - 1] ? 4 : 0)), pointHitRadius: 8, spanGaps: false }] } as any,
+              options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                scales: { y: { grid: { color: COLORS.line }, border: { display: false }, title: { display: true, text: 'Rp per zak' }, ticks: { callback: (x: any) => fmt(x) } },
+                  x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 8, maxRotation: 0 } } },
+                plugins: { legend: { display: false }, tooltip: { filter: (c: any) => c.parsed.y != null, callbacks: {
+                  title: (it: any[]) => `Minggu ${it[0].label}`,
+                  label: (c: any) => ` Rata-rata ${fmtIDR(c.parsed.y)}`,
+                  footer: (it: any[]) => `dari ${v.jumlah[it[0].dataIndex]} ${loco ? 'gudang' : 'gudang / zona'}`,
+                } } } },
+            })} />
+        ) : <p className="text-soft text-[13px] py-8 text-center">Tidak ada harga {produk} yang berlaku 12 bulan terakhir.</p>}
+        <p className="text-faint text-[12px] mt-2">Price per zak (harga resmi sebelum promo), 12 bulan terakhir. Garis = rata-rata semua {dist === 'all' ? 'distributor dan ' : ''}{loco ? 'gudang' : 'gudang / zona'} yang
+          harganya berlaku di minggu itu; titik menandai minggu rata-ratanya berubah. Harga per gudang ada di tabel di bawah.
           {loco ? ' Loco gudang = harga ambil sendiri di gudang distributor.' : ' Harga sampai di zona; ongkir = Net Price − (Price − Discount).'}</p>
       </Card>
 
@@ -229,20 +199,16 @@ function Body({ rows }: { rows: H[] }) {
           </table>
         </TableWrap>
       ) : <p className="text-soft text-[13px]">Tidak ada perubahan harga di rentang ini.</p>}
-      <p className="text-faint text-[12px] mt-3">Ongkir per zona dipakai di halaman <Link to="/subsidi-ongkosan">Subsidi Ongkosan</Link>; selisih harga DO lama dengan harga sekarang di <Link to="/pesanan-toko">Pesanan toko</Link>.</p>
+      <p className="text-faint text-[12px] mt-3">Ongkir per zona dipakai di halaman <Link to="/subsidi-ongkosan">Subsidi Ongkosan</Link>.</p>
     </>
   );
 }
 
-/** Satu kalimat jawaban di atas grafik: berapa garis, berubah atau tidak. */
-function ringkasHarga(seri: { label: string; data: (number | null)[]; awal: number | null; akhir: number | null }[], dari: string, loco: boolean) {
-  if (!seri.length) return '';
-  const ubah = seri.reduce((a, s) => a + s.data.filter((y, j) => j > 0 && y != null && s.data[j - 1] != null && y !== s.data[j - 1]).length, 0);
-  const naik = seri.filter(s => s.awal != null && s.akhir != null && s.akhir > s.awal).length, turun = seri.filter(s => s.awal != null && s.akhir != null && s.akhir < s.awal).length;
-  const tempat = loco ? 'gudang' : 'gudang / zona';
-  if (!ubah && !naik && !turun) return `Harga tidak berubah sejak ${fmtDate(dari)} di semua ${tempat} yang digambar.`;
-  const bagian = [naik && `naik di ${naik} garis`, turun && `turun di ${turun} garis`].filter(Boolean).join(', ');
-  return `Sejak ${fmtDate(dari)} ada ${ubah} kali perubahan harga di ${seri.length} garis yang digambar${bagian ? ` (sekarang ${bagian} dibanding awal rentang)` : ''}. Di kanan: harga sekarang dan selisihnya dari awal rentang.`;
+/** Satu kalimat di atas grafik: rata-rata sekarang dan perubahannya selama 12 bulan. */
+function ringkasHarga(awal: number | null, akhir: number | null, garis: number, dari: string, loco: boolean) {
+  if (akhir == null) return '';
+  const d = awal == null ? 0 : akhir - awal, tempat = loco ? 'gudang' : 'gudang / zona';
+  return `Rata-rata sekarang ${fmtIDR(akhir)} per zak dari ${garis} ${tempat}. ${d === 0 ? `Tidak berubah sejak ${fmtDate(dari)}.` : `${d > 0 ? 'Naik' : 'Turun'} ${fmtIDR(Math.abs(d))} dibanding ${fmtDate(dari)} (${fmtIDR(awal!)}).`}`;
 }
 
 function Ubah({ seb, kini }: { seb: number | null; kini: number | null }) {

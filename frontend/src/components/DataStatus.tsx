@@ -115,7 +115,7 @@ const SOURCE_PAGES: Record<string, string[]> = {
   ongkos: ['ongkos-kirim', 'efektivitas', 'kelola-data'],
   harga: ['harga-produk', 'kelola-data'],
   logistik: ['ongkos-kirim', 'efektivitas', 'kelola-data', 'lacak'],
-  promo: ['efektivitas', 'kelola-data'],
+  promo: ['harga-produk', 'kelola-data'],
   kapal: ['overview', 'stock', 'kelola-data', 'lacak'],
   sellin_bulanan: [],   // halaman Sell In dihapus; target & 2025 di Sell In BNN tidak bergantung pada closing terbaru
 };

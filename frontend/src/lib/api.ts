@@ -53,6 +53,12 @@ export async function apiGet<T = Row[]>(path: string): Promise<T> {
 }
 
 /** GET semua halaman (10.000 baris per request = batas server). Hampir semua data muat dalam 1 request. */
+/** Produk yang dipakai dashboard: Tiga Roda 40 / 50 kg, Rajawali 50 / 40 kg, semen putih. Produk lain (OPC big bag, Type V, PCC jumbo, ...) tidak dihitung dan tidak ditampilkan. */
+export const PRODUK_RESMI = ['CMT001', 'CMT002', 'RJW003', 'RJW004', 'CWC001'];
+const RESMI = new Set(PRODUK_RESMI);
+/** Baris yang punya kolom product_code hanya dipakai kalau produknya resmi (berlaku untuk semua halaman). */
+export const produkResmi = (r: Row) => !('product_code' in r) || r.product_code == null || r.product_code === '' || RESMI.has(String(r.product_code).trim().toUpperCase());
+
 export async function apiGetAll(view: string, query: string): Promise<Row[]> {
   const pageSize = 10000;
   let offset = 0;
@@ -60,7 +66,7 @@ export async function apiGetAll(view: string, query: string): Promise<Row[]> {
   for (;;) {
     const sep = query.includes('?') ? '&' : '?';
     const rows = await apiGet<Row[]>(`${view}${query}${sep}limit=${pageSize}&offset=${offset}`);
-    out = out.concat(rows);
+    out = out.concat(rows.filter(produkResmi));
     if (rows.length < pageSize) break;
     offset += pageSize;
   }
