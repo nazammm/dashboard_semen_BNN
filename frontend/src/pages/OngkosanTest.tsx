@@ -391,7 +391,7 @@ function CekTarif({ t, cekDist, cekZona, doSelisih, adaDo, nama }: {
   const franco = t.zakCek + t.zakTanpaTarif + t.zakTanpaRinci;
   return (
     <>
-      <h2 className="section-title mt-9">Ongkir DO vs tarif ERP <span className="n">franco retail (DO proyek tidak dicek: harga nego) · ongkir di baris DO J073 (termasuk handling) dibanding tarif yang berlaku di tanggal DO</span></h2>
+      <h2 className="section-title mt-9">Ongkir DO vs tarif ERP <span className="n">franco retail tanpa franco floor (DO proyek tidak dicek: harga nego) · ongkir di baris DO J073 (termasuk handling) dibanding tarif yang berlaku di tanggal DO</span></h2>
       {!t.zakCek ? <EmptyBox>Belum ada DO franco yang bisa dicek (rincian ongkir di DO dan tarif ERP). Jalankan ulang 51_ongkosan_test.sql kalau kolomnya belum muncul.</EmptyBox> : <>
         <div className="grid-kpi min-[1180px]:grid-cols-4">
           <Kpi title="Sesuai tarif" value={pct(t.zakSesuai, t.zakCek)} delta={`${fmt(t.zakSesuai)} dari ${fmt(t.zakCek)} zak dicek (${pct(t.zakCek, franco)} zak franco)`} />

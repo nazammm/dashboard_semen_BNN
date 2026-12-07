@@ -127,8 +127,9 @@ SELECT d.*,
        -- cek DO vs tarif (franco RETAIL, ada rincian di DO, tarif ketemu); selisih = (ongkir DO + handling DO) - ongkir tarif, rupiah.
        -- DO proyek tidak dicek: harganya hasil nego (Harga LG proyek + Biaya Transport sendiri), tarif daftar harga tidak berlaku
        -- (dicek di layar DO ERP 7 Des 2026: 9575 DO 2608091, 4708 DO 2607032, 6983 DO 2616242, semuanya 02 - PROYEK).
-       CASE WHEN loco = 0 AND segmen = N'RETAIL' AND zak_order_rinci > 0 AND t_ongkir IS NOT NULL THEN 1 ELSE 0 END AS dicek,
-       CASE WHEN loco = 0 AND segmen = N'RETAIL' AND zak_order_rinci > 0 AND t_ongkir IS NOT NULL THEN ongkir + handling - t_ongkir * zak_order_rinci END AS selisih
+       -- franco floor tidak dicek (keputusan 7 Des 2026: FF belum dihitung di mana pun sampai ORDB019 punya kolom handling)
+       CASE WHEN loco = 0 AND segmen = N'RETAIL' AND tipe NOT LIKE N'%FLOOR%' AND zak_order_rinci > 0 AND t_ongkir IS NOT NULL THEN 1 ELSE 0 END AS dicek,
+       CASE WHEN loco = 0 AND segmen = N'RETAIL' AND tipe NOT LIKE N'%FLOOR%' AND zak_order_rinci > 0 AND t_ongkir IS NOT NULL THEN ongkir + handling - t_ongkir * zak_order_rinci END AS selisih
 FROM d;
 GO
 GRANT SELECT ON sementrack.v_ongkosan_do TO PUBLIC;
@@ -165,8 +166,8 @@ SELECT d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1) AS perio
        CAST(SUM(CASE WHEN d.dicek = 1 THEN -d.dd_x - d.subsidi * d.zak_order_rinci ELSE 0 END) AS decimal(20,2)) AS sel_subsidi_x,
        CAST(SUM(CASE WHEN d.dicek = 1 THEN d.handling - (d.t_handling + d.subsidi2) * d.zak_order_rinci ELSE 0 END) AS decimal(20,2)) AS sel_handling_x,
        CAST(SUM(CASE WHEN d.dicek = 1 THEN d.da_x ELSE 0 END) AS decimal(20,2)) AS sel_tambah_x,
-       CAST(SUM(CASE WHEN d.loco = 0 AND d.segmen = N'RETAIL' AND d.zak_rinci > 0 AND d.t_ongkir IS NULL THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_tanpa_tarif,
-       CAST(SUM(CASE WHEN d.loco = 0 AND d.segmen = N'RETAIL' THEN d.zak - d.zak_rinci - d.zak_dh ELSE 0 END) AS decimal(20,2)) AS zak_tanpa_rinci,
+       CAST(SUM(CASE WHEN d.loco = 0 AND d.segmen = N'RETAIL' AND d.tipe NOT LIKE N'%FLOOR%' AND d.zak_rinci > 0 AND d.t_ongkir IS NULL THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_tanpa_tarif,
+       CAST(SUM(CASE WHEN d.loco = 0 AND d.segmen = N'RETAIL' AND d.tipe NOT LIKE N'%FLOOR%' THEN d.zak - d.zak_rinci - d.zak_dh ELSE 0 END) AS decimal(20,2)) AS zak_tanpa_rinci,
        -- tanpa rincian tapi terbukti dari harga: ongkir masuk harga / tidak ditagih
        CAST(SUM(CASE WHEN d.loco = 0 AND d.ongkir_harga > 0 THEN d.zak_dh ELSE 0 END) AS decimal(20,2)) AS zak_dalam_harga,
        CAST(SUM(CASE WHEN d.loco = 0 AND d.ongkir_harga = 0 THEN d.zak_dh ELSE 0 END) AS decimal(20,2)) AS zak_tidak_ditagih
