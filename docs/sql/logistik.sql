@@ -255,8 +255,6 @@ left join lateral (
                      where h.dist_code = s.dist_code and h.product_code = s.product_code
                        and s.do_date >= h.berlaku_dari and (h.berlaku_sampai is null or s.do_date <= h.berlaku_sampai)
                        and (h.warehouse = coalesce(s.warehouse, '')
-                            or (h.warehouse <> '' and coalesce(s.warehouse, '') like '%' || h.warehouse || '%')
-                            or (coalesce(s.warehouse, '') <> '' and h.warehouse like '%' || s.warehouse || '%')
                             or not exists (select 1 from sementrack.harga_loco h2
                                            where h2.dist_code = h.dist_code and h2.product_code = h.product_code and h2.warehouse <> h.warehouse
                                              and s.do_date >= h2.berlaku_dari and (h2.berlaku_sampai is null or s.do_date <= h2.berlaku_sampai)))
@@ -268,8 +266,6 @@ left join lateral (
                        and hk.delivery_type = tm.delivery_type and hk.zone = upper(btrim(coalesce(s.zona_kirim, '')))
                        and s.do_date >= hk.berlaku_dari and (hk.berlaku_sampai is null or s.do_date <= hk.berlaku_sampai)
                        and (hk.warehouse = coalesce(s.warehouse, '')
-                            or (hk.warehouse <> '' and coalesce(s.warehouse, '') like '%' || hk.warehouse || '%')
-                            or (coalesce(s.warehouse, '') <> '' and hk.warehouse like '%' || s.warehouse || '%')
                             or not exists (select 1 from sementrack.harga_kirim k2
                                            where k2.dist_code = hk.dist_code and k2.product_code = hk.product_code and k2.delivery_type = hk.delivery_type
                                              and k2.zone = hk.zone and k2.warehouse <> hk.warehouse
