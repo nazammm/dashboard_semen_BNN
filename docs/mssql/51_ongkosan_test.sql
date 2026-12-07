@@ -211,6 +211,7 @@ SELECT d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1) AS perio
        CAST(SUM(CASE WHEN d.loco = 0 AND d.ongkir_harga > 0 THEN d.zak_dh ELSE 0 END) AS decimal(20,2)) AS zak_dalam_harga,
        CAST(SUM(CASE WHEN d.loco = 0 AND d.ongkir_harga = 0 THEN d.zak_dh ELSE 0 END) AS decimal(20,2)) AS zak_tidak_ditagih
 FROM sementrack.v_ongkosan_do d
+WHERE d.segmen = N'RETAIL'   -- halaman Margin ongkir: retail saja (keputusan 7 Des 2026)
 GROUP BY d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1), d.product_code, d.tipe, d.loco, d.zona, d.warehouse, d.segmen;
 GO
 GRANT SELECT ON sementrack.v_ongkosan_test TO PUBLIC;

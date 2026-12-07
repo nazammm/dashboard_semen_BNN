@@ -21,7 +21,6 @@ import RencanaKirim from './RencanaKirim';
 import RekapVendor from './RekapVendor';
 import Promo from './Promo';
 import SimulasiKirim from './SimulasiKirim';
-import OngkosKirim from './OngkosKirim';
 import Efektivitas from './Efektivitas';
 import HargaProduk from './HargaProduk';
 
@@ -203,7 +202,6 @@ const TAB = [
   { id: 'vendor', label: 'Rekap vendor', izin: 'lacak', bagian: 'toko' },
   { id: 'rencana', label: 'Rencana kirim', izin: 'lacak', bagian: 'toko' },
   { id: 'toko', label: 'Pesanan toko', izin: 'os-do-toko', bagian: 'toko' },
-  { id: 'ongkos', label: 'Ongkos kirim', izin: 'ongkos-kirim', bagian: 'biaya' },
   { id: 'efektivitas', label: 'Efektivitas', izin: 'efektivitas', bagian: 'biaya' },
   { id: 'harga', label: 'Harga produk', izin: 'harga-produk', bagian: 'harga' },
   { id: 'promo', label: 'Promo', izin: 'harga-produk', bagian: 'harga' },
@@ -216,7 +214,7 @@ const JUDUL: Record<Bagian, [string, string]> = {
   kapal: ['Kapal', 'Kapal yang sedang muat, berlayar, dan bongkar, serta riwayat pelayaran.'],
   stok: ['Stok Gudang', 'Stok per gudang dan cukup untuk berapa hari.'],
   toko: ['Vendor', 'Vendor angkutan darat dan kapal: siapa yang tersedia di tiap kecamatan / zona, simulasi rencana kirim, dan DO toko yang belum dikirim.'],
-  biaya: ['Ongkos Kirim', 'Bayar truk dibanding ongkir yang dibayar toko, per zak 40 kg / 50 kg atau per ton, dan efektivitas angkutan.'],
+  biaya: ['Efektivitas Angkutan', 'Seberapa penuh truk terisi, ongkos per zona, dan efektivitas angkutan.'],
   harga: ['Harga & Promo', 'Harga produk per gudang dan zona, dan hasil program promo ke toko dari J073.'],
 };
 type TabId = typeof TAB[number]['id'];
@@ -632,7 +630,6 @@ export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
             {tab === 'toko' && <OsDoToko />}
             {tab === 'vendor' && <RekapVendor />}
             {tab === 'rencana' && <><SimulasiKirim /><h2 className="section-title mt-6">Rencana dari DO toko yang menunggu</h2><RencanaKirim /></>}
-            {tab === 'ongkos' && <OngkosKirim />}
             {tab === 'efektivitas' && <Efektivitas />}
             {tab === 'harga' && <HargaProduk />}
             {tab === 'promo' && <Promo />}

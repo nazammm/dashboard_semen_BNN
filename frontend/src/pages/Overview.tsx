@@ -186,32 +186,6 @@ function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
     return { kapal: aktif.length, ton, adaTon: kapal.some(r => r.ton != null), telat, bongkarLama };
   }, [kapal]);
 
-  /* ---------- perlu perhatian: hal yang butuh tindakan, paling penting dulu ---------- */
-  const perhatian = useMemo(() => {
-    const out2: { teks: string; ke: string; nada: 'red' | 'amber' }[] = [];
-    // laju tidak dinilai kalau datanya sendiri tertinggal: yang perlu dikejar datanya dulu
-    const basi = (src: string) => freshnessOf((status || []).find(r => r.sumber === src)).level === 'bad';
-    const siBasi = !!status && basi('sellin'), soBasi = !!status && basi('transaksi');
-    daerah.forEach(d => {
-      const a = d.si ? selisihLaju(d.si) : null, b = d.so ? selisihLaju(d.so) : null;
-      const teks = (jenis: string, r: Baris) => `${d.nama}: ${jenis} baru ${fmt(r.cur / r.target * 100, 0)}% target, seharusnya ±${fmt(r.laju / r.target * 100, 0)}% s.d. hari data`;
-      if (!siBasi && d.si && a != null && a < -TOL * 2) out2.push({ teks: teks('sell in', d.si), ke: 'sell-in-bnn', nada: a < -20 ? 'red' : 'amber' });
-      if (!soBasi && d.so && b != null && b < -TOL * 2) out2.push({ teks: teks('sell out', d.so), ke: 'sell-out-bnn', nada: b < -20 ? 'red' : 'amber' });
-      const h = hariStok.get(d.nama);
-      if (h != null && h < 7) out2.push({ teks: `${d.nama}: stok hanya cukup ±${fmt(h, 0)} hari`, ke: 'logistik-stok', nada: h < 3 ? 'red' : 'amber' });
-      if (d.os && d.os.lewat > 0) out2.push({ teks: `${d.nama}: ${fmtTon(d.os.lewat)} ton pesanan ke pabrik lewat estimasi kirim`, ke: 'outstanding-do', nada: 'amber' });
-    });
-    laut?.telat.forEach(r => out2.push({ teks: `${String(r.kode)}: kapal ${String(r.kapal || r.schedule_code)} melewati perkiraan tiba ${fmtDate(String(r.perkiraan_tiba).slice(0, 10))}`, ke: 'logistik-kapal', nada: 'amber' }));
-    laut?.bongkarLama.forEach(r => out2.push({ teks: `${String(r.kode)}: kapal ${String(r.kapal || r.schedule_code)} bongkar lebih dari 7 hari (tiba ${fmtDate(String(r.tiba).slice(0, 10))})`, ke: 'logistik-kapal', nada: 'amber' }));
-    (status || []).forEach(r => {
-      const f = freshnessOf(r);
-      if (f.level === 'bad') out2.push({
-        teks: `Data ${String(r.nama)} ${f.keadaan.toLowerCase()} (s.d. ${f.sampai || '–'})${r.sumber === 'transaksi' ? ' — laju sell out belum bisa dinilai' : r.sumber === 'sellin' ? ' — laju sell in belum bisa dinilai' : ''}`,
-        ke: 'kelola-data', nada: r.sumber === 'transaksi' || r.sumber === 'sellin' ? 'red' : 'amber',
-      });
-    });
-    return out2.sort((x, y) => (x.nada === y.nada ? 0 : x.nada === 'red' ? -1 : 1));
-  }, [daerah, hariStok, laut, status]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // toko aktif bulan terakhir sell out (baris distributor, tanpa subdist)
   const ta = so?.ta ? { m: so.taMonth, day: so.taDay, cur: so.ta.cur[so.taMonth], target: so.ta.target[so.taMonth], prev: so.ta.prevSame[so.taMonth] } : null;
@@ -226,8 +200,6 @@ function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
         <Chip active={kind === 'bulan'} onClick={() => setKind('bulan')}>Bulan berjalan</Chip>
         <Chip active={kind === 'ytd'} onClick={() => setKind('ytd')}>Tahun berjalan</Chip>
       </div>
-
-      <Perhatian items={perhatian} />
 
       {so && <DaerahHero rows={soRegions.map(r => ({ key: r.name, name: r.name, target: r.target, cur: r.cur, prev: r.prev }))} P={so.P} period={soLabel} kind={kind} />}
 
@@ -344,28 +316,6 @@ function StokSel({ ton, hari }: { ton?: number; hari?: number }) {
       <td className="num font-mono otb-sep">{ton ? fmtTon(ton) : '–'}</td>
       <td className={cx('num font-mono', hari != null && hari < 7 && 'text-red font-semibold')}>{hari != null ? fmt(hari, 0) : '–'}</td>
     </>
-  );
-}
-
-/** Daftar hal yang butuh tindakan; kosong = semua aman. */
-function Perhatian({ items }: { items: { teks: string; ke: string; nada: 'red' | 'amber' }[] }) {
-  const { pageAllowed } = useAuth();
-  const [semua, setSemua] = useState(false);
-  if (!items.length) return <div className="card mb-4 text-[13.5px] flex items-center gap-2"><span aria-hidden="true" className="w-2 h-2 rounded-full bg-green" />Tidak ada yang perlu perhatian: semua daerah sesuai laju target, stok cukup, data terkini.</div>;
-  const tampil = semua ? items : items.slice(0, 6);
-  return (
-    <div className="card mb-4">
-      <h2 className="text-[15px] font-semibold">Perlu perhatian <span className="text-faint font-normal text-[12.5px]">· {fmt(items.length)} hal</span></h2>
-      <ul className="mt-2 grid gap-1.5 grid-cols-2 max-[900px]:grid-cols-1">
-        {tampil.map((it, i) => (
-          <li key={i} className="flex items-start gap-2 text-[13px]">
-            <span aria-hidden="true" className={cx('mt-1.5 w-2 h-2 rounded-full shrink-0', it.nada === 'red' ? 'bg-red' : 'bg-amber')} />
-            {pageAllowed(it.ke.split('?')[0]) ? <Link to={`/${it.ke}`} className="no-underline text-ink hover:text-accent-ink">{it.teks}</Link> : <span>{it.teks}</span>}
-          </li>
-        ))}
-      </ul>
-      {items.length > 6 && <button type="button" className="btn btn-sm mt-2" onClick={() => setSemua(x => !x)}>{semua ? 'Tampilkan 6 saja' : `Tampilkan semua ${fmt(items.length)}`}</button>}
-    </div>
   );
 }
 

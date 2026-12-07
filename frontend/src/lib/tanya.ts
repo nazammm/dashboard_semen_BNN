@@ -8,6 +8,7 @@
 import type { Row } from './types';
 import { analisis } from './tanyaAnalisis';
 import { jawabSales } from './tanyaSales';
+import { jawabHarga, jawabOngkir, pemberiNama, tanyaHarga, tanyaOngkir } from './tanyaLogistik';
 
 export type Metrik = 'omzet' | 'tonase' | 'do' | 'ta' | 'sellin' | 'stok';
 export type Dimensi = 'bulan' | 'dist' | 'jenis' | 'region' | null;
@@ -25,6 +26,9 @@ export interface TanyaCtx {
   /** Semua toko terdaftar satu bulan (dashboard_toko_monthly_v2): zona, is_active, is_subdist, total_qty, last_transaction. */
   tokoBulan: (year: number, month: number, dist: string | null) => Promise<Row[]>;
   topToko: (dist: string | null, from: string, to: string, productCodes: string[] | null, limit: number) => Promise<Row[]>;
+  /** Margin ongkir retail (v_ongkosan_test) dan harga ERP (v_harga_produk); diambil saat ditanya. null = tidak punya akses. */
+  ongkir: () => Promise<Row[] | null>;
+  harga: () => Promise<Row[] | null>;
 }
 
 export interface Jawaban {
@@ -75,10 +79,11 @@ export const CONTOH: { grup: string; items: string[] }[] = [
   ] },
   { grup: 'Analisis', items: [
     'Daerah mana yang bisa dikembangkan PKB untuk menambah toko aktif?', 'Toko mana yang berhenti order di NSA?', 'Kenapa tonase PKB turun?',
-    'Distributor mana yang perlu perhatian?', 'Bagaimana kinerja BMM bulan lalu?',
+    'Bagaimana kinerja BMM bulan lalu?',
   ] },
   { grup: 'Salesman', items: ['Siapa salesman paling konsisten tahun ini?', 'Salesman omzet tertinggi PKB bulan ini', 'Salesman mana yang belum capai target?', 'Berapa jumlah salesman INSA?'] },
   { grup: 'Sell in & stok', items: ['Sell in Riau bulan ini', 'Region mana sell in tertinggi tahun ini?', 'Stok semen per region', 'Stok Rajawali Lampung'] },
+  { grup: 'Harga & ongkir', items: ['Margin ongkir per distributor tahun ini', 'Margin ongkir BMM per bulan', 'Zona mana margin ongkir PKB paling rendah?', 'Harga loco Rajawali PTK'] },
 ];
 
 /* ---------------- memahami pertanyaan ---------------- */
@@ -275,6 +280,10 @@ export async function jawab(tanya: string, ctx: TanyaCtx): Promise<Jawaban> {
   const catatan: string[] = [];
   const namaDist = (c: string) => c;
 
+  // margin ongkir (retail) dan harga Loco
+  if (tanyaOngkir(p.q)) return jawabOngkir(p, await ctx.ongkir(), pemberiNama(ctx.dists));
+  if (tanyaHarga(p.q)) return jawabHarga(p, await ctx.harga(), pemberiNama(ctx.dists));
+
   // pertanyaan tentang salesman (konsisten, tertinggi, capai target, jumlah)
   const s = jawabSales(p, ctx.sales, akhir);
   if (s) return s;
@@ -286,7 +295,7 @@ export async function jawab(tanya: string, ctx: TanyaCtx): Promise<Jawaban> {
   // tidak ada satu pun yang dikenali -> jangan mengarang
   const kenal = !p.metrikTersirat || p.dists.length || p.regions.length || p.jenis || p.bulanDisebut || p.tahunDisebut || p.topToko;
   if (!kenal || (p.metrikTersirat && !p.dimensi && !p.urut && !p.topToko && !p.dists.length)) {
-    return { ok: false, paham: [], teks: 'Saya belum bisa memahami pertanyaan itu. Sebutkan apa yang ingin dilihat (omzet, tonase, toko aktif, DO, salesman, sell in, atau stok), boleh ditambah distributor, jenis semen, dan bulannya. Mungkin maksudnya salah satu ini:', catatan: [], saran: mirip(bersih) };
+    return { ok: false, paham: [], teks: 'Saya belum bisa memahami pertanyaan itu. Sebutkan apa yang ingin dilihat (omzet, tonase, toko aktif, DO, salesman, sell in, stok, margin ongkir, atau harga loco), boleh ditambah distributor, jenis semen, dan bulannya. Mungkin maksudnya salah satu ini:', catatan: [], saran: mirip(bersih) };
   }
   if (p.metrikTersirat) catatan.push('Metrik tidak disebut, jadi dipakai omzet.');
 
@@ -435,7 +444,7 @@ const KAMUS = ['omzet', 'tonase', 'toko', 'aktif', 'salesman', 'distributor', 't
   'kenapa', 'mengapa', 'berhenti', 'dikembangkan', 'potensi', 'perhatian', 'kinerja', 'ringkasan', 'bandingkan', 'dibanding', 'target', 'capai',
   'januari', 'februari', 'maret', 'april', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember', 'bulan', 'tahun', 'semester',
   'kuartal', 'rajawali', 'semen', 'putih', 'stok', 'region', 'daerah', 'zona', 'wilayah', 'transaksi', 'tumbuh', 'turun', 'naik', 'bagaimana',
-  'pelanggan', 'customer', 'jumlah', 'berapa', 'paling', 'menambah', 'meningkatkan'];
+  'pelanggan', 'customer', 'jumlah', 'berapa', 'paling', 'menambah', 'meningkatkan', 'ongkir', 'margin', 'harga'];
 function jarak(a: string, b: string) {
   if (Math.abs(a.length - b.length) > 2) return 9;
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);

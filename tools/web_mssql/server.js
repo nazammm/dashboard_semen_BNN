@@ -220,6 +220,19 @@ async function qCached(text, params, ttl = 600) {
 }
 const json = (v) => JSON.stringify(v);   // array -> teks JSON untuk parameter
 
+/** View yang lama dihitung (diukur 7 Des 2026: 5-26 detik per panggilan); dibaca utuh sekali lalu dipotong per halaman. */
+const ViewBerat = new Set(['v_ongkosan_test', 'v_ongkir_selisih_do', 'v_ongkos_perjalanan', 'v_ongkos_kemasan', 'v_ongkos_zak', 'v_promo_efek',
+  'v_alur_ringkas', 'v_promo_j073_bulanan', 'v_promo_produk', 'v_ongkos_zona', 'v_angkut_lokasi', 'v_os_do_pemesan', 'v_ongkos_info']);
+/** Setelah data berubah (cache dikosongkan) Margin ongkir langsung dihitung ulang di belakang, supaya pembuka halaman tidak menunggu. */
+let panasTimer = null;
+function panaskan() {
+  clearTimeout(panasTimer);
+  panasTimer = setTimeout(() => {
+    for (const v of ['v_ongkosan_test', 'v_ongkir_selisih_do']) qCached(`SELECT * FROM ${ReadAlias[v]}`, [], 1800).catch(() => {});
+  }, 15000);
+}
+const kosongkanCache = () => { cache.clear(); panaskan(); };
+
 // ---- Sesi (memori saja) & hak halaman ----
 const sessions = new Map();
 const SESSION_HOURS = 8;
@@ -529,6 +542,12 @@ async function handleApi(req, res, url) {
       const pars = pq.params.slice();
       const lim = pq.limit !== null ? Math.min(Math.max(pq.limit, 0), 10000) : 1000;
       const off = pq.offset !== null ? Math.max(pq.offset, 0) : 0;
+      // view berat: hitung SEKALI utuh (tersimpan di cache), halaman berikutnya cukup dipotong di memori.
+      // Tanpa ini tiap halaman 1000 baris menghitung ulang seluruh view (Margin ongkir: ±25 detik x jumlah halaman).
+      if (ViewBerat.has(table)) {
+        const semua = await qCached(`SELECT * FROM ${sqlTable}${whereSql}${pq.order ? ' ORDER BY ' + pq.order : ''}`, pq.params, 1800);
+        return send(res, 200, semua.slice(off, off + lim), extra);
+      }
       pars.push(off); const pOff = '@p' + pars.length;
       pars.push(lim); const pLim = '@p' + pars.length;
       // OFFSET/FETCH butuh ORDER BY; tanpa urutan dari halaman urutannya bebas (sama seperti PostgreSQL)
@@ -560,7 +579,7 @@ async function handleSellin(req, res, url, p, m) {
     if (b.__tooBig) return err(res, 413, 'paket terlalu besar');
     if (p === '/admin/sellin/region-map') {
       await q('EXEC sementrack.sellin_region_set @p1, @p2, @p3, @p4', [scalar(b.kode_customer), scalar(b.region), scalar(b.nama_customer), s.username]);
-      cache.clear(); return send(res, 200, { ok: true });
+      kosongkanCache(); return send(res, 200, { ok: true });
     }
     if (p === '/admin/sellin/begin') {
       const r = await one('EXEC sementrack.sellin_bnn_begin @p1, @p2, @p3, @p4, @p5, @p6', [s.username, scalar(b.source), scalar(b.file_name), scalar(b.date_from), scalar(b.date_to), scalar(b.rows_read) || '0']);
@@ -575,7 +594,7 @@ async function handleSellin(req, res, url, p, m) {
       const r = await one('EXEC sementrack.sellin_bnn_commit @p1', [scalar(b.upload_id)]);
       // Rekap DO (42_rekap_do.sql): SDO / kiriman dari Sell In ikut diperbarui
       try { await q('EXEC sementrack.rekapdo_hitung'); } catch (e) { logDbError('rekapdo_hitung', e); }
-      cache.clear(); return send(res, 200, r);
+      kosongkanCache(); return send(res, 200, r);
     }
     if (p === '/admin/sellin/abort') { await q('EXEC sementrack.sellin_bnn_abort @p1', [scalar(b.upload_id)]); return send(res, 200, { ok: true }); }
     return err(res, 404, 'not found');
@@ -606,7 +625,7 @@ async function handleOutstanding(req, res, url, p, m) {
       const r = await one('EXEC sementrack.sellin_po_commit @p1', [scalar(b.upload_id)]);
       // Rekap DO (42_rekap_do.sql): status TIRO / kapal ERP ikut diperbarui; belum ada prosedurnya -> dilewati
       try { await q('EXEC sementrack.rekapdo_hitung'); } catch (e) { logDbError('rekapdo_hitung', e); }
-      cache.clear(); return send(res, 200, r);
+      kosongkanCache(); return send(res, 200, r);
     }
     if (p === '/admin/outstanding/abort') { await q('EXEC sementrack.sellin_po_abort @p1', [scalar(b.upload_id)]); return send(res, 200, { ok: true }); }
     return err(res, 404, 'not found');
@@ -633,7 +652,7 @@ async function handleTabel(req, res, url, p, m) {
     if (b.__tooBig) return err(res, 413, 'paket terlalu besar');
     if (!Array.isArray(b.upsert) || !Array.isArray(b.delete)) return err(res, 400, 'perubahan tidak valid');
     const r = (await q('EXEC sementrack.tabel_simpan @p1, @p2, @p3, @p4', [id, s.username, json(b.upsert), json(b.delete)]))[0];
-    cache.clear(); return send(res, 200, r);
+    kosongkanCache(); return send(res, 200, r);
   } catch (e) { return tanggapanGalat(res, e, 'tabel ' + p, 'Gagal memproses tabel.'); }
 }
 
@@ -672,7 +691,7 @@ async function handleKelola(req, res, url, p, m) {
       }
       case '/admin/transaksi/commit': {
         const r = await one('EXEC sementrack.transaksi_commit @p1', [scalar(b.upload_id)]);
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/transaksi/abort':
         await q('EXEC sementrack.transaksi_abort @p1', [scalar(b.upload_id)]); return send(res, 200, { ok: true });
@@ -681,7 +700,7 @@ async function handleKelola(req, res, url, p, m) {
       case '/admin/data/hapus': {
         if (b.konfirmasi !== 'HAPUS') return err(res, 400, 'konfirmasi hapus tidak valid');
         const r = await one('EXEC sementrack.kelola_hapus @p1, @p2, @p3, @p4, @p5', [scalar(b.dataset), scalar(b.date_from), scalar(b.date_to), dists.length ? json(dists) : null, s.username]);
-        cache.clear(); return send(res, 200, { deleted: r.n });
+        kosongkanCache(); return send(res, 200, { deleted: r.n });
       }
       case '/admin/data/sellout': {
         if (!Array.isArray(b.rows)) return err(res, 400, 'baris tidak valid');
@@ -691,41 +710,41 @@ async function handleKelola(req, res, url, p, m) {
           if (Array.isArray(b.non) && b.non.length) {
             try { r.non_semen = (await one('EXEC sementrack.j073_non_simpan @p1, @p2', [json(b.non), s.username])).rows_saved; } catch (e) { logDbError('j073 non-semen', e); r.non_semen_gagal = true; }
           }
-          cache.clear(); return send(res, 200, r);
+          kosongkanCache(); return send(res, 200, r);
         }
         const fn = { dofas: 'sellout_dofas_simpan', erp: 'sellout_erp_simpan' }[b.dataset];
         if (!fn) return err(res, 400, 'dataset harus dofas, erp, atau j073');
         const r = await one(`EXEC sementrack.${fn} @p1, @p2, @p3`, [scalar(b.tahun), json(b.rows), s.username]);
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/data/target': {
         if (!Array.isArray(b.rows)) return err(res, 400, 'baris tidak valid');
         const r = await one('EXEC sementrack.target_simpan @p1, @p2, @p3, @p4', [scalar(b.jenis), json(b.rows), s.username, scalar(b.file_name) || null]);
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/data/ongkos': {
         // 17_ongkos_kirim.sql: baris ORDB019; isi per (distributor, bulan) di file diganti seluruhnya
         if (!Array.isArray(b.rows)) return err(res, 400, 'baris tidak valid');
         const r = await one('EXEC sementrack.ongkos_simpan @p1, @p2, @p3', [json(b.rows), s.username, scalar(b.file_name) || null]);
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/data/promo': {
         // 25_efektivitas.sql: J078 DO promo detail; per distributor, rentang tanggal DO di file diganti
         if (!Array.isArray(b.rows)) return err(res, 400, 'baris tidak valid');
         const r = await one('EXEC sementrack.promo_simpan @p1, @p2, @p3', [json(b.rows), s.username, scalar(b.file_name) || null]);
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/data/rekapdo': {
         // 42_rekap_do.sql: Rekap DO Harian admin BNN (sheet detail) dari Nazam Auto Task; isi satu tahun diganti utuh
         if (!Array.isArray(b.rows)) return err(res, 400, 'baris tidak valid');
         const r = await one('EXEC sementrack.rekapdo_simpan @p1, @p2, @p3, @p4', [scalar(b.tahun), json(b.rows), s.username, scalar(b.file_name) || null]);
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/data/stock_erp': {
         // 27_stok_erp_kapal.sql: stok gudang ERP (Nazam Auto Task); isi stok per tanggal x daerah yang dipetakan diganti
         if (!Array.isArray(b.rows)) return err(res, 400, 'baris tidak valid');
         const r = await one('EXEC sementrack.stock_erp_simpan @p1, @p2, @p3', [json(b.rows), s.username, scalar(b.file_name) || null]);
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/data/kapal': {
         // 27_stok_erp_kapal.sql: voyage + jadwal kapal + PO ke prinsipal (Nazam Auto Task)
@@ -737,29 +756,29 @@ async function handleKelola(req, res, url, p, m) {
         if (Array.isArray(b.po_lain)) { try { await q('EXEC sementrack.kapal_po_lain_simpan @p1, @p2, @p3, @p4', [json(b.po_lain), json(arr(b.po_dist)), scalar(b.po_dari) || null, scalar(b.po_sampai) || null]); } catch (e) { logDbError('kapal_po_lain_simpan', e); } }
         // Rekap DO (42_rekap_do.sql): status TIRO / kapal ERP ikut diperbarui; belum ada prosedurnya -> dilewati
         try { await q('EXEC sementrack.rekapdo_hitung'); } catch (e) { logDbError('rekapdo_hitung', e); }
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/data/logistik': {
         // 22_logistik.sql: rekap logistik distributor; per distributor, rentang tanggal di file diganti
         if (!Array.isArray(b.rows)) return err(res, 400, 'baris tidak valid');
         const r = await one('EXEC sementrack.logistik_simpan @p1, @p2, @p3, @p4', [json(b.rows), s.username, scalar(b.file_name) || null, b.mode === 'j082' ? 'j082' : 'rekap']);
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/data/harga': {
         // 18_harga_loco.sql: harga Loco Net per distributor x produk x masa berlaku
         if (!Array.isArray(b.rows)) return err(res, 400, 'baris tidak valid');
         const r = await one('EXEC sementrack.harga_loco_simpan @p1, @p2, @p3', [json(b.rows), s.username, scalar(b.file_name) || null]);
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/data/stock': {
         // 11_stock.sql: [[tanggal, daerah, produk, jenis, kg, zak], ...]; tanggal di file diganti seluruhnya
         if (!Array.isArray(b.rows)) return err(res, 400, 'baris tidak valid');
         const r = await one('EXEC sementrack.stock_simpan @p1, @p2, @p3', [json(b.rows), s.username, scalar(b.file_name) || null]);
-        cache.clear(); return send(res, 200, r);
+        kosongkanCache(); return send(res, 200, r);
       }
       case '/admin/data/status-sync':
         await q('EXEC sementrack.status_sync_set @p1, @p2, @p3', [scalar(b.tanggal_update), scalar(b.jam_update) || null, scalar(b.keterangan)]);
-        cache.clear(); return send(res, 200, { ok: true });
+        kosongkanCache(); return send(res, 200, { ok: true });
       default: return err(res, 404, 'not found');
     }
   } catch (e) { return tanggapanGalat(res, e, 'kelola ' + p, 'Gagal memproses data.'); }
@@ -856,6 +875,7 @@ async function main() {
     if (process.platform === 'win32' && !process.env.NO_BROWSER) require('child_process').exec(`start "" "${link}"`);
   });
   web.listen(webPort, '127.0.0.1');
+  panaskan();   // Margin ongkir dihitung di belakang sejak server nyala
 }
 
 main();
