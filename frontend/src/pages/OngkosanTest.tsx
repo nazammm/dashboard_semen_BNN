@@ -172,12 +172,14 @@ export default function OngkosanTest() {
 
       {!rows.length ? <EmptyBox>Belum ada DO J073 pada bulan ini.</EmptyBox> : (
         <>
-          <div className="grid-kpi min-[1180px]:grid-cols-4">
+          <div className="grid-kpi min-[1180px]:grid-cols-5">
             <Kpi title="Ongkir dibayar toko /zak" value={tagihZ(t) == null ? '–' : fmt(tagihZ(t)!)} delta={`Delivery Price − Discount + Add, tanpa handling · ${fmt(t.zakBoth)} zak dibandingkan (${fmtPct(t.zak ? Math.min(1, t.zakBoth / t.zak) : null, 0)})`} />
             <Kpi title="Bayar truk /zak" value={trukZ(t) == null ? '–' : fmt(trukZ(t)!)} delta="ORDB019 per baris produk; zak yang sama dengan kartu ongkir" />
             <Kpi title="Margin /zak" value={marginZ(t) == null ? '–' : `${marginZ(t)! > 0 ? '+' : ''}${fmt(marginZ(t)!)}`}
               delta={marginZ(t) == null ? (tipe === 'floor' ? 'franco floor belum dibandingkan (ORDB019 tanpa handling)' : '–') : marginZ(t)! < 0 ? 'rugi: bayar truk lebih besar dari ongkir toko' : 'untung'} />
-            <Kpi title="Tarif ERP Transport /zak" value={bagi(t.tr, t.zakT) == null ? '–' : fmt(bagi(t.tr, t.zakT)!)} delta="pembanding: daftar harga (rumus Power BI lama)" />
+            <Kpi title="Tarif ERP Transport /zak" value={bagi(t.tr, t.zakT) == null ? '–' : fmt(bagi(t.tr, t.zakT)!)} delta="daftar harga, sebelum subsidi" />
+            <Kpi title="Tarif ERP Subsidi /zak" value={bagi(t.sub, t.zakT) == null ? '–' : fmt(bagi(t.sub, t.zakT)!)}
+              delta={bagi(t.tr, t.zakT) == null ? 'daftar harga' : `minus = potongan ke toko (Delivery Discount) · Transport + Subsidi = ${fmt(bagi(t.tr + t.sub, t.zakT)!)}`} />
           </div>
 
           <h2 className="section-title mt-7">Per produk <span className="n">{bulanLabel(dariOk)} – {bulanLabel(sampaiOk)}</span></h2>
