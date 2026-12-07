@@ -139,6 +139,7 @@ select d.dist_code, date_trunc('month', d.do_date)::date as periode, d.product_c
        round(sum(case when not d.loco and d.ongkir_harga > 0 then d.zak_dh else 0 end), 2) as zak_dalam_harga,
        round(sum(case when not d.loco and d.ongkir_harga = 0 then d.zak_dh else 0 end), 2) as zak_tidak_ditagih
 from sementrack.v_ongkosan_do d
+where d.segmen = 'RETAIL'
 group by d.dist_code, date_trunc('month', d.do_date)::date, d.product_code, d.tipe, d.loco, d.zona, d.warehouse, d.segmen;
 
 create view sementrack.v_ongkir_selisih_do as

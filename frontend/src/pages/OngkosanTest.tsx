@@ -86,12 +86,12 @@ export default function OngkosanTest() {
   const [dist, setDist] = useState('all');
   const [produk, setProduk] = useState('all');
   const [tipe, setTipe] = useState('franco');
-  const [segmen, setSegmen] = useState('all');
   const sampaiOk = sampai && bulan.includes(sampai) ? sampai : bulan[bulan.length - 1] || '';
   const dariOk = dari && bulan.includes(dari) && dari <= sampaiOk ? dari : bulan[Math.max(0, bulan.indexOf(sampaiOk) - 2)] || '';
 
   const floor = (r: Baris) => /FLOOR/i.test(r.tipe);
-  const tipeOk = (r: Baris) => (tipe === 'semua' || (!r.loco && !floor(r))) && (segmen === 'all' || (segmen === 'proyek') === r.proyek);
+  // retail saja: DO proyek / subdist tidak ikut (harganya nego, tidak memakai daftar tarif)
+  const tipeOk = (r: Baris) => !r.proyek && (tipe === 'semua' || (!r.loco && !floor(r)));
   const rows = useMemo(() => semuaBaris.filter(r => r.b >= dariOk && r.b <= sampaiOk), [semuaBaris, dariOk, sampaiOk]);
   const namaProduk = useMemo(() => { const m = new Map<string, string>(); rows.forEach(r => m.set(r.p, r.nama)); return m; }, [rows]);
   const opsiDist = useMemo(() => [...new Set(rows.filter(r => cocok(produk, r.p)).map(r => r.d))].sort().map(d => ({ value: d, label: nama(d) })), [rows, produk, nama]);
@@ -132,7 +132,7 @@ export default function OngkosanTest() {
       perZona: [...perZona.values()].filter(z => z.zak > 0 || z.zakTruk > 0).sort((a, b) => b.zak - a.zak), detail,
       cekDist: [...perDist.values()].filter(x => x.zakCek > 0 || x.zakTanpaTarif > 0 || x.zakTanpaRinci > 0).sort((a, b) => a.d.localeCompare(b.d)),
       cekZona: [...perDZ.values()].filter(x => x.zakMahal + x.zakMurah > 0).sort((a, b) => (b.selMahal - b.selMurah) - (a.selMahal - a.selMurah)) };
-  }, [rows, dist, produk, tipe, segmen]);
+  }, [rows, dist, produk, tipe]);
 
   /* DO berselisih, saringan sama (bulan DO, distributor, produk) */
   const doSelisih = useMemo(() => (load.data?.selisih || [])
@@ -218,7 +218,7 @@ export default function OngkosanTest() {
   return (
     <>
       <PageHeader title="Margin ongkir"
-        desc="Apakah ongkir yang ditagih ke toko menutup bayar truk? Ongkir dari baris DO J073, bayar truk dari ORDB019, tarif ERP sebagai pembanding.">
+        desc="Retail saja. Apakah ongkir yang ditagih ke toko menutup bayar truk? Ongkir dari baris DO J073, bayar truk dari ORDB019, tarif ERP sebagai pembanding.">
         <ExportButton pageId="logistik-ongkosan-test" filename={() => `margin-ongkir-${dariOk}-${sampaiOk}.xlsx`}
           getTables={() => [{ name: 'Per produk', el: tblProduk.current }, { name: 'Per zona', el: tblZona.current }, { name: 'Detail', el: tblDetail.current }]} />
       </PageHeader>
@@ -229,9 +229,7 @@ export default function OngkosanTest() {
         <MultiSelect label="Produk" value={produk} onChange={ubahProduk} semuaLabel="Semua produk" minWidth={180} options={opsiProduk} />
         <Select label="Tipe kirim" value={tipe} onChange={e => setTipe(e.target.value)} style={{ minWidth: 170 }}
           options={[{ value: 'franco', label: 'Franco truk' }, { value: 'semua', label: 'Semua tipe' }]} />
-        <Select label="Segmen" value={segmen} onChange={e => setSegmen(e.target.value)} style={{ minWidth: 150 }}
-          options={[{ value: 'all', label: 'Retail + proyek' }, { value: 'retail', label: 'Retail' }, { value: 'proyek', label: 'Proyek' }]} />
-        {(!semua(dist) || !semua(produk) || tipe !== 'franco' || segmen !== 'all') && <button type="button" className="btn btn-sm self-end" onClick={() => { setDist('all'); setProduk('all'); setTipe('franco'); setSegmen('all'); }}>Reset filter</button>}
+        {(!semua(dist) || !semua(produk) || tipe !== 'franco') && <button type="button" className="btn btn-sm self-end" onClick={() => { setDist('all'); setProduk('all'); setTipe('franco'); }}>Reset filter</button>}
       </FilterBar>
 
       {!rows.length ? <EmptyBox>Belum ada DO J073 pada bulan ini.</EmptyBox> : (

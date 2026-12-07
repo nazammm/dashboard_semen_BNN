@@ -37,6 +37,8 @@ export default function TanyaData() {
       // semua toko satu bulan (tersimpan di cache per bulan), disaring distributor di browser
       tokoBulan: async (y, m, dist) => (await DataSource.tokoMonthly(y, m)).filter((r: Row) => !dist || r.dist_code === dist),
       topToko: (dist, from, to, kode, limit) => topCustomersRange(dist, { from, to }, kode, limit),
+      ongkir: () => (pageAllowed('ongkos-kirim') ? opt(DataSource.ongkosanTest()) : Promise.resolve(null)),
+      harga: () => (pageAllowed('harga-produk') || pageAllowed('efektivitas') ? opt(DataSource.hargaProduk()) : Promise.resolve(null)),
     };
     return ctx;
   }, []);
@@ -63,7 +65,7 @@ export default function TanyaData() {
 
   return (
     <div className="max-w-[920px]">
-      <PageHeader title="Tanya Data" desc="Ketik pertanyaan sederhana tentang omzet, tonase, toko aktif, DO, sell in, atau stok. Jawaban dihitung langsung dari data dashboard." />
+      <PageHeader title="Tanya Data" desc="Ketik pertanyaan sederhana tentang omzet, tonase, toko aktif, DO, salesman, sell in, stok, margin ongkir, atau harga loco. Jawaban dihitung langsung dari data dashboard." />
 
       <form onSubmit={kirim} className="card flex gap-2 items-center !py-3" role="search">
         <label htmlFor="tanya-q" className="sr-only">Pertanyaan</label>

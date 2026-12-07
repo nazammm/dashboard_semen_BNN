@@ -236,10 +236,9 @@ function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: R
         {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={resetFilter}>Reset filter</button>}
       </FilterBar>
 
-      <div className="grid-kpi min-[1180px]:grid-cols-5">
+      <div className="grid-kpi min-[1180px]:grid-cols-4">
         <Kpi title={status === 'open' ? 'Outstanding' : statusLabel} value={fmtTon(s.ton)} unit="ton"
           delta={`${fmt(s.orders)} order · ${fmtTon(s.lewat)} ton lewat estimasi kirim`} />
-        <NilaiKpi s={s} />
         <Kpi title="FAS Kapal" value={fmtTon(v.kapal.ton)} unit="ton" delta={`${share(v.kapal.ton, s.ton)} · ${fmt(v.kapal.orders)} order`} />
         <Kpi title="FAS Container" value={fmtTon(v.container.ton)} unit="ton" delta={`${share(v.container.ton, s.ton)} · ${fmt(v.container.orders)} order`} />
         <Kpi title="Terminal & pabrik" value={fmtTon(v.darat.ton)} unit="ton" delta={`${share(v.darat.ton, s.ton)} · ${fmt(v.darat.orders)} order`} />
@@ -395,24 +394,6 @@ function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: R
   );
 }
 
-/** KPI perkiraan nilai: sisa zak x Loco Net pada tanggal order. */
-function NilaiKpi({ s }: { s: OutSummary }) {
-  const { pageAllowed } = useAuth();
-  if (s.nilai == null) return <Kpi title="Nilai jual OS (perkiraan)" value="–" delta="Harga Loco belum disiapkan di database (18_harga_loco.sql)" />;
-  const berharga = s.ton - s.tanpaHarga;
-  if (berharga <= 0.05) {
-    return (
-      <Kpi title="Nilai jual OS (perkiraan)" value="–"
-        delta={<>Belum ada harga Loco untuk order ini{pageAllowed('kelola-data') && <> · <Link to="/kelola-data?data=sellin&menu=harga" className="underline">upload harga</Link></>}</>} />
-    );
-  }
-  return (
-    <Kpi title="Nilai jual OS (perkiraan)" value={fmtIDRCompact(s.nilai)}
-      delta={s.tanpaHarga > 0.05
-        ? <span>Sisa pesanan ke pabrik x harga jual Loco · <span className="text-amber">{fmtTon(s.tanpaHarga)} ton ({share(s.tanpaHarga, s.ton)}) belum ada harga</span></span>
-        : 'Sisa pesanan ke pabrik x harga jual Loco pada tanggal order; bukan kerugian'} />
-  );
-}
 
 /** Urutan daerah seperti laporan; daerah di luar daftar menyusul menurut tonase. */
 function sortRegions(entries: [string, number][]) {

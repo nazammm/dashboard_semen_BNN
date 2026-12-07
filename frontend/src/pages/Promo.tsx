@@ -240,7 +240,7 @@ export default function Promo() {
 
           {grup.bulan.length > 1 && (
             <>
-              <h2 className="section-title mt-7">Kapan tiap kelompok jalan <span className="n">biaya promo per bulan; makin gelap makin besar</span></h2>
+              <h2 className="section-title mt-7">Kapan tiap kelompok jalan <span className="n">isi sel = biaya promo bulan itu (rb = ribu, jt = juta); sel kosong = tidak ada promo; makin gelap makin besar</span></h2>
               <TableWrap>
                 <table className="tbl-dense !min-w-[760px]">
                   <caption className="sr-only">Biaya promo per kelompok per bulan</caption>
@@ -267,6 +267,13 @@ export default function Promo() {
 
           <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1 gap-4 mt-7">
             <Card title="Biaya promo per bulan">
+              {(() => {
+                const top = [...v.bulan].sort((a, b) => (b[1].potongan + b[1].voucher) - (a[1].potongan + a[1].voucher))[0];
+                if (!top) return null;
+                const akhir = v.bulan[v.bulan.length - 1];
+                return <p className="text-[13.5px] text-soft -mt-1 mb-2">Satu batang = biaya promo satu bulan (potongan + voucher). Terbesar {MONTHS_ID[Number(top[0].slice(5))]} {top[0].slice(0, 4)}: <b className="text-ink">{fmtIDRCompact(top[1].potongan + top[1].voucher)}</b>
+                  {akhir && akhir[0] !== top[0] && <>; bulan terakhir ({MONTHS_ID[Number(akhir[0].slice(5))]}) {fmtIDRCompact(akhir[1].potongan + akhir[1].voucher)}</>}.</p>;
+              })()}
               <div className="legend">
                 <span><i style={{ background: WARNA.potongan }} aria-hidden="true" />Potongan langsung</span>
                 <span><i style={{ background: WARNA.voucher }} aria-hidden="true" />Cash back voucher</span>
@@ -280,10 +287,10 @@ export default function Promo() {
                   ] },
                   options: {
                     responsive: true, maintainAspectRatio: false,
-                    scales: { y: { stacked: true, beginAtZero: true, grid: { color: COLORS.line }, border: { display: false }, ticks: { callback: (x: any) => fmtCompact(x) } }, x: { stacked: true, grid: { display: false } } },
+                    scales: { y: { stacked: true, beginAtZero: true, grid: { color: COLORS.line }, border: { display: false }, title: { display: true, text: 'Rupiah' }, ticks: { callback: (x: any) => fmtIDRCompact(x) } }, x: { stacked: true, grid: { display: false } } },
                     plugins: { legend: { display: false }, tooltip: { callbacks: {
                       label: (c: any) => ` ${c.dataset.label}: ${fmtIDR(c.parsed.y)}`,
-                      footer: (it: any[]) => { const x = v.bulan[it[0].dataIndex][1]; return x.zak > 0 ? `Potongan langsung ${fmtIDR(x.potongan / x.zak)}/zak · ${fmt(x.zak)} zak` : ''; },
+                      footer: (it: any[]) => { const x = v.bulan[it[0].dataIndex][1]; return [`Total ${fmtIDR(x.potongan + x.voucher)}`, ...(x.zak > 0 ? [`Potongan langsung ${fmtIDR(x.potongan / x.zak)}/zak · ${fmt(x.zak)} zak`] : [])]; },
                     } } },
                   },
                 } as ChartConfiguration)} />

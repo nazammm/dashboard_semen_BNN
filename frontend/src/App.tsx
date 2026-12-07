@@ -35,7 +35,7 @@ const pages: Record<string, ComponentType> = {
   'efektivitas': () => <Navigate to="/logistik-biaya?tab=efektivitas" replace />,
   'sell-out-bnn': lazy(() => import('./pages/SellOutBnn')),
   stock: () => <Navigate to="/logistik-stok" replace />,
-  'ongkos-kirim': () => <Navigate to="/logistik-biaya?tab=ongkos" replace />,
+  'ongkos-kirim': () => <Navigate to="/logistik-ongkosan-test" replace />,
   'tanya-data': lazy(() => import('./pages/TanyaData')),
   'kelola-data': lazy(() => import('./pages/KelolaData')),
 };
