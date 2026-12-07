@@ -171,7 +171,7 @@ export const DataSource = {
   /** Bayar truk per zak sungguhan (50_ongkos_zak.sql): per baris ORDB019 / rekap, zak 40 dan 50 kg sendiri. */
   ongkosZak: (dists: string[] | null, dari: string, sampai: string) => getData(`ongkos:zak:${dists?.join(',') || '*'}:${dari}:${sampai}`, () =>
     apiGetAll('v_ongkos_zak', `?select=*&periode=gte.${dari}&periode=lte.${sampai}${dists ? `&dist_code=in.(${dists.map(enc).join(',')})` : ''}`)),
-  /** Halaman Ongkosan test: tarif ERP ditimbang zak J073 (51_ongkosan_test.sql, cara Power BI lama). */
+  /** Halaman Margin ongkir (dulu Ongkosan test): tarif ERP ditimbang zak J073 (51_ongkosan_test.sql, cara Power BI lama). */
   ongkosanTest: () => getData('ongkosan:test', () => apiGetAll('v_ongkosan_test', '?select=*')),
   /** DO + produk franco yang ongkir di DO (termasuk handling) beda dengan tarif ERP (51_ongkosan_test.sql). */
   ongkirSelisihDo: () => getData('ongkir:selisih', () => apiGetAll('v_ongkir_selisih_do', '?select=*')),
