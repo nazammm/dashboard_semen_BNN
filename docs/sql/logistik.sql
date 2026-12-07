@@ -207,10 +207,11 @@ select k.dist_code, k.periode, k.do_no, k.biaya, k.biaya_logistik, k.ton_kirim, 
        case when j.ton_do > 0 then j.net * k.ton_kirim / j.ton_do end as omzet,
        case when j.ton_do > 0 and j.delivery_type is not null then
          (case when j.tipe_floor then null when j.ada_rincian then j.tagih_rincian when split_part(j.delivery_type, ' ', 1) = 'LG' or j.tipe_loco then 0
+               when j.baris_bukan_harga_loco = 0 then 0
                when j.baris_tanpa_tarif = 0 then j.tagih_tarif
                when j.tagih_harga is not null then j.tagih_harga end) * k.ton_kirim / j.ton_do end as tagih,
        case when j.delivery_type is null then null when j.tipe_floor then 'floor' when j.ada_rincian then 'rincian' when split_part(j.delivery_type, ' ', 1) = 'LG' or j.tipe_loco then 'lg'
-            when j.baris_tanpa_tarif = 0 then 'tarif' when j.tagih_harga is not null then 'harga' else 'kosong' end as tagih_sumber,
+            when j.baris_bukan_harga_loco = 0 then 'tidak_ditagih' when j.baris_tanpa_tarif = 0 then 'tarif' when j.tagih_harga is not null then 'harga' else 'kosong' end as tagih_sumber,
        case when j.ton_do > 0 and j.delivery_type is not null then j.handling * k.ton_kirim / j.ton_do end as handling,
        case when j.ton_do > 0 and j.delivery_type is not null then j.tagih_harga * k.ton_kirim / j.ton_do end as tagih_dari_harga,
        case when j.ton_do > 0 and j.delivery_type is not null and j.baris_tanpa_tarif = 0 then j.tagih_tarif * k.ton_kirim / j.ton_do end as tagih_dari_tarif,
@@ -242,6 +243,7 @@ left join lateral (
          sum(tk.ongkir * s.order_qty) as tagih_tarif,
          sum(tk.subsidi * s.order_qty) as subsidi_tarif,
          count(*) filter (where tk.ongkir is null) as baris_tanpa_tarif,
+         count(*) filter (where not (s.harga_produk is not null and hl.loco is not null and abs(s.harga_produk - coalesce(s.handling, 0) - hl.loco) <= 1)) as baris_bukan_harga_loco,
          coalesce(bool_or(tm.delivery_type like 'LOCO%'), false) as tipe_loco,
          coalesce(bool_or(tm.delivery_type like '%FLOOR%'), false) as tipe_floor,
          sum(hl.loco * s.order_qty) filter (where hl.loco is not null) as nilai_loco,

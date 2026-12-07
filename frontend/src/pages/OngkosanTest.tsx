@@ -30,9 +30,10 @@ type Agr = { zak: number; zakT: number; tr: number; sub: number; hand: number; h
   zakBoth: number; tagihB: number; trukB: number; handB: number; tagihAll: number;
   // ongkir DO vs tarif ERP (franco)
   zakCek: number; zakSesuai: number; zakMahal: number; zakMurah: number; sel: number; selMahal: number; selMurah: number;
-  selTr: number; selSub: number; selHand: number; selAdd: number; zakTanpaTarif: number; zakTanpaRinci: number };
+  selTr: number; selSub: number; selHand: number; selAdd: number; zakTanpaTarif: number; zakTanpaRinci: number;
+  zakDalamHarga: number; zakTidakDitagih: number };
 const AGR_KEYS: (keyof Agr)[] = ['zak', 'zakT', 'tr', 'sub', 'hand', 'hdisc', 'ong', 'zakTagih', 'handToko', 'zakTruk', 'zakBoth', 'tagihB', 'trukB', 'handB', 'tagihAll',
-  'zakCek', 'zakSesuai', 'zakMahal', 'zakMurah', 'sel', 'selMahal', 'selMurah', 'selTr', 'selSub', 'selHand', 'selAdd', 'zakTanpaTarif', 'zakTanpaRinci'];
+  'zakCek', 'zakSesuai', 'zakMahal', 'zakMurah', 'sel', 'selMahal', 'selMurah', 'selTr', 'selSub', 'selHand', 'selAdd', 'zakTanpaTarif', 'zakTanpaRinci', 'zakDalamHarga', 'zakTidakDitagih'];
 const baru = (): Agr => Object.fromEntries(AGR_KEYS.map(k => [k, 0])) as Agr;
 const tambah = (a: Agr, b: Agr) => { AGR_KEYS.forEach(k => { a[k] += b[k]; }); };
 const bagi = (x: number, z: number) => (z >= 1 ? x / z : null);
@@ -74,6 +75,7 @@ export default function OngkosanTest() {
       x.sel += n(r.selisih_x); x.selMahal += n(r.sel_mahal_x); x.selMurah += n(r.sel_murah_x);
       x.selTr += n(r.sel_transport_x); x.selSub += n(r.sel_subsidi_x); x.selHand += n(r.sel_handling_x); x.selAdd += n(r.sel_tambah_x);
       x.zakTanpaTarif += n(r.zak_tanpa_tarif); x.zakTanpaRinci += n(r.zak_tanpa_rinci);
+      x.zakDalamHarga += n(r.zak_dalam_harga); x.zakTidakDitagih += n(r.zak_tidak_ditagih);
     });
     return [...m.values()];
   }, [load.data]);
@@ -244,7 +246,8 @@ export default function OngkosanTest() {
                 <Langkah label="Tarif ongkir" v={tarifZ(t)} op="=" kuat />
                 <Langkah label="Ongkir di DO" v={doZ(t)} op="vs" kuat kecil={`${fmt(t.zakTagih)} zak`} />
               </div>
-              <p className="text-[12px] text-soft mt-3">Per zak, retail saja: DO proyek memakai harga nego, tarif tidak berlaku. Subsidi minus = potongan ke toko. Kalau ongkir di DO jauh dari tarif, lihat daftar DO di bagian cek tarif.</p>
+              <p className="text-[12px] text-soft mt-3">Per zak, retail saja: DO proyek memakai harga nego, tarif tidak berlaku. Subsidi minus = potongan ke toko.
+                {t.zakDalamHarga + t.zakTidakDitagih > 0 && <> Ongkir di DO termasuk {fmt(t.zakDalamHarga)} zak yang kolom ongkirnya kosong tapi ongkirnya masuk ke harga semen, dan {fmt(t.zakTidakDitagih)} zak yang tidak ditagih ongkir (harga = Loco).</>}</p>
             </section>
             <section className={cx('card', lemahT && 'border-amber')} aria-labelledby="h-margin">
               <h2 id="h-margin" className="text-[14px] font-semibold">Margin <span className="font-normal text-faint">· zak yang ada ongkos truk: {fmt(t.zakBoth)} ({fmtPct(cakup(t), 0)})</span></h2>
@@ -283,7 +286,7 @@ export default function OngkosanTest() {
             <summary className="cursor-pointer text-accent-ink font-medium">Arti setiap kolom</summary>
             <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
               <dt className="font-medium text-ink">Tarif ongkir</dt><dd>Tarif ERP Transport + Subsidi yang berlaku di tanggal DO, ditimbang zak.</dd>
-              <dt className="font-medium text-ink">Ongkir di DO</dt><dd>Delivery Price − Delivery Discount + Delivery Add di baris DO J073, tanpa handling, dari DO retail yang ada rinciannya. Seharusnya ≈ tarif ongkir. DO proyek tidak ikut: harganya hasil nego (Harga LG proyek + Biaya Transport sendiri).</dd>
+              <dt className="font-medium text-ink">Ongkir di DO</dt><dd>Delivery Price − Delivery Discount + Delivery Add di baris DO J073, tanpa handling, dari DO retail. Kalau kolom ongkirnya kosong: Product Price − harga Loco; kalau itu sama dengan tarif, ongkir masuk ke harga (dipakai Transport + Subsidi); kalau 0, ongkir tidak ditagih. Selain itu belum bisa dihitung. Seharusnya ≈ tarif ongkir. DO proyek tidak ikut: harganya hasil nego.</dd>
               <dt className="font-medium text-ink">Ongkir toko</dt><dd>Sama dengan ongkir di DO, tapi hanya zak yang ada ongkos truknya, supaya sebanding dengan bayar truk.</dd>
               <dt className="font-medium text-ink">Bayar truk</dt><dd>ORDB019: Qty × Harga UOM per baris produk; perjalanan yang ongkosnya satu angka dibagi menurut berat.</dd>
               <dt className="font-medium text-ink">Margin</dt><dd>Ongkir toko − bayar truk. Minus = rugi.</dd>
@@ -370,7 +373,7 @@ function CekTarif({ t, cekDist, cekZona, doSelisih, adaDo, nama }: {
     <th className="num" title="Handling Cost vs Handling + Handling Disc">dari Handling /zak</th>
     <th className="num" title="Delivery Add (tidak ada di tarif)">dari Add /zak</th>
     <th className="num" title="Zak franco yang ada rincian ongkir di DO tapi tarif ERP di tanggal DO itu tidak ketemu (zona / gudang / tanggal berlaku)">Tanpa tarif</th>
-    <th className="num" title="Zak franco yang kolom pengiriman di DO-nya kosong">Tanpa rincian</th>
+    <th className="num" title="Zak franco yang kolom pengiriman di DO-nya kosong dan ongkirnya juga tidak bisa dibaca dari Product Price − Loco (bukan sama dengan tarif, bukan 0)">Tanpa rincian</th>
   </>;
   const kolom = (a: Agr) => <>
     <td className="num font-mono">{fmt(a.zakCek)}</td>
