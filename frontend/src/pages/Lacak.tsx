@@ -12,14 +12,12 @@ import { EmptyBox, ErrorBox, PageHeader, Tertanam, cx } from '../components/ui';
 import PetaAlur from '../components/PetaAlur';
 import { KartuPos, PerDaerah, WARNA_POS, type DaerahPos, type Pos } from '../components/PosisiSemen';
 import FilterStok, { useSaringStok } from '../components/FilterStok';
-import { cocokStok, daerahDari, useNamaDist } from '../lib/distErp';
+import { cocokStok, daerahDari, erpDasar, muatSubdist, useNamaDist } from '../lib/distErp';
 import { semua as semuaSaring } from '../lib/saring';
 import Stock, { KapalBagian } from './Stock';
 import OutstandingDo from './OutstandingDo';
-import RencanaKirim from './RencanaKirim';
 import RekapVendor from './RekapVendor';
 import Promo from './Promo';
-import SimulasiKirim from './SimulasiKirim';
 import Efektivitas from './Efektivitas';
 import HargaProduk from './HargaProduk';
 
@@ -199,7 +197,6 @@ const TAB = [
   { id: 'kapal', label: 'Kapal', izin: 'lacak', bagian: 'kapal' },
   { id: 'stok', label: 'Stok gudang', izin: 'lacak', bagian: 'stok' },
   { id: 'vendor', label: 'Rekap vendor', izin: 'lacak', bagian: 'toko' },
-  { id: 'rencana', label: 'Rencana kirim', izin: 'lacak', bagian: 'toko' },
   { id: 'efektivitas', label: 'Efektivitas', izin: 'efektivitas', bagian: 'biaya' },
   { id: 'harga', label: 'Harga produk', izin: 'harga-produk', bagian: 'harga' },
   { id: 'promo', label: 'Promo', izin: 'harga-produk', bagian: 'promo' },
@@ -237,6 +234,7 @@ const LABEL_SEMEN: Record<string, [string, string]> = { STR: ['Tiga Roda', '#2E7
 function TabRingkasan() {
   const [sar, ubahSar] = useSaringStok();
   const load = useAsync(async () => {
+    await muatSubdist();
     const [alur, os, kapal, stok, darat] = await Promise.all([
       DataSource.alurRingkas(), DataSource.outstandingRingkas().catch(() => [] as Row[]),
       DataSource.kapal().catch(() => [] as Row[]), DataSource.stockPetaTerakhir().catch(() => [] as Row[]),
@@ -251,16 +249,16 @@ function TabRingkasan() {
     const { alur, os, kapal, stok: stokSemua, darat: daratSemua } = load.data;
     const sum = (rs: Row[], k = 'ton') => rs.reduce((a, r) => a + n(r[k]), 0);
     const pasangan = [
-      ...stokSemua.filter(r => r.daerah).map(r => ({ daerah: daerahDari(r.region), dist: r.dist_code })),
-      ...kapal.map(r => ({ daerah: daerahDari(r.region), dist: r.dist_code })),
-      ...daratSemua.map(r => ({ daerah: daerahDari(r.zona_group), dist: r.dist_code })),
-      ...os.filter(r => r.region !== 'Belum dipetakan').map(r => ({ daerah: daerahDari(r.region), dist: r.distributor, nama: r.dist_nama })),
+      ...stokSemua.filter(r => r.daerah).map(r => ({ daerah: daerahDari(r.region, r.dist_code), dist: r.dist_code })),
+      ...kapal.map(r => ({ daerah: daerahDari(r.region, r.dist_code), dist: r.dist_code })),
+      ...daratSemua.map(r => ({ daerah: daerahDari(r.zona_group, r.dist_code), dist: r.dist_code })),
+      ...os.filter(r => r.region !== 'Belum dipetakan').map(r => ({ daerah: daerahDari(r.region, r.dist_code), dist: erpDasar(r.distributor, r.region) })),
     ];
     // gudang nyata saja (gudang transit / virtual tidak punya daerah)
     const stok = stokSemua.filter(r => r.daerah && ok(r.dist_code, r.region));
     const kapalF = kapal.filter(r => ok(r.dist_code, r.region));
     const darat = daratSemua.filter(r => ok(r.dist_code, r.zona_group));
-    const osF = os.filter(r => ok(r.distributor, r.region));
+    const osF = os.filter(r => ok(erpDasar(r.distributor, r.region), r.region));
     const belumVer = osF.filter(r => r.status === 'Belum diverifikasi'), siap = osF.filter(r => r.status !== 'Belum diverifikasi');
     const kapalJalan = kapalF.filter(r => ['c_muat', 'd_berlayar', 'e_bongkar'].includes(String(r.tahap))), kapalJadwal = kapalF.filter(r => r.tahap === 'b_terjadwal');
     const today = hariIniWIB();
@@ -293,11 +291,11 @@ function TabRingkasan() {
     // per daerah
     const m = new Map<string, DaerahPos>();
     const ambil = (k: string) => { let x = m.get(k); if (!x) { x = { daerah: k, gudang: 0, kapal: 0, darat: 0, siap: 0, menunggu: 0 }; m.set(k, x); } return x; };
-    stok.forEach(r => { ambil(daerahDari(r.region)).gudang += n(r.ton); });
-    kapalJalan.forEach(r => { ambil(daerahDari(r.region)).kapal += n(r.ton_os); });
-    darat.forEach(r => { ambil(daerahDari(r.zona_group)).darat += n(r.ton); });
-    siap.forEach(r => { ambil(daerahDari(r.region)).siap += n(r.ton); });
-    belumVer.forEach(r => { ambil(daerahDari(r.region)).menunggu += n(r.ton); });
+    stok.forEach(r => { ambil(daerahDari(r.region, r.dist_code)).gudang += n(r.ton); });
+    kapalJalan.forEach(r => { ambil(daerahDari(r.region, r.dist_code)).kapal += n(r.ton_os); });
+    darat.forEach(r => { ambil(daerahDari(r.zona_group, r.dist_code)).darat += n(r.ton); });
+    siap.forEach(r => { ambil(daerahDari(r.region, r.dist_code)).siap += n(r.ton); });
+    belumVer.forEach(r => { ambil(daerahDari(r.region, r.dist_code)).menunggu += n(r.ton); });
     const daerah = [...m.values()].filter(r => r.gudang + r.kapal + r.darat + r.siap + r.menunggu > 0.5 && r.daerah !== 'Belum dipetakan')
       .sort((a, b) => (b.gudang + b.kapal + b.darat) - (a.gudang + a.kapal + a.darat) || b.siap - a.siap);
     return { pos, total, hariTotal, daerah, tStok: stok[0] ? tgl(stok[0].tanggal) : null, pasangan };
@@ -342,11 +340,11 @@ function TabDarat() {
   const { pageAllowed } = useAuth();
   const nama = useNamaDist();
   const [sar, ubahSar] = useSaringStok();
-  const load = useAsync(() => DataSource.daratJalan(), []);
+  const load = useAsync(async () => { await muatSubdist(); return DataSource.daratJalan(); }, []);
   const d = useMemo(() => {
     const semuaRows = load.data || [];
-    const pasangan = semuaRows.map(r => ({ daerah: daerahDari(r.zona_group), dist: r.dist_code }));
-    const rows = semuaRows.filter(r => cocokStok(sar, r.dist_code, daerahDari(r.zona_group)));
+    const pasangan = semuaRows.map(r => ({ daerah: daerahDari(r.zona_group, r.dist_code), dist: r.dist_code }));
+    const rows = semuaRows.filter(r => cocokStok(sar, r.dist_code, daerahDari(r.zona_group, r.dist_code)));
     const sum = (rs: Row[]) => rs.reduce((a, r) => a + n(r.ton), 0);
     const truk = (rs: Row[]) => new Set(rs.map(r => String(r.nomor_truk || r.sdo))).size;
     const today = hariIniWIB();
@@ -408,13 +406,14 @@ function TabKapal() {
   const [sar, ubahSar] = useSaringStok();
   const nama = useNamaDist();
   const load = useAsync(async () => {
+    await muatSubdist();
     const [kapal, stok, riwayat] = await Promise.all([DataSource.kapal().catch(() => [] as Row[]), DataSource.stockPetaTerakhir().catch(() => [] as Row[]),
       DataSource.kapalRiwayat().catch(() => [] as Row[])]);
     return { kapal, stok, riwayat };
   }, []);
-  const cocok = useCallback((r: Row) => cocokStok(sar, r.dist_code, daerahDari(r.region)), [sar.daerah, sar.dist]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pasangan = useMemo(() => (load.data ? [...load.data.kapal, ...load.data.riwayat].map(r => ({ daerah: daerahDari(r.region), dist: r.dist_code ?? r.kode })) : []), [load.data]);
-  const totalStok = (load.data?.stok || []).filter(r => r.daerah && cocokStok(sar, r.dist_code, daerahDari(r.region))).reduce((a, r) => a + n(r.ton), 0);
+  const cocok = useCallback((r: Row) => cocokStok(sar, r.dist_code, daerahDari(r.region, r.dist_code)), [sar.daerah, sar.dist]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pasangan = useMemo(() => (load.data ? [...load.data.kapal, ...load.data.riwayat].map(r => ({ daerah: daerahDari(r.region, r.dist_code), dist: r.dist_code ?? r.kode })) : []), [load.data]);
+  const totalStok = (load.data?.stok || []).filter(r => r.daerah && cocokStok(sar, r.dist_code, daerahDari(r.region, r.dist_code))).reduce((a, r) => a + n(r.ton), 0);
   const scope = [!semuaSaring(sar.daerah) && sar.daerah.split(',').join(', '), !semuaSaring(sar.dist) && sar.dist.split(',').map(nama).join(', ')].filter(Boolean).join(' · ') || 'Semua daerah';
   return (
     <>
@@ -432,7 +431,7 @@ const hariTeks = (v: number | null, d = 1) => (v == null ? '–' : `${fmt(v, d)}
 /** Riwayat pelayaran (33_kapal_riwayat.sql): lama berlayar, bongkar, dan ketepatan tiba per rute; daftar pelayaran. */
 function RiwayatKapal({ cocok }: { cocok: (r: Row) => boolean }) {
   const nama = useNamaDist();
-  const load = useAsync(() => DataSource.kapalRiwayat(), []);
+  const load = useAsync(async () => { await muatSubdist(); return DataSource.kapalRiwayat(); }, []);
   const [bulan, setBulan] = useState(6);
   const [semua, setSemua] = useState(false);
   const v = useMemo(() => {
@@ -629,7 +628,6 @@ export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
             {tab === 'darat' && <TabDarat />}
             {tab === 'stok' && <Stock tertanam />}
             {tab === 'vendor' && <RekapVendor />}
-            {tab === 'rencana' && <><SimulasiKirim /><h2 className="section-title mt-6">Rencana dari DO toko yang menunggu</h2><RencanaKirim /></>}
             {tab === 'efektivitas' && <Efektivitas />}
             {tab === 'harga' && <HargaProduk />}
             {tab === 'promo' && <Promo />}

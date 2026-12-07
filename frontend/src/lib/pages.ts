@@ -104,7 +104,7 @@ export const IZIN_HALAMAN: Record<string, string[]> = {
 /** Bagian Logistik untuk tab lama (?tab=...) supaya tautan lama tetap jalan. */
 export const BAGIAN_TAB: Record<string, string> = {
   pabrik: 'logistik-pabrik', rekapdo: 'logistik-pabrik', stok: 'logistik-stok', kapal: 'logistik-kapal', darat: 'logistik-darat',
-  toko: 'pesanan-toko', rencana: 'logistik-toko', vendor: 'logistik-toko', ongkos: 'subsidi-ongkosan', efektivitas: 'logistik-biaya', harga: 'logistik-harga', promo: 'logistik-promo',
+  toko: 'pesanan-toko', vendor: 'logistik-toko', ongkos: 'subsidi-ongkosan', efektivitas: 'logistik-biaya', harga: 'logistik-harga', promo: 'logistik-promo',
 };
 export const keLogistik = (tab: string) => `/${BAGIAN_TAB[tab] || 'lacak'}?tab=${tab}`;
 /** Menu tempat sebuah halaman berada. */

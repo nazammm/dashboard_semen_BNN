@@ -13,6 +13,7 @@ import { DataBadge } from '../components/DataStatus';
 import { Badge, Card, ChartBox, ErrorBox, FileIcon, FilterBar, Kpi, PageHeader, PageSkeleton, Select, TableWrap, Th, cx } from '../components/ui';
 import { exportRowsToExcel } from '../lib/xlsx';
 import { DateRangePicker, type RangePreset } from '../components/DateRangePicker';
+import { erpDasar, singkatDist } from '../lib/distErp';
 import { JALUR_DARAT, JALUR_FAS, OPEN_STATUS, REGION_ORDER, UNMAPPED, key, outRecs, outSummary, sellinGeo, type OutRec, type OutSummary } from '../lib/ringkasan';
 
 /* ============================================================================
@@ -97,7 +98,8 @@ function EmptyState() {
 
 function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: Row; bulanan: Row[]; pemesan: Row[] | null; parentOf: (sub: unknown) => string }) {
   const { canDownload } = useAuth();
-  const recs = useMemo(() => outRecs(rows).map(r => ({ ...r, sub: r.region, region: parentOf(r.region) })), [rows, parentOf]);
+  // distributor = kode ERP lengkap (TIRO 1001 dipisah PTK / KTP lewat sub region), ditampilkan dengan singkatan
+  const recs = useMemo(() => outRecs(rows).map(r => ({ ...r, asli: r.distributor, distributor: erpDasar(r.distributor, r.region), dist_nama: singkatDist(r.distributor, r.region), sub: r.region, region: parentOf(r.region) })), [rows, parentOf]);
   const posisi = String(info.posisi).slice(0, 10);
   const posisiLama = info.posisi_terlama ? String(info.posisi_terlama).slice(0, 10) : posisi;
 
@@ -153,7 +155,7 @@ function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: R
   const monthly = useMemo(() => {
     const byM = new Map<string, { kirim: number; out: number; nv: number; tolak: number }>();
     bulanan.forEach(r => {
-      if (!cocok(region, parentOf(r.region)) || !cocok(dist, r.distributor) || !cocok(semen, r.semen)) return;
+      if (!cocok(region, parentOf(r.region)) || !cocok(dist, erpDasar(r.distributor, r.region)) || !cocok(semen, r.semen)) return;
       const k = `${r.tahun}-${String(r.bulan).padStart(2, '0')}`;
       const x = byM.get(k) || { kirim: 0, out: 0, nv: 0, tolak: 0 };
       x.kirim += Number(r.terkirim_ton || 0); x.out += Number(r.outstanding_ton || 0); x.nv += Number(r.belum_verifikasi_ton || 0); x.tolak += Number(r.reject_ton || 0);
@@ -175,8 +177,8 @@ function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: R
     const wanted = new Set(statusList(status));
     const m = new Map<string, { nama: string; sendiri: boolean; dist: string; orders: number; ton: number; lewat: number }>();
     pemesan.forEach(r => {
-      if (!wanted.has(String(r.status)) || !cocok(region, parentOf(r.region)) || !cocok(dist, r.distributor) || !cocok(semen, r.semen)) return;
-      const k = String(r.pemesan), sendiri = r.akun_tiro_sendiri === true || r.akun_tiro_sendiri === 1 || r.akun_tiro_sendiri === 't';
+      if (!wanted.has(String(r.status)) || !cocok(region, parentOf(r.region)) || !cocok(dist, erpDasar(r.distributor, r.region)) || !cocok(semen, r.semen)) return;
+      const sendiri = r.akun_tiro_sendiri === true || r.akun_tiro_sendiri === 1 || r.akun_tiro_sendiri === 't', k = sendiri ? singkatDist(r.distributor, r.region) : String(r.pemesan);
       const x = m.get(k) || { nama: k, sendiri, dist: sendiri ? '' : 'lewat akun 4401 Bangunsukses', orders: 0, ton: 0, lewat: 0 };
       x.orders += Number(r.orders || 0); x.ton += Number(r.ton || 0); x.lewat += Number(r.ton_lewat || 0); m.set(k, x);
     });
@@ -184,8 +186,10 @@ function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: R
   }, [pemesan, status, region, dist, semen, parentOf]);
 
   /* ---------- daftar order (dimuat per filter) ---------- */
-  const subs = region === 'all' ? undefined : [...new Set(recs.filter(r => cocok(region, r.region)).map(r => String(r.sub)))];
-  const listFilter = { regions: subs, distributor: semua(dist) ? undefined : daftar(dist), semen: semua(semen) ? undefined : daftar(semen), status: statusList(status), dari: rng?.from, sampai: rng?.to };
+  // daftar order disaring di server dengan nilai asli TIRO; PTK / KTP (satu akun 1001) dibedakan lewat sub region
+  const dipilih = recs.filter(r => cocok(region, r.region) && cocok(dist, r.distributor));
+  const subs = region === 'all' && dist === 'all' ? undefined : [...new Set(dipilih.map(r => String(r.sub)))];
+  const listFilter = { regions: subs, distributor: semua(dist) ? undefined : [...new Set(dipilih.map(r => String(r.asli)))], semen: semua(semen) ? undefined : daftar(semen), status: statusList(status), dari: rng?.from, sampai: rng?.to };
   const list = useAsync(() => DataSource.outstandingList(listFilter, LIST_LIMIT), [region, dist, semen, status, rng?.from, rng?.to]);
   const [busy, setBusy] = useState(false);
   const [dlErr, setDlErr] = useState<string | null>(null);
@@ -199,7 +203,7 @@ function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: R
           'Kode Customer', 'Nama Customer', 'Tujuan', 'Loco/Franco', 'Order (zak)', 'Terkirim (zak)', 'Sisa (zak)', 'Sisa (ton)',
           'PT harga', 'Gudang harga', 'Loco Net (Rp/zak)', 'Harga berlaku dari', 'Perkiraan nilai (Rp)'],
         rows: all.map(r => [String(r.tanggal_order).slice(0, 10), Number(r.umur_hari), r.estimasi_kirim ? String(r.estimasi_kirim).slice(0, 10) : null, Number(r.lewat_hari),
-          String(r.status), parentOf(r.region), String(r.region), String(r.jalur), r.asal_pengiriman as string | null, String(r.dist_nama), String(r.order_no), String(r.produk), String(r.semen),
+          String(r.status), parentOf(r.region), String(r.region), String(r.jalur), r.asal_pengiriman as string | null, singkatDist(r.distributor, r.region), String(r.order_no), String(r.produk), String(r.semen),
           String(r.kode_customer), r.nama_customer as string | null, r.nama_tujuan as string | null, String(r.loco_franco),
           Number(r.order_qty), Number(r.delivery_qty), Number(r.sisa_zak), Number(r.sisa_ton),
           (r.harga_dist as string | null) ?? null, (r.harga_gudang as string | null) ?? null, r.harga_loco != null ? Number(r.harga_loco) : null,
@@ -373,7 +377,7 @@ function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: R
                   {r.estimasi_kirim ? fmtDate(String(r.estimasi_kirim).slice(0, 10)) : '–'}
                   {Number(r.lewat_hari) > 0 && <span className="text-red text-[11.5px]"> lewat {fmt(r.lewat_hari)} hari</span>}
                 </td>
-                <td className="whitespace-nowrap">{String(r.dist_nama)}</td>
+                <td className="whitespace-nowrap">{singkatDist(r.distributor, r.region)}</td>
                 <td className="max-w-[240px] truncate" title={String(r.nama_tujuan || r.nama_customer || '')}>{String(r.nama_tujuan || r.nama_customer || '–')}</td>
                 <td className="whitespace-nowrap">{String(r.jalur)}</td>
                 <td className="whitespace-nowrap">{String(r.produk).replace(/^NEW\s*-\s*/i, '')}</td>

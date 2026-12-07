@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { cx } from './ui';
 
 /**
@@ -26,7 +27,10 @@ export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Sem
 
   useEffect(() => {
     if (!buka) return;
-    const luar = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setBuka(false); };
+    const luar = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (ref.current && !ref.current.contains(t) && !(panel.current && panel.current.contains(t))) setBuka(false);
+    };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setBuka(false); };
     // panel memakai position:fixed supaya tidak terpotong kartu (overflow hidden); tutup kalau halaman di-scroll
     const gulir = (e: Event) => { if (!panel.current || !panel.current.contains(e.target as Node)) setBuka(false); };
@@ -62,7 +66,8 @@ export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Sem
         }}>
         <span id={id + 'v'} className="truncate">{ringkas}</span><span aria-hidden="true" className="text-faint">▾</span>
       </button>
-      {buka && (
+      {/* panel dirender di <body>: bar filter memakai backdrop-filter, yang membuat position:fixed di dalamnya ikut bergeser */}
+      {buka && createPortal(
         <div className="ms-panel" ref={panel} style={posisi} role="listbox" aria-multiselectable={!tunggal} aria-labelledby={id + 'l'}>
           {options.length > 8 && (
             <input type="search" className="!w-full !text-[13px] mb-1.5" placeholder="Cari…" value={cari} onChange={e => setCari(e.target.value)} autoFocus aria-label={`Cari ${label}`} />
@@ -80,7 +85,7 @@ export function MultiSelect({ label, value, onChange, options, semuaLabel = 'Sem
             ))}
             {!tampil.length && <div className="text-faint text-[12.5px] px-2 py-1.5">Tidak ada yang cocok.</div>}
           </div>
-        </div>
+        </div>, document.body,
       )}
     </div>
   );
