@@ -87,7 +87,7 @@ function TimSalesBody({ rows: allRows, freshnessData, targets }: { rows: Row[]; 
         <Select label="Periode" value={period} onChange={e => setPeriod(+e.target.value)}
           options={(periods.length ? [...periods].reverse() : [period]).map(p => ({ value: p, label: `${MONTHS_ID[p % 100]} ${Math.floor(p / 100)}` }))} />
         <MultiSelect label="Distributor" value={dist} onChange={setDist} semuaLabel="Semua distributor" minWidth={180}
-          options={dists.map(d => ({ value: d, label: namaDist.get(d) ? `${namaDist.get(d)}` : d, ket: d }))} />
+          options={dists.map(d => ({ value: d, label: d }))} />
       </FilterBar>
 
       <div className="grid-kpi">

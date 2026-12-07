@@ -31,7 +31,7 @@ function TopDistributors({ ranking, monthLabel }: { ranking: RankItem[]; monthLa
             <span className="text-[12.5px] text-faint text-right">{i + 1}</span>
             <div className="min-w-0">
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[13px] font-medium truncate" title={d.dist_name}>{d.dist_code} <span className="text-faint font-normal">{d.dist_name}</span></span>
+                <span className="text-[13px] font-medium truncate" title={d.dist_name}>{d.dist_code}</span>
               </div>
               <div className="h-1.5 mt-1 rounded-full bg-surface3 overflow-hidden"><div className="h-full rounded-full" style={{ width: `${(d.tonase / max) * 100}%`, background: i === 0 ? COLORS.accent : COLORS.sub }} /></div>
             </div>
@@ -287,7 +287,7 @@ function BerandaBody({ dists, distMonthly, transMonthly, produk, targetDist, fre
           <DateRangePicker label="Periode" value={range} onChange={setRange} min={minDay} max={lastDataDay} presets={presets} />
         </div>
         <Select label="Distributor" value={dist} onChange={e => onDist(e.target.value)} style={{ minWidth: 200 }}
-          options={[{ value: 'all', label: 'Semua Distributor' }, ...distOpts.map(o => ({ value: String(o.dist_code), label: `${o.dist_code} · ${o.dist_name}` }))]} />
+          options={[{ value: 'all', label: 'Semua Distributor' }, ...distOpts.map(o => ({ value: String(o.dist_code), label: String(o.dist_code) }))]} />
         <Select label="Tipe semen" value={jenis} onChange={e => onJenis(e.target.value)}
           options={[{ value: 'all', label: 'Semua Jenis' }, ...jenisOpts.map(j => ({ value: j, label: j }))]} />
       </FilterBar>

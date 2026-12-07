@@ -12,7 +12,7 @@ import type { Row } from '../lib/types';
 import { DataBadge } from '../components/DataStatus';
 import { Card, ErrorBox, FileIcon, FilterBar, Kpi, PageHeader, PageSkeleton, Select, TableWrap, cx } from '../components/ui';
 import { exportRowsToExcel } from '../lib/xlsx';
-import { cocokStok, daerahDari, erpDasar, useNamaDist } from '../lib/distErp';
+import { cocokStok, daerahDari, erpDasar, muatSubdist, useNamaDist } from '../lib/distErp';
 
 /* ============================================================================
    Stock Semen: stok gudang per tanggal, daerah, dan produk. Sumber: ERP Antrian Gudang (Nazam Auto Task,
@@ -41,6 +41,7 @@ const urutProduk = (a: string, b: string) => {
 export default function Stock({ tertanam = false }: { tertanam?: boolean }) {
   useDocTitle(tertanam ? 'Logistik · Stok gudang' : 'Stok Gudang & Kapal');
   const load = useAsync(async () => {
+    await muatSubdist();
     const [info, harian] = await Promise.all([DataSource.stockInfo(), DataSource.stockHarian()]);
     return { info, harian };
   }, []);
@@ -228,7 +229,7 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
         </table>
       </TableWrap>
 
-      {!tertanam && <KapalBagian cocok={r => cocokStok(sar, r.dist_code, daerahDari(r.region))} totalStok={v.total} scope={scope} />}
+      {!tertanam && <KapalBagian cocok={r => cocokStok(sar, r.dist_code, daerahDari(r.region, r.dist_code))} totalStok={v.total} scope={scope} />}
     </>
   );
 }
@@ -252,6 +253,7 @@ const tglPendek = (v: unknown) => (v ? new Date(String(v).slice(0, 10) + 'T00:00
 export function KapalBagian({ region = 'all', cocok, totalStok, scope }: { region?: string; cocok?: (r: Row) => boolean; totalStok: number; scope: string }) {
   const nama = useNamaDist();
   const load = useAsync(async () => {
+    await muatSubdist();
     // isi kapal (45_kapal_isi.sql) opsional: kalau belum dijalankan, kolom isi memakai muatan di Voyage Detail
     const [kapal, isi] = await Promise.all([DataSource.kapal(), DataSource.kapalIsi().catch(() => [] as Row[])]);
     return { kapal, isi };
