@@ -78,8 +78,8 @@ with s0 as (
 select d.*, case when loco then zak else zak_rinci + zak_dh end as zak_tagih, case when loco then 0 else ongkir + coalesce(ongkir_harga, 0) * order_dh end as tagih,
        case when loco then 0 else handling end as handling_toko,
        case when coalesce(zak_truk, 0) > 0 and (loco or zak_rinci + zak_dh > 0) and tipe not like '%FLOOR%' then least(zak_truk, case when loco then zak else zak_rinci + zak_dh end) else 0 end as zak_both,
-       (not loco and segmen = 'RETAIL' and zak_order_rinci > 0 and t_ongkir is not null) as dicek,
-       case when not loco and segmen = 'RETAIL' and zak_order_rinci > 0 and t_ongkir is not null then ongkir + handling - t_ongkir * zak_order_rinci end as selisih
+       (not loco and segmen = 'RETAIL' and tipe not like '%FLOOR%' and zak_order_rinci > 0 and t_ongkir is not null) as dicek,
+       case when not loco and segmen = 'RETAIL' and tipe not like '%FLOOR%' and zak_order_rinci > 0 and t_ongkir is not null then ongkir + handling - t_ongkir * zak_order_rinci end as selisih
 from d;
 
 create view sementrack.v_ongkosan_test as
@@ -108,8 +108,8 @@ select d.dist_code, date_trunc('month', d.do_date)::date as periode, d.product_c
        round(sum(case when d.dicek then -d.dd_x - d.subsidi * d.zak_order_rinci else 0 end), 2) as sel_subsidi_x,
        round(sum(case when d.dicek then d.handling - (d.t_handling + d.subsidi2) * d.zak_order_rinci else 0 end), 2) as sel_handling_x,
        round(sum(case when d.dicek then d.da_x else 0 end), 2) as sel_tambah_x,
-       round(sum(case when not d.loco and d.segmen = 'RETAIL' and d.zak_rinci > 0 and d.t_ongkir is null then d.zak_rinci else 0 end), 2) as zak_tanpa_tarif,
-       round(sum(case when not d.loco and d.segmen = 'RETAIL' then d.zak - d.zak_rinci - d.zak_dh else 0 end), 2) as zak_tanpa_rinci,
+       round(sum(case when not d.loco and d.segmen = 'RETAIL' and d.tipe not like '%FLOOR%' and d.zak_rinci > 0 and d.t_ongkir is null then d.zak_rinci else 0 end), 2) as zak_tanpa_tarif,
+       round(sum(case when not d.loco and d.segmen = 'RETAIL' and d.tipe not like '%FLOOR%' then d.zak - d.zak_rinci - d.zak_dh else 0 end), 2) as zak_tanpa_rinci,
        round(sum(case when not d.loco and d.ongkir_harga > 0 then d.zak_dh else 0 end), 2) as zak_dalam_harga,
        round(sum(case when not d.loco and d.ongkir_harga = 0 then d.zak_dh else 0 end), 2) as zak_tidak_ditagih
 from sementrack.v_ongkosan_do d
