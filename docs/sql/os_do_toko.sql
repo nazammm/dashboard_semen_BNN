@@ -17,8 +17,6 @@ left join lateral (select h.price, h.net_price, h.berlaku_dari from sementrack.h
                    where h.dist_code = s.dist_code and h.product_code = s.product_code
                      and current_date >= h.berlaku_dari and (h.berlaku_sampai is null or current_date <= h.berlaku_sampai)
                      and (h.warehouse = coalesce(s.warehouse, '')
-                          or (h.warehouse <> '' and coalesce(s.warehouse, '') like '%' || h.warehouse || '%')
-                          or (coalesce(s.warehouse, '') <> '' and h.warehouse like '%' || s.warehouse || '%')
                           or not exists (select 1 from sementrack.harga_loco h2
                                          where h2.dist_code = h.dist_code and h2.product_code = h.product_code and h2.warehouse <> h.warehouse
                                            and current_date >= h2.berlaku_dari and (h2.berlaku_sampai is null or current_date <= h2.berlaku_sampai)))
@@ -28,9 +26,7 @@ left join lateral (select hk.ongkir, hk.discount, hk.berlaku_dari from sementrac
                      and hk.dist_code = s.dist_code and hk.product_code = s.product_code and hk.delivery_type = tm.delivery_type
                      and (hk.zone = upper(btrim(coalesce(s.zona_kirim, ''))) or hk.zone = '')
                      and current_date >= hk.berlaku_dari and (hk.berlaku_sampai is null or current_date <= hk.berlaku_sampai)
-                     and (hk.warehouse = coalesce(s.warehouse, '')
-                          or (hk.warehouse <> '' and coalesce(s.warehouse, '') like '%' || hk.warehouse || '%')
-                          or (coalesce(s.warehouse, '') <> '' and hk.warehouse like '%' || s.warehouse || '%'))
+                     and (hk.warehouse = coalesce(s.warehouse, ''))
                    order by (hk.zone = '') asc, (hk.warehouse = coalesce(s.warehouse, '')) desc, hk.berlaku_dari desc limit 1) hk on true
 cross join lateral (select case when tm.delivery_type = 'LOCO GUDANG' or (tm.delivery_type is null and s.delivery_type like 'LG%') then hl.net_price
                                 when hk.ongkir is not null and hl.price is not null then hl.price - coalesce(hk.discount, 0) + hk.ongkir end as harga_baru,

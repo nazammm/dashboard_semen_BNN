@@ -1,6 +1,7 @@
 /* 54_ongkir_tanpa_handling.sql — aturan baru ongkir yang dibandingkan dengan bayar truk (ORDB019):
      ongkir toko = Delivery Price - Delivery Discount + Delivery Add  (= tarif Transport + Subsidi), TANPA handling
      DO tanpa rincian ongkir yang Product Price = harga Loco di semua baris: ongkir 0 (tidak ditagih), bukan tarif (cek 56).
+     Gudang dicocokkan PERSIS (bukan 'terkandung'): 'BKP' sempat terambil tarif 'BKP-CITEUREUP' (franco dari pabrik). Cek 7 Des 2026.
      franco floor (dikirim sampai barang turun, ada handling) BELUM dibandingkan: ORDB019 tidak punya kolom handling;
        tagih = NULL, tagih_sumber = 'floor'
    Mengganti v_ongkos_do (dari 22_logistik.sql) dan v_ongkos_kemasan (dari 36_ongkos_kemasan.sql); 22 dan 36 sudah ikut diperbarui.
@@ -71,8 +72,6 @@ OUTER APPLY (
                WHERE h.dist_code = s.dist_code AND h.product_code = s.product_code
                  AND s.do_date >= h.berlaku_dari AND (h.berlaku_sampai IS NULL OR s.do_date <= h.berlaku_sampai)
                  AND (h.warehouse = ISNULL(s.warehouse, N'')
-                      OR (h.warehouse <> N'' AND ISNULL(s.warehouse, N'') LIKE N'%' + h.warehouse + N'%')
-                      OR (ISNULL(s.warehouse, N'') <> N'' AND h.warehouse LIKE N'%' + s.warehouse + N'%')
                       OR NOT EXISTS (SELECT 1 FROM sementrack.harga_loco h2
                                      WHERE h2.dist_code = h.dist_code AND h2.product_code = h.product_code AND h2.warehouse <> h.warehouse
                                        AND s.do_date >= h2.berlaku_dari AND (h2.berlaku_sampai IS NULL OR s.do_date <= h2.berlaku_sampai)))
@@ -86,8 +85,6 @@ OUTER APPLY (
                  AND hk.delivery_type = tm.delivery_type AND hk.zone = UPPER(TRIM(ISNULL(s.zona_kirim, N'')))
                  AND s.do_date >= hk.berlaku_dari AND (hk.berlaku_sampai IS NULL OR s.do_date <= hk.berlaku_sampai)
                  AND (hk.warehouse = ISNULL(s.warehouse, N'')
-                      OR (hk.warehouse <> N'' AND ISNULL(s.warehouse, N'') LIKE N'%' + hk.warehouse + N'%')
-                      OR (ISNULL(s.warehouse, N'') <> N'' AND hk.warehouse LIKE N'%' + s.warehouse + N'%')
                       OR NOT EXISTS (SELECT 1 FROM sementrack.harga_kirim k2
                                      WHERE k2.dist_code = hk.dist_code AND k2.product_code = hk.product_code AND k2.delivery_type = hk.delivery_type
                                        AND k2.zone = hk.zone AND k2.warehouse <> hk.warehouse

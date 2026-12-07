@@ -29,8 +29,6 @@ OUTER APPLY (SELECT TOP (1) h.price, h.net_price, h.berlaku_dari FROM sementrack
              WHERE h.dist_code = s.dist_code AND h.product_code = s.product_code
                AND CAST(GETDATE() AS date) >= h.berlaku_dari AND (h.berlaku_sampai IS NULL OR CAST(GETDATE() AS date) <= h.berlaku_sampai)
                AND (h.warehouse = ISNULL(s.warehouse, N'')
-                    OR (h.warehouse <> N'' AND ISNULL(s.warehouse, N'') LIKE N'%' + h.warehouse + N'%')
-                    OR (ISNULL(s.warehouse, N'') <> N'' AND h.warehouse LIKE N'%' + s.warehouse + N'%')
                     OR NOT EXISTS (SELECT 1 FROM sementrack.harga_loco h2
                                    WHERE h2.dist_code = h.dist_code AND h2.product_code = h.product_code AND h2.warehouse <> h.warehouse
                                      AND CAST(GETDATE() AS date) >= h2.berlaku_dari
@@ -41,9 +39,7 @@ OUTER APPLY (SELECT TOP (1) hk.ongkir, hk.discount, hk.berlaku_dari FROM sementr
                AND hk.dist_code = s.dist_code AND hk.product_code = s.product_code AND hk.delivery_type = tm.delivery_type
                AND (hk.zone = UPPER(TRIM(ISNULL(s.zona_kirim, N''))) OR hk.zone = N'')
                AND CAST(GETDATE() AS date) >= hk.berlaku_dari AND (hk.berlaku_sampai IS NULL OR CAST(GETDATE() AS date) <= hk.berlaku_sampai)
-               AND (hk.warehouse = ISNULL(s.warehouse, N'')
-                    OR (hk.warehouse <> N'' AND ISNULL(s.warehouse, N'') LIKE N'%' + hk.warehouse + N'%')
-                    OR (ISNULL(s.warehouse, N'') <> N'' AND hk.warehouse LIKE N'%' + s.warehouse + N'%'))
+               AND (hk.warehouse = ISNULL(s.warehouse, N''))
              ORDER BY CASE WHEN hk.zone = N'' THEN 1 ELSE 0 END, CASE WHEN hk.warehouse = ISNULL(s.warehouse, N'') THEN 0 ELSE 1 END, hk.berlaku_dari DESC) hk
 CROSS APPLY (SELECT CASE WHEN tm.delivery_type = N'LOCO GUDANG' OR (tm.delivery_type IS NULL AND s.delivery_type LIKE N'LG%') THEN hl.net_price
                          WHEN hk.ongkir IS NOT NULL AND hl.price IS NOT NULL THEN hl.price - ISNULL(hk.discount, 0) + hk.ongkir END AS harga_baru,
