@@ -35,7 +35,7 @@ with s0 as (
          j.delivery_type, coalesce(j.product_qty, j.order_qty) as zak, j.order_qty, coalesce(j.cust_group, 'RETAIL') as segmen,
          sementrack.j073_ton(j.product_code, j.product_name, coalesce(j.product_qty, j.order_qty)) as ton,
          (coalesce(j.harga_kirim, 0) <> 0 or coalesce(j.diskon_kirim, 0) <> 0 or coalesce(j.tambah_kirim, 0) <> 0) as rinci,
-         coalesce(j.harga_kirim, 0) as dp, coalesce(j.diskon_kirim, 0) as dd, coalesce(j.tambah_kirim, 0) as da, coalesce(j.handling, 0) as hc
+         coalesce(j.harga_kirim, 0) as dp, coalesce(j.diskon_kirim, 0) as dd, coalesce(j.tambah_kirim, 0) as da, coalesce(j.handling, 0) as hc, j.harga_produk
   from sementrack.sellout_j073 j
   where sementrack.j073_ton(j.product_code, j.product_name, coalesce(j.product_qty, j.order_qty)) > 0 and coalesce(j.product_qty, j.order_qty) > 0
 ), s as (
@@ -43,12 +43,15 @@ with s0 as (
          max(delivery_type) as delivery_type, sum(zak) as zak, sum(ton) as ton, max(segmen) as segmen,
          sum(case when rinci then zak else 0 end) as zak_rinci, sum(case when rinci then order_qty else 0 end) as zak_order_rinci,
          sum(case when rinci then dp * order_qty else 0 end) as dp_x, sum(case when rinci then dd * order_qty else 0 end) as dd_x,
-         sum(case when rinci then da * order_qty else 0 end) as da_x, sum(case when rinci then hc * order_qty else 0 end) as handling
+         sum(case when rinci then da * order_qty else 0 end) as da_x, sum(case when rinci then hc * order_qty else 0 end) as handling,
+         sum(case when not rinci then zak else 0 end) as zak_nr, sum(case when not rinci then order_qty else 0 end) as order_nr,
+         sum(case when not rinci and harga_produk is not null then order_qty else 0 end) as order_nr_harga,
+         sum(case when not rinci and harga_produk is not null then harga_produk * order_qty else 0 end) as harga_nr_x
   from s0 group by 1, 2, 3
 ), d0 as (
   select s.*, s.dp_x - s.dd_x + s.da_x as ongkir, tm.delivery_type as tipe_harga, coalesce(tm.delivery_type like 'LOCO%', false) as loco,
          coalesce(tm.delivery_type, upper(split_part(btrim(coalesce(s.delivery_type, '?')), ' ', 1))) as tipe,
-         tk.transport, tk.subsidi, tk.handling as t_handling, tk.subsidi2, tk.ongkir as t_ongkir, tk.berlaku_dari, t.zak_truk, t.truk
+         tk.transport, tk.subsidi, tk.handling as t_handling, tk.subsidi2, tk.ongkir as t_ongkir, tk.berlaku_dari, t.zak_truk, t.truk, hl.loco as harga_loco
   from s
   left join sementrack.v_ongkos_truk_do t on t.dist_code = s.dist_code and t.do_no = s.do_no and t.product_code = s.product_code
   left join lateral (select m.delivery_type from sementrack.harga_tipe_map m where m.kode = upper(split_part(btrim(s.delivery_type), ' ', 1)) limit 1) tm on true
@@ -59,13 +62,25 @@ with s0 as (
                        and hk.delivery_type = tm.delivery_type and hk.zone = s.zona
                        and s.do_date >= hk.berlaku_dari and (hk.berlaku_sampai is null or s.do_date <= hk.berlaku_sampai)
                      order by case when hk.warehouse = s.warehouse then 0 else 1 end, hk.berlaku_dari desc limit 1) tk on true
+  left join lateral (select coalesce(h.price, h.net_price) as loco from sementrack.harga_loco h
+                     where s.zak_nr > 0 and h.dist_code = s.dist_code and h.product_code = s.product_code
+                       and s.do_date >= h.berlaku_dari and (h.berlaku_sampai is null or s.do_date <= h.berlaku_sampai)
+                     order by (h.warehouse = s.warehouse) desc, h.berlaku_dari desc limit 1) hl on true
+), d1 as (
+  select d0.*,
+         case when not loco and zak_nr > 0 and order_nr_harga = order_nr and harga_loco is not null then
+           case when t_ongkir is not null and abs(harga_nr_x / order_nr - harga_loco - t_ongkir) <= 1 then transport + subsidi
+                when abs(harga_nr_x / order_nr - harga_loco) <= 1 then 0 end end as ongkir_harga
+  from d0
+), d as (
+  select d1.*, case when ongkir_harga is not null then zak_nr else 0 end as zak_dh, case when ongkir_harga is not null then order_nr else 0 end as order_dh from d1
 )
-select d0.*, case when loco then zak else zak_rinci end as zak_tagih, case when loco then 0 else ongkir end as tagih,
+select d.*, case when loco then zak else zak_rinci + zak_dh end as zak_tagih, case when loco then 0 else ongkir + coalesce(ongkir_harga, 0) * order_dh end as tagih,
        case when loco then 0 else handling end as handling_toko,
-       case when coalesce(zak_truk, 0) > 0 and (loco or zak_rinci > 0) and tipe not like '%FLOOR%' then least(zak_truk, case when loco then zak else zak_rinci end) else 0 end as zak_both,
+       case when coalesce(zak_truk, 0) > 0 and (loco or zak_rinci + zak_dh > 0) and tipe not like '%FLOOR%' then least(zak_truk, case when loco then zak else zak_rinci + zak_dh end) else 0 end as zak_both,
        (not loco and segmen = 'RETAIL' and zak_order_rinci > 0 and t_ongkir is not null) as dicek,
        case when not loco and segmen = 'RETAIL' and zak_order_rinci > 0 and t_ongkir is not null then ongkir + handling - t_ongkir * zak_order_rinci end as selisih
-from d0;
+from d;
 
 create view sementrack.v_ongkosan_test as
 select d.dist_code, date_trunc('month', d.do_date)::date as periode, d.product_code, max(d.product_name) as product_name,
@@ -94,7 +109,9 @@ select d.dist_code, date_trunc('month', d.do_date)::date as periode, d.product_c
        round(sum(case when d.dicek then d.handling - (d.t_handling + d.subsidi2) * d.zak_order_rinci else 0 end), 2) as sel_handling_x,
        round(sum(case when d.dicek then d.da_x else 0 end), 2) as sel_tambah_x,
        round(sum(case when not d.loco and d.segmen = 'RETAIL' and d.zak_rinci > 0 and d.t_ongkir is null then d.zak_rinci else 0 end), 2) as zak_tanpa_tarif,
-       round(sum(case when not d.loco and d.segmen = 'RETAIL' then d.zak - d.zak_rinci else 0 end), 2) as zak_tanpa_rinci
+       round(sum(case when not d.loco and d.segmen = 'RETAIL' then d.zak - d.zak_rinci - d.zak_dh else 0 end), 2) as zak_tanpa_rinci,
+       round(sum(case when not d.loco and d.ongkir_harga > 0 then d.zak_dh else 0 end), 2) as zak_dalam_harga,
+       round(sum(case when not d.loco and d.ongkir_harga = 0 then d.zak_dh else 0 end), 2) as zak_tidak_ditagih
 from sementrack.v_ongkosan_do d
 group by d.dist_code, date_trunc('month', d.do_date)::date, d.product_code, d.tipe, d.loco, d.zona, d.warehouse, d.segmen;
 

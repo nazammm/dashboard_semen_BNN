@@ -285,9 +285,11 @@ SELECT k.dist_code, k.periode, k.do_no, k.biaya, k.biaya_logistik, k.ton_kirim, 
        CASE WHEN j.ton_do > 0 THEN j.net * k.ton_kirim / j.ton_do END AS omzet,
        CASE WHEN j.ton_do > 0 AND j.delivery_type IS NOT NULL THEN
          (CASE WHEN j.tipe_floor = 1 THEN NULL WHEN j.ada_rincian = 1 THEN j.tagih_rincian WHEN j.delivery_type LIKE N'LG%' OR j.tipe_loco = 1 THEN 0
+               WHEN j.baris_bukan_harga_loco = 0 THEN 0   -- Product Price = harga Loco di semua baris: ongkir tidak ditagih (56_cek_ongkir_dalam_harga.sql)
                WHEN j.baris_tanpa_tarif = 0 THEN j.tagih_tarif
                WHEN j.tagih_harga IS NOT NULL THEN j.tagih_harga END) * k.ton_kirim / j.ton_do END AS tagih,   -- kosong = belum bisa dihitung (NULL), bukan 0
        CASE WHEN j.delivery_type IS NULL THEN NULL WHEN j.tipe_floor = 1 THEN N'floor' WHEN j.ada_rincian = 1 THEN N'rincian' WHEN j.delivery_type LIKE N'LG%' OR j.tipe_loco = 1 THEN N'lg'
+            WHEN j.baris_bukan_harga_loco = 0 THEN N'tidak_ditagih'
             WHEN j.baris_tanpa_tarif = 0 THEN N'tarif' WHEN j.tagih_harga IS NOT NULL THEN N'harga' ELSE N'kosong' END AS tagih_sumber,
        CASE WHEN j.ton_do > 0 AND j.delivery_type IS NOT NULL THEN j.handling * k.ton_kirim / j.ton_do END AS handling,
        CASE WHEN j.ton_do > 0 AND j.delivery_type IS NOT NULL THEN j.tagih_harga * k.ton_kirim / j.ton_do END AS tagih_dari_harga,
@@ -321,6 +323,7 @@ OUTER APPLY (
          SUM(tk.ongkir * s.order_qty) AS tagih_tarif,
          SUM(tk.subsidi * s.order_qty) AS subsidi_tarif,
          SUM(CASE WHEN tk.ongkir IS NULL THEN 1 ELSE 0 END) AS baris_tanpa_tarif,
+         SUM(CASE WHEN s.harga_produk IS NOT NULL AND hl.loco IS NOT NULL AND ABS(s.harga_produk - ISNULL(s.handling, 0) - hl.loco) <= 1 THEN 0 ELSE 1 END) AS baris_bukan_harga_loco,
          MAX(CASE WHEN tm.delivery_type LIKE N'LOCO%' THEN 1 ELSE 0 END) AS tipe_loco,
          MAX(CASE WHEN tm.delivery_type LIKE N'%FLOOR%' THEN 1 ELSE 0 END) AS tipe_floor,   -- franco floor: belum dibandingkan (ORDB019 tanpa handling)
          SUM(CASE WHEN hl.loco IS NOT NULL THEN hl.loco * s.order_qty END) AS nilai_loco,
