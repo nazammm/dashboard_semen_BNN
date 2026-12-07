@@ -76,8 +76,9 @@ WITH s0 AS (   -- baris J073 semen
 ), d0 AS (
   SELECT s.*, s.dp_x - s.dd_x + s.da_x AS ongkir, tm.delivery_type AS tipe_harga, CASE WHEN tm.delivery_type LIKE N'LOCO%' THEN 1 ELSE 0 END AS loco,
          ISNULL(tm.delivery_type, UPPER(LEFT(LTRIM(ISNULL(s.delivery_type, N'?')), CHARINDEX(N' ', LTRIM(ISNULL(s.delivery_type, N'?')) + N' ') - 1))) AS tipe,
-         tk.transport, tk.subsidi, tk.handling AS t_handling, tk.subsidi2, tk.ongkir AS t_ongkir, tk.berlaku_dari,
-         t.zak_truk, t.truk, hl.loco AS harga_loco
+         tk.transport AS c_transport, tk.subsidi AS c_subsidi, tk.handling AS c_handling, tk.subsidi2 AS c_subsidi2, tk.ongkir AS c_ongkir, tk.berlaku_dari AS c_dari,
+         tp.transport AS p_transport, tp.subsidi AS p_subsidi, tp.handling AS p_handling, tp.subsidi2 AS p_subsidi2, tp.ongkir AS p_ongkir, tp.berlaku_dari AS p_dari,
+         t.zak_truk, t.truk, hl.loco AS harga_loco, hlp.loco AS loco_prev
   FROM s
   LEFT JOIN sementrack.v_ongkos_truk_do t ON t.dist_code = s.dist_code AND t.do_no = s.do_no AND t.product_code = s.product_code
   OUTER APPLY (SELECT TOP (1) m.delivery_type FROM sementrack.harga_tipe_map m
@@ -94,6 +95,18 @@ WITH s0 AS (   -- baris J073 semen
                                        AND k2.zone = hk.zone AND k2.warehouse <> hk.warehouse
                                        AND s.do_date >= k2.berlaku_dari AND (k2.berlaku_sampai IS NULL OR s.do_date <= k2.berlaku_sampai)))
                ORDER BY CASE WHEN hk.warehouse = s.warehouse THEN 0 ELSE 1 END, hk.berlaku_dari DESC) tk
+  /* tarif versi SEBELUMNYA (berakhir sebelum tanggal DO): ERP memakai tarif di tanggal ORDER, bukan tanggal DO
+     (dicek 7 Des 2026: 6987 DO 2622045/2622036 tgl DO 24 Sep, order 22 Sep, tarif FTK1 NSA berganti 23 Sep -> DO memakai tarif lama) */
+  OUTER APPLY (SELECT TOP (1) ISNULL(hk.transport, 0) AS transport, ISNULL(hk.subsidi, 0) AS subsidi, ISNULL(hk.handling, 0) AS handling,
+                      ISNULL(hk.subsidi2, 0) AS subsidi2, hk.ongkir, hk.berlaku_dari
+               FROM sementrack.harga_kirim hk
+               WHERE ISNULL(tm.delivery_type, N'') NOT LIKE N'LOCO%' AND hk.dist_code = s.dist_code AND hk.product_code = s.product_code
+                 AND hk.delivery_type = tm.delivery_type AND hk.zone = s.zona AND hk.berlaku_sampai < s.do_date
+                 AND (hk.warehouse = s.warehouse
+                      OR NOT EXISTS (SELECT 1 FROM sementrack.harga_kirim k2
+                                     WHERE k2.dist_code = hk.dist_code AND k2.product_code = hk.product_code AND k2.delivery_type = hk.delivery_type
+                                       AND k2.zone = hk.zone AND k2.warehouse <> hk.warehouse AND k2.berlaku_sampai = hk.berlaku_sampai))
+               ORDER BY CASE WHEN hk.warehouse = s.warehouse THEN 0 ELSE 1 END, hk.berlaku_sampai DESC) tp
   OUTER APPLY (SELECT TOP (1) ISNULL(h.price, h.net_price) AS loco FROM sementrack.harga_loco h
                WHERE s.zak_nr > 0 AND h.dist_code = s.dist_code AND h.product_code = s.product_code
                  AND s.do_date >= h.berlaku_dari AND (h.berlaku_sampai IS NULL OR s.do_date <= h.berlaku_sampai)
@@ -101,16 +114,41 @@ WITH s0 AS (   -- baris J073 semen
                       OR NOT EXISTS (SELECT 1 FROM sementrack.harga_loco h2 WHERE h2.dist_code = h.dist_code AND h2.product_code = h.product_code
                                        AND h2.warehouse <> h.warehouse AND s.do_date >= h2.berlaku_dari AND (h2.berlaku_sampai IS NULL OR s.do_date <= h2.berlaku_sampai)))
                ORDER BY CASE WHEN h.warehouse = s.warehouse THEN 0 ELSE 1 END, h.berlaku_dari DESC) hl
+  OUTER APPLY (SELECT TOP (1) ISNULL(h.price, h.net_price) AS loco FROM sementrack.harga_loco h
+               WHERE s.zak_nr > 0 AND h.dist_code = s.dist_code AND h.product_code = s.product_code AND h.berlaku_sampai < s.do_date
+                 AND (h.warehouse = s.warehouse
+                      OR NOT EXISTS (SELECT 1 FROM sementrack.harga_loco h2 WHERE h2.dist_code = h.dist_code AND h2.product_code = h.product_code
+                                       AND h2.warehouse <> h.warehouse AND h2.berlaku_sampai = h.berlaku_sampai))
+               ORDER BY CASE WHEN h.warehouse = s.warehouse THEN 0 ELSE 1 END, h.berlaku_sampai DESC) hlp
+), dv AS (
+  /* pilih versi tarif: tarif di tanggal DO; kalau ongkir DO tidak sama dengannya tapi sama dengan versi sebelumnya -> versi sebelumnya */
+  SELECT d0.*,
+         CASE WHEN loco = 0 AND zak_order_rinci > 0 AND p_ongkir IS NOT NULL
+                   AND NOT (c_ongkir IS NOT NULL AND ABS((ongkir + handling) / zak_order_rinci - c_ongkir) <= 1)
+                   AND ABS((ongkir + handling) / zak_order_rinci - p_ongkir) <= 1 THEN 1 ELSE 0 END AS tarif_lama,
+         CASE WHEN loco = 0 AND zak_nr > 0 AND order_nr_harga = order_nr THEN harga_nr_x / order_nr END AS hz
+  FROM d0
 ), d1 AS (
   /* DO franco tanpa rincian ongkir (cek 56, Des 2026: 8.556 DO retail Product Price - Loco = tarif; 604 DO = 0):
        Product Price - Loco = ongkir tarif (+-Rp1) -> ongkir masuk ke harga; ongkir angkut = tarif Transport + Subsidi
        Product Price - Loco = 0 (+-Rp1)            -> ongkir tidak ditagih; 0
        selain itu (harga khusus / proyek / Loco tidak cocok) -> tetap belum bisa dihitung */
-  SELECT d0.*,
-         CASE WHEN loco = 0 AND zak_nr > 0 AND order_nr_harga = order_nr AND harga_loco IS NOT NULL THEN
-           CASE WHEN t_ongkir IS NOT NULL AND ABS(harga_nr_x / order_nr - harga_loco - t_ongkir) <= 1 THEN transport + subsidi
-                WHEN ABS(harga_nr_x / order_nr - harga_loco) <= 1 THEN 0 END END AS ongkir_harga
-  FROM d0
+  SELECT dv.*,
+         CASE WHEN tarif_lama = 1 THEN p_transport ELSE c_transport END AS transport,
+         CASE WHEN tarif_lama = 1 THEN p_subsidi ELSE c_subsidi END AS subsidi,
+         CASE WHEN tarif_lama = 1 THEN p_handling ELSE c_handling END AS t_handling,
+         CASE WHEN tarif_lama = 1 THEN p_subsidi2 ELSE c_subsidi2 END AS subsidi2,
+         CASE WHEN tarif_lama = 1 THEN p_ongkir ELSE c_ongkir END AS t_ongkir,
+         CASE WHEN tarif_lama = 1 THEN p_dari ELSE c_dari END AS berlaku_dari,
+         -- tanpa rincian: Product Price - Loco = tarif (versi tanggal DO atau versi sebelumnya; Loco juga) -> Transport + Subsidi; = 0 -> 0
+         CASE WHEN hz IS NULL THEN NULL
+              WHEN harga_loco IS NOT NULL AND c_ongkir IS NOT NULL AND ABS(hz - harga_loco - c_ongkir) <= 1 THEN c_transport + c_subsidi
+              WHEN loco_prev IS NOT NULL AND c_ongkir IS NOT NULL AND ABS(hz - loco_prev - c_ongkir) <= 1 THEN c_transport + c_subsidi
+              WHEN harga_loco IS NOT NULL AND p_ongkir IS NOT NULL AND ABS(hz - harga_loco - p_ongkir) <= 1 THEN p_transport + p_subsidi
+              WHEN loco_prev IS NOT NULL AND p_ongkir IS NOT NULL AND ABS(hz - loco_prev - p_ongkir) <= 1 THEN p_transport + p_subsidi
+              WHEN harga_loco IS NOT NULL AND ABS(hz - harga_loco) <= 1 THEN 0
+              WHEN loco_prev IS NOT NULL AND ABS(hz - loco_prev) <= 1 THEN 0 END AS ongkir_harga
+  FROM dv
 ), d AS (
   SELECT d1.*, CASE WHEN ongkir_harga IS NOT NULL THEN zak_nr ELSE 0 END AS zak_dh, CASE WHEN ongkir_harga IS NOT NULL THEN order_nr ELSE 0 END AS order_dh
   FROM d1
@@ -157,6 +195,7 @@ SELECT d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1) AS perio
        -- ongkir DO vs tarif (franco): zak per kelompok, selisih rupiah total dan per komponen (jumlah 4 komponen = selisih)
        CAST(SUM(CASE WHEN d.dicek = 1 THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_cek,
        CAST(SUM(CASE WHEN d.dicek = 1 AND ABS(d.selisih) <= d.zak_order_rinci THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_sesuai,
+       CAST(SUM(CASE WHEN d.dicek = 1 AND d.tarif_lama = 1 THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_tarif_lama,
        CAST(SUM(CASE WHEN d.dicek = 1 AND d.selisih > d.zak_order_rinci THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_mahal,
        CAST(SUM(CASE WHEN d.dicek = 1 AND d.selisih < -d.zak_order_rinci THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_murah,
        CAST(SUM(CASE WHEN d.dicek = 1 THEN d.selisih ELSE 0 END) AS decimal(20,2)) AS selisih_x,
