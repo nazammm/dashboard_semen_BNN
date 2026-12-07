@@ -256,7 +256,7 @@ left join lateral (
                        and s.do_date >= h.berlaku_dari and (h.berlaku_sampai is null or s.do_date <= h.berlaku_sampai)
                        and (h.warehouse = coalesce(s.warehouse, '')
                             or not exists (select 1 from sementrack.harga_loco h2
-                                           where h2.dist_code = h.dist_code and h2.product_code = h.product_code and h2.warehouse <> h.warehouse
+                                           where coalesce(s.warehouse, '') <> '' or h2.dist_code = h.dist_code and h2.product_code = h.product_code and h2.warehouse <> h.warehouse
                                              and s.do_date >= h2.berlaku_dari and (h2.berlaku_sampai is null or s.do_date <= h2.berlaku_sampai)))
                      order by (h.warehouse = coalesce(s.warehouse, '')) desc, h.berlaku_dari desc limit 1) hl on true
   left join lateral (select m.delivery_type from sementrack.harga_tipe_map m
@@ -267,7 +267,7 @@ left join lateral (
                        and s.do_date >= hk.berlaku_dari and (hk.berlaku_sampai is null or s.do_date <= hk.berlaku_sampai)
                        and (hk.warehouse = coalesce(s.warehouse, '')
                             or not exists (select 1 from sementrack.harga_kirim k2
-                                           where k2.dist_code = hk.dist_code and k2.product_code = hk.product_code and k2.delivery_type = hk.delivery_type
+                                           where coalesce(s.warehouse, '') <> '' or k2.dist_code = hk.dist_code and k2.product_code = hk.product_code and k2.delivery_type = hk.delivery_type
                                              and k2.zone = hk.zone and k2.warehouse <> hk.warehouse
                                              and s.do_date >= k2.berlaku_dari and (k2.berlaku_sampai is null or s.do_date <= k2.berlaku_sampai)))
                      order by (hk.warehouse = coalesce(s.warehouse, '')) desc, hk.berlaku_dari desc limit 1) tk on true

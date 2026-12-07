@@ -697,10 +697,10 @@ def jalankan_aplikasi() -> None:
             self.tombol(f, "Pilih distributor & tanggal…", self.dialog_ongkos, kecil=True).pack(anchor="w")
 
             # 3. harga
-            f = kartu(1, 0, "Harga ERP sejak awal tahun",
-                      f"Baca ulang semua masa berlaku harga Loco dan tarif kirim per zona sejak 1 Januari {date.today().year} "
-                      "untuk distributor di Pengaturan. Perlu kalau harga lama di web kosong atau salah.")
-            self.tombol(f, f"Baca ulang harga sejak 1 Januari {date.today().year}", self.harga_ulang, kecil=True).pack(anchor="w")
+            f = kartu(1, 0, "Harga ERP sejak awal tahun lalu",
+                      f"Baca ulang semua masa berlaku harga Loco dan tarif kirim per zona sejak 1 Januari {date.today().year - 1} "
+                      "untuk distributor di Pengaturan. Perlu kalau harga lama di web kosong atau salah (DO tahun lalu ikut dicocokkan).")
+            self.tombol(f, f"Baca ulang harga sejak 1 Januari {date.today().year - 1}", self.harga_ulang, kecil=True).pack(anchor="w")
 
             # 5. riwayat kapal
             f = kartu(2, 0, "Riwayat kapal 12 bulan",
@@ -1242,10 +1242,13 @@ def jalankan_aplikasi() -> None:
             if self.proses:
                 messagebox.showinfo(APP, "Masih ada proses yang berjalan. Tunggu selesai atau Hentikan dulu.")
                 return
-            if not messagebox.askyesno(APP, f"Baca ulang semua harga ERP sejak 1 Januari {date.today().year} untuk distributor terpilih, "
-                                            "lalu upload? Perlu dijalankan sekali setelah versi ini (tarif kirim per zona belum ada sebelumnya)."):
+            # mundur sampai 1 Januari TAHUN LALU: data J073 / ORDB019 sudah ada sejak tahun lalu, dan tarif yang berlaku di tahun lalu
+            # (mis. 6981 Muara Enim, berlaku 9 Jan 2024 - 31 Des 2025) harus ikut supaya DO tahun lalu dicocokkan dengan tarif yang benar.
+            dari = date(date.today().year - 1, 1, 1)
+            if not messagebox.askyesno(APP, f"Baca ulang semua harga ERP (Loco + tarif kirim per zona) sejak {dari:%d-%m-%Y} untuk distributor terpilih, "
+                                            "lalu upload? Perlu dijalankan sekali supaya tarif tahun lalu ikut tersimpan. Bisa lama."):
                 return
-            self.jalankan_ongkos(["--bagian", "HARGA", "--harga-dari", f"{date.today().year}-01-01"])
+            self.jalankan_ongkos(["--bagian", "HARGA", "--harga-dari", dari.isoformat()])
 
         def kapal_riwayat(self):
             if self.proses:
