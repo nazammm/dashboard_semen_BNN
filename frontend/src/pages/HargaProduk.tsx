@@ -229,7 +229,7 @@ function Body({ rows }: { rows: H[] }) {
           </table>
         </TableWrap>
       ) : <p className="text-soft text-[13px]">Tidak ada perubahan harga di rentang ini.</p>}
-      <p className="text-faint text-[12px] mt-3">Ongkir per zona dipakai di halaman <Link to="/logistik-ongkosan-test">Margin ongkir</Link>; selisih harga DO lama dengan harga sekarang di <Link to="/logistik-toko?tab=toko">Pesanan toko</Link>.</p>
+      <p className="text-faint text-[12px] mt-3">Ongkir per zona dipakai di halaman <Link to="/subsidi-ongkosan">Subsidi Ongkosan</Link>; selisih harga DO lama dengan harga sekarang di <Link to="/pesanan-toko">Pesanan toko</Link>.</p>
     </>
   );
 }

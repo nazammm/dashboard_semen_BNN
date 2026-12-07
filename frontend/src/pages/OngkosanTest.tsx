@@ -48,7 +48,7 @@ const Margin = ({ v, lemah }: { v: number | null; lemah?: boolean }) => (v == nu
 type Baris = Agr & { d: string; b: string; p: string; nama: string; tipe: string; loco: boolean; zona: string; gudang: string; proyek: boolean };
 
 export default function OngkosanTest() {
-  useDocTitle('Margin ongkir');
+  useDocTitle('Subsidi Ongkosan');
   const load = useAsync(async () => {
     const [tarif, selisih] = await Promise.all([DataSource.ongkosanTest(), DataSource.ongkirSelisihDo().catch(() => null)]);
     return { tarif, selisih };
@@ -160,8 +160,8 @@ export default function OngkosanTest() {
   const tblProduk = useRef<HTMLTableElement>(null), tblZona = useRef<HTMLTableElement>(null), tblDetail = useRef<HTMLTableElement>(null);
   const [semuaDetail, setSemuaDetail] = useState(false);
 
-  if (load.error) return <><PageHeader title="Margin ongkir" /><ErrorBox error={/v_ongkosan|Invalid object|does not exist/i.test(String(load.error)) ? new Error('Jalankan 51_ongkosan_test.sql di SSMS dulu.') : load.error} /></>;
-  if (!load.data) return <><PageHeader title="Margin ongkir" /><PageSkeleton /></>;
+  if (load.error) return <><PageHeader title="Subsidi Ongkosan" /><ErrorBox error={/v_ongkosan|Invalid object|does not exist/i.test(String(load.error)) ? new Error('Jalankan 51_ongkosan_test.sql di SSMS dulu.') : load.error} /></>;
+  if (!load.data) return <><PageHeader title="Subsidi Ongkosan" /><PageSkeleton /></>;
 
   const t = v.total;
   const tagihZ = (a: Agr) => bagi(a.tagihB, a.zakBoth), trukZ = (a: Agr) => bagi(a.trukB, a.zakBoth);
@@ -217,12 +217,12 @@ export default function OngkosanTest() {
 
   return (
     <>
-      <PageHeader title="Margin ongkir"
+      <PageHeader title="Subsidi Ongkosan"
         desc="Retail saja. Apakah ongkir yang ditagih ke toko menutup bayar truk? Ongkir dari baris DO J073, bayar truk dari ORDB019, tarif ERP sebagai pembanding.">
-        <ExportButton pageId="logistik-ongkosan-test" filename={() => `margin-ongkir-${dariOk}-${sampaiOk}.xlsx`}
+        <ExportButton pageId="ongkos-kirim" filename={() => `subsidi-ongkosan-${dariOk}-${sampaiOk}.xlsx`}
           getTables={() => [{ name: 'Per produk', el: tblProduk.current }, { name: 'Per zona', el: tblZona.current }, { name: 'Detail', el: tblDetail.current }]} />
       </PageHeader>
-      <FilterBar label="Filter margin ongkir" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0">
+      <FilterBar label="Filter subsidi ongkosan" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0">
         <Select label="Bulan DO dari" value={dariOk} onChange={e => setDari(e.target.value)} style={{ minWidth: 130 }} options={bulan.map(b => ({ value: b, label: bulanLabel(b) }))} />
         <Select label="s.d." value={sampaiOk} onChange={e => setSampai(e.target.value)} style={{ minWidth: 130 }} options={bulan.filter(b => b >= dariOk).map(b => ({ value: b, label: bulanLabel(b) }))} />
         <MultiSelect label="Distributor" value={dist} onChange={ubahDist} semuaLabel="Semua distributor" minWidth={200} options={opsiDist} />

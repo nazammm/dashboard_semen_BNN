@@ -56,7 +56,7 @@ export function LogistikUpload({ onChanged }: { onChanged: () => void }) {
       )}
 
       {phase.kind === 'done' && (
-        <DoneCard actions={<><Link to="/logistik-ongkosan-test" className="btn btn-primary no-underline">Lihat Margin ongkir</Link><button type="button" className="btn" onClick={imp.reset}>Upload lagi</button></>}>
+        <DoneCard actions={<><Link to="/subsidi-ongkosan" className="btn btn-primary no-underline">Lihat Subsidi Ongkosan</Link><button type="button" className="btn" onClick={imp.reset}>Upload lagi</button></>}>
           {fmt(phase.result.rows_saved)} baris rekap logistik ({fmt(phase.result.foad)} FOAD, {fmtTon(Number(phase.result.ton))} ton semen)
           {' '}untuk {daftarDist(phase.result.dist_codes).join(', ') || '–'} · {tgl(phase.result.date_from)} s.d. {tgl(phase.result.date_to)}.
           {Number(phase.result.foad_tanpa_ordb) > 0 ? ` ${fmt(phase.result.foad_tanpa_ordb)} FOAD belum ada di ORDB019, sekarang ikut dihitung dari rekap.` : ''}

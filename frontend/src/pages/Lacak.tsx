@@ -16,7 +16,6 @@ import { cocokStok, daerahDari, useNamaDist } from '../lib/distErp';
 import { semua as semuaSaring } from '../lib/saring';
 import Stock, { KapalBagian } from './Stock';
 import OutstandingDo from './OutstandingDo';
-import OsDoToko from './OsDoToko';
 import RencanaKirim from './RencanaKirim';
 import RekapVendor from './RekapVendor';
 import Promo from './Promo';
@@ -201,7 +200,6 @@ const TAB = [
   { id: 'stok', label: 'Stok gudang', izin: 'lacak', bagian: 'stok' },
   { id: 'vendor', label: 'Rekap vendor', izin: 'lacak', bagian: 'toko' },
   { id: 'rencana', label: 'Rencana kirim', izin: 'lacak', bagian: 'toko' },
-  { id: 'toko', label: 'Pesanan toko', izin: 'os-do-toko', bagian: 'toko' },
   { id: 'efektivitas', label: 'Efektivitas', izin: 'efektivitas', bagian: 'biaya' },
   { id: 'harga', label: 'Harga produk', izin: 'harga-produk', bagian: 'harga' },
   { id: 'promo', label: 'Promo', izin: 'harga-produk', bagian: 'harga' },
@@ -213,7 +211,7 @@ const JUDUL: Record<Bagian, [string, string]> = {
   pabrik: ['Order ke Pabrik', 'Order resmi di TIRO (OS DO): siapa yang memesan, sudah diverifikasi, terkirim, atau ditolak.'],
   kapal: ['Kapal', 'Kapal yang sedang muat, berlayar, dan bongkar, serta riwayat pelayaran.'],
   stok: ['Stok Gudang', 'Stok per gudang dan cukup untuk berapa hari.'],
-  toko: ['Vendor', 'Vendor angkutan darat dan kapal: siapa yang tersedia di tiap kecamatan / zona, simulasi rencana kirim, dan DO toko yang belum dikirim.'],
+  toko: ['Vendor', 'Vendor angkutan darat dan kapal: siapa yang tersedia di tiap kecamatan / zona, dan simulasi rencana kirim.'],
   biaya: ['Efektivitas Angkutan', 'Seberapa penuh truk terisi, ongkos per zona, dan efektivitas angkutan.'],
   harga: ['Harga & Promo', 'Harga produk per gudang dan zona, dan hasil program promo ke toko dari J073.'],
 };
@@ -571,6 +569,7 @@ export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
 
   let isiHasil: ReactNode = null;
   if (alih && tabLama) return <Navigate to={keLogistik(tabLama)} replace />;
+  if (tabParam === 'toko') return <Navigate to="/pesanan-toko" replace />;   // dulu tab, sekarang halaman sendiri
   if (q && q.length < 4) isiHasil = <EmptyBox>Ketik minimal 4 karakter.</EmptyBox>;
   else if (hasil.error) isiHasil = <ErrorBox error={hasil.error} />;
   else if (q && hasil.loading && !hasil.data) isiHasil = <div className="text-faint text-[13px]">Mencari…</div>;
@@ -627,7 +626,6 @@ export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
             {tab === 'kapal' && <TabKapal />}
             {tab === 'darat' && <TabDarat />}
             {tab === 'stok' && <Stock tertanam />}
-            {tab === 'toko' && <OsDoToko />}
             {tab === 'vendor' && <RekapVendor />}
             {tab === 'rencana' && <><SimulasiKirim /><h2 className="section-title mt-6">Rencana dari DO toko yang menunggu</h2><RencanaKirim /></>}
             {tab === 'efektivitas' && <Efektivitas />}
