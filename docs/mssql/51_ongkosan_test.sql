@@ -56,7 +56,7 @@ GO
 CREATE OR ALTER VIEW sementrack.v_ongkosan_do AS
 WITH s0 AS (   -- baris J073 semen
   SELECT j.dist_code, j.do_no, j.product_code, j.product_name, j.do_date, UPPER(TRIM(ISNULL(j.zona_kirim, N''))) AS zona, ISNULL(j.warehouse, N'') AS warehouse,
-         j.delivery_type, ISNULL(j.product_qty, j.order_qty) AS zak, j.order_qty, x.ton,
+         j.delivery_type, ISNULL(j.product_qty, j.order_qty) AS zak, j.order_qty, x.ton, ISNULL(j.cust_group, N'RETAIL') AS segmen,
          CASE WHEN ISNULL(j.harga_kirim, 0) <> 0 OR ISNULL(j.diskon_kirim, 0) <> 0 OR ISNULL(j.tambah_kirim, 0) <> 0 THEN 1 ELSE 0 END AS rinci,
          ISNULL(j.harga_kirim, 0) AS dp, ISNULL(j.diskon_kirim, 0) AS dd, ISNULL(j.tambah_kirim, 0) AS da, ISNULL(j.handling, 0) AS hc
   FROM sementrack.sellout_j073 j
@@ -64,7 +64,7 @@ WITH s0 AS (   -- baris J073 semen
   WHERE x.ton > 0 AND ISNULL(j.product_qty, j.order_qty) > 0
 ), s AS (      -- per DO + produk
   SELECT dist_code, do_no, product_code, MAX(product_name) AS product_name, MIN(do_date) AS do_date, MAX(zona) AS zona, MAX(warehouse) AS warehouse,
-         MAX(delivery_type) AS delivery_type, SUM(zak) AS zak, SUM(ton) AS ton,
+         MAX(delivery_type) AS delivery_type, SUM(zak) AS zak, SUM(ton) AS ton, MAX(segmen) AS segmen,
          SUM(CASE WHEN rinci = 1 THEN zak ELSE 0 END) AS zak_rinci, SUM(CASE WHEN rinci = 1 THEN order_qty ELSE 0 END) AS zak_order_rinci,
          SUM(CASE WHEN rinci = 1 THEN dp * order_qty ELSE 0 END) AS dp_x, SUM(CASE WHEN rinci = 1 THEN dd * order_qty ELSE 0 END) AS dd_x,
          SUM(CASE WHEN rinci = 1 THEN da * order_qty ELSE 0 END) AS da_x, SUM(CASE WHEN rinci = 1 THEN hc * order_qty ELSE 0 END) AS handling
@@ -101,9 +101,11 @@ SELECT d0.*,
        CASE WHEN ISNULL(zak_truk, 0) > 0 AND (loco = 1 OR zak_rinci > 0) AND tipe NOT LIKE N'%FLOOR%'   -- franco floor belum: ORDB019 tanpa handling
             THEN CASE WHEN zak_truk < (CASE WHEN loco = 1 THEN zak ELSE zak_rinci END) THEN zak_truk ELSE (CASE WHEN loco = 1 THEN zak ELSE zak_rinci END) END
             ELSE 0 END AS zak_both,
-       -- cek DO vs tarif (franco, ada rincian di DO, tarif ketemu); selisih = (ongkir DO + handling DO) - ongkir tarif, rupiah
-       CASE WHEN loco = 0 AND zak_order_rinci > 0 AND t_ongkir IS NOT NULL THEN 1 ELSE 0 END AS dicek,
-       CASE WHEN loco = 0 AND zak_order_rinci > 0 AND t_ongkir IS NOT NULL THEN ongkir + handling - t_ongkir * zak_order_rinci END AS selisih
+       -- cek DO vs tarif (franco RETAIL, ada rincian di DO, tarif ketemu); selisih = (ongkir DO + handling DO) - ongkir tarif, rupiah.
+       -- DO proyek tidak dicek: harganya hasil nego (Harga LG proyek + Biaya Transport sendiri), tarif daftar harga tidak berlaku
+       -- (dicek di layar DO ERP 7 Des 2026: 9575 DO 2608091, 4708 DO 2607032, 6983 DO 2616242, semuanya 02 - PROYEK).
+       CASE WHEN loco = 0 AND segmen = N'RETAIL' AND zak_order_rinci > 0 AND t_ongkir IS NOT NULL THEN 1 ELSE 0 END AS dicek,
+       CASE WHEN loco = 0 AND segmen = N'RETAIL' AND zak_order_rinci > 0 AND t_ongkir IS NOT NULL THEN ongkir + handling - t_ongkir * zak_order_rinci END AS selisih
 FROM d0;
 GO
 GRANT SELECT ON sementrack.v_ongkosan_do TO PUBLIC;
@@ -112,7 +114,7 @@ GO
 CREATE OR ALTER VIEW sementrack.v_ongkosan_test AS
 SELECT d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1) AS periode, d.product_code, MAX(d.product_name) AS product_name,
        CAST(ROUND(SUM(d.ton) * 1000 / NULLIF(SUM(d.zak), 0), 0) AS int) AS kg,
-       d.tipe, CAST(d.loco AS bit) AS loco, d.zona, d.warehouse,
+       d.tipe, CAST(d.loco AS bit) AS loco, d.zona, d.warehouse, d.segmen,
        CAST(SUM(d.zak) AS decimal(20,2)) AS zak,
        -- tarif ERP (pembanding, rumus Power BI)
        CAST(SUM(CASE WHEN d.loco = 1 OR d.t_ongkir IS NOT NULL THEN d.zak ELSE 0 END) AS decimal(20,2)) AS zak_bertarif,
@@ -140,10 +142,10 @@ SELECT d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1) AS perio
        CAST(SUM(CASE WHEN d.dicek = 1 THEN -d.dd_x - d.subsidi * d.zak_order_rinci ELSE 0 END) AS decimal(20,2)) AS sel_subsidi_x,
        CAST(SUM(CASE WHEN d.dicek = 1 THEN d.handling - (d.t_handling + d.subsidi2) * d.zak_order_rinci ELSE 0 END) AS decimal(20,2)) AS sel_handling_x,
        CAST(SUM(CASE WHEN d.dicek = 1 THEN d.da_x ELSE 0 END) AS decimal(20,2)) AS sel_tambah_x,
-       CAST(SUM(CASE WHEN d.loco = 0 AND d.zak_rinci > 0 AND d.t_ongkir IS NULL THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_tanpa_tarif,
-       CAST(SUM(CASE WHEN d.loco = 0 THEN d.zak - d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_tanpa_rinci
+       CAST(SUM(CASE WHEN d.loco = 0 AND d.segmen = N'RETAIL' AND d.zak_rinci > 0 AND d.t_ongkir IS NULL THEN d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_tanpa_tarif,
+       CAST(SUM(CASE WHEN d.loco = 0 AND d.segmen = N'RETAIL' THEN d.zak - d.zak_rinci ELSE 0 END) AS decimal(20,2)) AS zak_tanpa_rinci
 FROM sementrack.v_ongkosan_do d
-GROUP BY d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1), d.product_code, d.tipe, d.loco, d.zona, d.warehouse;
+GROUP BY d.dist_code, DATEFROMPARTS(YEAR(d.do_date), MONTH(d.do_date), 1), d.product_code, d.tipe, d.loco, d.zona, d.warehouse, d.segmen;
 GO
 GRANT SELECT ON sementrack.v_ongkosan_test TO PUBLIC;
 GO
