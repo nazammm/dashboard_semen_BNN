@@ -94,7 +94,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.04.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.07.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -2924,7 +2924,7 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
             print("Harga ERP (Loco + tarif kirim per zona): " + ", ".join(dists) + (f", baca ulang sejak {a.harga_dari}" if a.harga_dari else ""))
             try:
                 h.harga, h.harga_status, ringkas, gagal = ambil_harga(pw, not a.tanpa_layar, dists, a.harga_dari)
-                h.harga_penuh = bool(a.harga_dari and a.harga_dari <= date(date.today().year, 1, 1) and not a.harga_dist and not gagal)
+                h.harga_penuh = bool(a.harga_dari and a.harga_dari <= date(date.today().year, 1, 1) and not a.harga_dist and not gagal)   # sejak tahun lalu juga penuh
                 h.harga_ringkas = ringkas
                 if not h.harga:
                     h.berhasil["Harga Loco"] = ringkas

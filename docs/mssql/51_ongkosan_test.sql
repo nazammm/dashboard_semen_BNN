@@ -91,7 +91,7 @@ WITH s0 AS (   -- baris J073 semen
                  AND s.do_date >= hk.berlaku_dari AND (hk.berlaku_sampai IS NULL OR s.do_date <= hk.berlaku_sampai)
                  AND (hk.warehouse = s.warehouse
                       OR NOT EXISTS (SELECT 1 FROM sementrack.harga_kirim k2
-                                     WHERE k2.dist_code = hk.dist_code AND k2.product_code = hk.product_code AND k2.delivery_type = hk.delivery_type
+                                     WHERE s.warehouse <> N'' OR k2.dist_code = hk.dist_code AND k2.product_code = hk.product_code AND k2.delivery_type = hk.delivery_type
                                        AND k2.zone = hk.zone AND k2.warehouse <> hk.warehouse
                                        AND s.do_date >= k2.berlaku_dari AND (k2.berlaku_sampai IS NULL OR s.do_date <= k2.berlaku_sampai)))
                ORDER BY CASE WHEN hk.warehouse = s.warehouse THEN 0 ELSE 1 END, hk.berlaku_dari DESC) tk
@@ -104,20 +104,20 @@ WITH s0 AS (   -- baris J073 semen
                  AND hk.delivery_type = tm.delivery_type AND hk.zone = s.zona AND hk.berlaku_sampai < s.do_date
                  AND (hk.warehouse = s.warehouse
                       OR NOT EXISTS (SELECT 1 FROM sementrack.harga_kirim k2
-                                     WHERE k2.dist_code = hk.dist_code AND k2.product_code = hk.product_code AND k2.delivery_type = hk.delivery_type
+                                     WHERE s.warehouse <> N'' OR k2.dist_code = hk.dist_code AND k2.product_code = hk.product_code AND k2.delivery_type = hk.delivery_type
                                        AND k2.zone = hk.zone AND k2.warehouse <> hk.warehouse AND k2.berlaku_sampai = hk.berlaku_sampai))
                ORDER BY CASE WHEN hk.warehouse = s.warehouse THEN 0 ELSE 1 END, hk.berlaku_sampai DESC) tp
   OUTER APPLY (SELECT TOP (1) ISNULL(h.price, h.net_price) AS loco FROM sementrack.harga_loco h
                WHERE s.zak_nr > 0 AND h.dist_code = s.dist_code AND h.product_code = s.product_code
                  AND s.do_date >= h.berlaku_dari AND (h.berlaku_sampai IS NULL OR s.do_date <= h.berlaku_sampai)
                  AND (h.warehouse = s.warehouse
-                      OR NOT EXISTS (SELECT 1 FROM sementrack.harga_loco h2 WHERE h2.dist_code = h.dist_code AND h2.product_code = h.product_code
+                      OR NOT EXISTS (SELECT 1 FROM sementrack.harga_loco h2 WHERE s.warehouse <> N'' OR h2.dist_code = h.dist_code AND h2.product_code = h.product_code
                                        AND h2.warehouse <> h.warehouse AND s.do_date >= h2.berlaku_dari AND (h2.berlaku_sampai IS NULL OR s.do_date <= h2.berlaku_sampai)))
                ORDER BY CASE WHEN h.warehouse = s.warehouse THEN 0 ELSE 1 END, h.berlaku_dari DESC) hl
   OUTER APPLY (SELECT TOP (1) ISNULL(h.price, h.net_price) AS loco FROM sementrack.harga_loco h
                WHERE s.zak_nr > 0 AND h.dist_code = s.dist_code AND h.product_code = s.product_code AND h.berlaku_sampai < s.do_date
                  AND (h.warehouse = s.warehouse
-                      OR NOT EXISTS (SELECT 1 FROM sementrack.harga_loco h2 WHERE h2.dist_code = h.dist_code AND h2.product_code = h.product_code
+                      OR NOT EXISTS (SELECT 1 FROM sementrack.harga_loco h2 WHERE s.warehouse <> N'' OR h2.dist_code = h.dist_code AND h2.product_code = h.product_code
                                        AND h2.warehouse <> h.warehouse AND h2.berlaku_sampai = h.berlaku_sampai))
                ORDER BY CASE WHEN h.warehouse = s.warehouse THEN 0 ELSE 1 END, h.berlaku_sampai DESC) hlp
 ), dv AS (

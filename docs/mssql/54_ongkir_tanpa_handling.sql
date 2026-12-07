@@ -1,6 +1,7 @@
 /* 54_ongkir_tanpa_handling.sql — aturan baru ongkir yang dibandingkan dengan bayar truk (ORDB019):
      ongkir toko = Delivery Price - Delivery Discount + Delivery Add  (= tarif Transport + Subsidi), TANPA handling
      DO tanpa rincian ongkir yang Product Price = harga Loco di semua baris: ongkir 0 (tidak ditagih), bukan tarif (cek 56).
+     Tarif/Loco gudang lain hanya dipakai kalau gudang di DO kosong (6981 Terminal Lais 2025 sempat memakai tarif Baturaja).
      Gudang dicocokkan PERSIS (bukan 'terkandung'): 'BKP' sempat terambil tarif 'BKP-CITEUREUP' (franco dari pabrik). Cek 7 Des 2026.
      franco floor (dikirim sampai barang turun, ada handling) BELUM dibandingkan: ORDB019 tidak punya kolom handling;
        tagih = NULL, tagih_sumber = 'floor'
@@ -73,7 +74,7 @@ OUTER APPLY (
                  AND s.do_date >= h.berlaku_dari AND (h.berlaku_sampai IS NULL OR s.do_date <= h.berlaku_sampai)
                  AND (h.warehouse = ISNULL(s.warehouse, N'')
                       OR NOT EXISTS (SELECT 1 FROM sementrack.harga_loco h2
-                                     WHERE h2.dist_code = h.dist_code AND h2.product_code = h.product_code AND h2.warehouse <> h.warehouse
+                                     WHERE ISNULL(s.warehouse, N'') <> N'' OR h2.dist_code = h.dist_code AND h2.product_code = h.product_code AND h2.warehouse <> h.warehouse
                                        AND s.do_date >= h2.berlaku_dari AND (h2.berlaku_sampai IS NULL OR s.do_date <= h2.berlaku_sampai)))
                ORDER BY CASE WHEN h.warehouse = ISNULL(s.warehouse, N'') THEN 0 ELSE 1 END, h.berlaku_dari DESC) hl
   -- tarif resmi: kode tipe J073 (kata pertama Delivery Type) -> tipe di tabel harga, zona J073 = Zone harga, gudang seperti harga Loco
@@ -86,7 +87,7 @@ OUTER APPLY (
                  AND s.do_date >= hk.berlaku_dari AND (hk.berlaku_sampai IS NULL OR s.do_date <= hk.berlaku_sampai)
                  AND (hk.warehouse = ISNULL(s.warehouse, N'')
                       OR NOT EXISTS (SELECT 1 FROM sementrack.harga_kirim k2
-                                     WHERE k2.dist_code = hk.dist_code AND k2.product_code = hk.product_code AND k2.delivery_type = hk.delivery_type
+                                     WHERE ISNULL(s.warehouse, N'') <> N'' OR k2.dist_code = hk.dist_code AND k2.product_code = hk.product_code AND k2.delivery_type = hk.delivery_type
                                        AND k2.zone = hk.zone AND k2.warehouse <> hk.warehouse
                                        AND s.do_date >= k2.berlaku_dari AND (k2.berlaku_sampai IS NULL OR s.do_date <= k2.berlaku_sampai)))
                ORDER BY CASE WHEN hk.warehouse = ISNULL(s.warehouse, N'') THEN 0 ELSE 1 END, hk.berlaku_dari DESC) tk

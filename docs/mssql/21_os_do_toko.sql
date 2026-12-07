@@ -30,7 +30,7 @@ OUTER APPLY (SELECT TOP (1) h.price, h.net_price, h.berlaku_dari FROM sementrack
                AND CAST(GETDATE() AS date) >= h.berlaku_dari AND (h.berlaku_sampai IS NULL OR CAST(GETDATE() AS date) <= h.berlaku_sampai)
                AND (h.warehouse = ISNULL(s.warehouse, N'')
                     OR NOT EXISTS (SELECT 1 FROM sementrack.harga_loco h2
-                                   WHERE h2.dist_code = h.dist_code AND h2.product_code = h.product_code AND h2.warehouse <> h.warehouse
+                                   WHERE ISNULL(s.warehouse, N'') <> N'' OR h2.dist_code = h.dist_code AND h2.product_code = h.product_code AND h2.warehouse <> h.warehouse
                                      AND CAST(GETDATE() AS date) >= h2.berlaku_dari
                                      AND (h2.berlaku_sampai IS NULL OR CAST(GETDATE() AS date) <= h2.berlaku_sampai)))
              ORDER BY CASE WHEN h.warehouse = ISNULL(s.warehouse, N'') THEN 0 ELSE 1 END, h.berlaku_dari DESC) hl

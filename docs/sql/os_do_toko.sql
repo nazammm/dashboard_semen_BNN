@@ -18,7 +18,7 @@ left join lateral (select h.price, h.net_price, h.berlaku_dari from sementrack.h
                      and current_date >= h.berlaku_dari and (h.berlaku_sampai is null or current_date <= h.berlaku_sampai)
                      and (h.warehouse = coalesce(s.warehouse, '')
                           or not exists (select 1 from sementrack.harga_loco h2
-                                         where h2.dist_code = h.dist_code and h2.product_code = h.product_code and h2.warehouse <> h.warehouse
+                                         where coalesce(s.warehouse, '') <> '' or h2.dist_code = h.dist_code and h2.product_code = h.product_code and h2.warehouse <> h.warehouse
                                            and current_date >= h2.berlaku_dari and (h2.berlaku_sampai is null or current_date <= h2.berlaku_sampai)))
                    order by (h.warehouse = coalesce(s.warehouse, '')) desc, h.berlaku_dari desc limit 1) hl on true
 left join lateral (select hk.ongkir, hk.discount, hk.berlaku_dari from sementrack.harga_kirim hk
