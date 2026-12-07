@@ -16,6 +16,7 @@ export const Tertanam = createContext(false);
 export function PageHeader({ title, desc, status, statusVariant = 'good', children }: {
   title: string; desc?: string; status?: ReactNode; statusVariant?: StatusVariant; children?: ReactNode;
 }) {
+  void desc;   // keterangan di bawah judul tidak ditampilkan lagi (7 Des 2026)
   const tertanam = useContext(Tertanam);
   if (tertanam) return children ? <div className="mb-3 [&>p]:!mt-0">{children}</div> : null;
   return (
@@ -23,7 +24,6 @@ export function PageHeader({ title, desc, status, statusVariant = 'good', childr
       <div className="flex flex-wrap items-center justify-between gap-4 max-md:flex-col max-md:items-start max-md:gap-2">
         <div>
           <h1 className="text-[24px] leading-tight">{title}</h1>
-          {desc && <p className="text-soft text-[14px] max-w-[640px] mt-1.5 leading-relaxed">{desc}</p>}
         </div>
         {typeof status === 'string' ? <Badge variant={statusVariant} className="shrink-0"><span role="status">{status}</span></Badge> : status}
       </div>

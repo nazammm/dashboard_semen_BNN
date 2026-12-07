@@ -228,9 +228,9 @@ function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: R
         <div className="min-w-[230px] max-[880px]:col-span-2 max-[880px]:min-w-0">
           <DateRangePicker label="Periode order" value={range} onChange={setRange} min={first} max={last} presets={presets} allowClear placeholder="Semua tanggal order" />
         </div>
-        <MultiSelect label="Region" value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
+        <MultiSelect label="Region" tunggal value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
           options={opts.regions.map(r => ({ value: r, label: r }))} />
-        <MultiSelect label="Distributor" value={dist} onChange={changeDist} semuaLabel="Semua distributor" minWidth={200}
+        <MultiSelect label="Distributor" tunggal value={dist} onChange={changeDist} semuaLabel="Semua distributor" minWidth={200}
           options={opts.dists} />
         <MultiSelect label="Tipe semen" value={semen} onChange={setSemen} semuaLabel="Semua tipe" minWidth={130} options={SEMEN_OPTS.filter(o => o.value !== 'all')} />
         {filterActive && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center" onClick={resetFilter}>Reset filter</button>}

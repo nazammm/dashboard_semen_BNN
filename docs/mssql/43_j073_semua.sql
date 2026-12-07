@@ -1,4 +1,4 @@
-/* 43_j073_semua.sql — transaksi SEMUA distributor dari J073, J028 tidak dipakai lagi. Jalankan setelah 38. Aman diulang.
+/* 43_j073_semua.sql (prosedur transaksi_dari_j073 diperbarui di 61_insa_per_toko.sql: jalankan 61 lagi kalau 43 dijalankan ulang) — transaksi SEMUA distributor dari J073, J028 tidak dipakai lagi. Jalankan setelah 38. Aman diulang.
    - INSA, INSA-E, PKB ikut pindah ke J073 (sebelumnya masih J028).
    - INSA-E di ERP tidak punya J073 sendiri (4094E kosong): barisnya ada di J073 INSA (4094). Dipisah per baris:
      salesman berawalan ISAE, atau toko yang di master toko milik INSA-E -> INSA-E; sisanya INSA.

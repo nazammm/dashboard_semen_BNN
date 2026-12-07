@@ -1,8 +1,8 @@
 /* ============================================================================
    60_produk_resmi.sql · Dashboard hanya memakai 5 produk: CMT001 (Tiga Roda 40 kg), CMT002 (Tiga Roda 50 kg),
    RJW003 (Rajawali 50 kg), RJW004 (Rajawali 40 kg), CWC001 (semen putih 40 kg).
-   Produk lain di J073 (OPC big bag, Type V, PCC jumbo, ...) tidak ikut Sell Out. Halaman lain disaring di web
-   (setiap baris yang punya product_code di luar 5 produk ini tidak dipakai).
+   Produk lain di J073 (OPC big bag, Type V, PCC jumbo, ...) tidak ikut Sell Out, begitu juga DO proyek / relasi (retail saja).
+   Halaman lain disaring di web (baris dengan product_code di luar 5 produk ini, atau segmen / cust group selain RETAIL, tidak dipakai).
    Jalankan di SSMS, database MARKETING_ANALIS. Aman dijalankan ulang.
 ============================================================================ */
 
@@ -14,6 +14,7 @@ src AS (
          j.net_amount, UPPER(TRIM(j.warehouse)) AS gudang
   FROM sementrack.sellout_j073 j
   WHERE j.product_code IN (N'CMT001', N'CMT002', N'RJW003', N'RJW004', N'CWC001')   -- produk resmi saja (60_produk_resmi.sql)
+    AND j.cust_group IS NULL                                                         -- retail saja (cust group kosong = RETAIL)
   UNION ALL
   SELECT N'J028', d.dist_code, t.do_date, t.do_no, t.customer_code, t.product_code, NULL, t.order_qty,
          ISNULL(t.net_amount, 0), NULL

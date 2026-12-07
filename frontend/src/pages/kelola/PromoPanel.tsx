@@ -47,7 +47,7 @@ export function PromoUpload({ onChanged }: { onChanged: () => void }) {
           : <Unusable error={phase.res.error} missing={phase.res.missing} onCancel={imp.reset} hint="Pakai file J078 apa adanya (baris pertama judul kolom)." />
       )}
       {phase.kind === 'done' && (
-        <DoneCard actions={<><Link to="/logistik-harga?tab=promo" className="btn btn-primary no-underline">Lihat Promo</Link><button type="button" className="btn" onClick={imp.reset}>Upload lagi</button></>}>
+        <DoneCard actions={<><Link to="/logistik-promo" className="btn btn-primary no-underline">Lihat Promo</Link><button type="button" className="btn" onClick={imp.reset}>Upload lagi</button></>}>
           {fmt(phase.result.rows_saved)} baris J078 ({fmt(phase.result.jumlah_do)} DO, biaya promo {fmtIDRCompact(Number(phase.result.biaya || 0))}) untuk {daftar(phase.result.dist_codes).join(', ') || '–'}
           {' '}· {tgl(phase.result.date_from)} s.d. {tgl(phase.result.date_to)}.{Number(phase.result.rows_deleted) > 0 ? ` Menggantikan ${fmt(phase.result.rows_deleted)} baris lama.` : ''}
         </DoneCard>

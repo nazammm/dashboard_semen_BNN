@@ -175,7 +175,7 @@ export default function RekapVendor() {
       <FilterBar label="Filter vendor" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0">
         <Select label="Periode" value={per} onChange={e => setPer(e.target.value)} style={{ minWidth: 150 }} options={PERIODE} />
         <Select label="Jenis" value={jenis} onChange={e => setJenis(e.target.value)} style={{ minWidth: 140 }} options={JENIS} />
-        <MultiSelect label="Distributor" value={dist} onChange={v => ubah('dist', v)} semuaLabel="Semua distributor" minWidth={200} options={opsi('dist', nama)} />
+        <MultiSelect label="Distributor" tunggal value={dist} onChange={v => ubah('dist', v)} semuaLabel="Semua distributor" minWidth={200} options={opsi('dist', nama)} />
         <MultiSelect label="Kabupaten" value={kab} onChange={v => ubah('kab', v)} semuaLabel="Semua kabupaten" minWidth={170} options={opsi('kab')} />
         <MultiSelect label="Kecamatan" value={kec} onChange={v => ubah('kec', v)} semuaLabel="Semua kecamatan" minWidth={170} options={opsi('kec')} />
         <MultiSelect label="Zona kirim" value={zona} onChange={v => ubah('zona', v)} semuaLabel="Semua zona" minWidth={150} options={opsi('zona')} />

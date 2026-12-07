@@ -152,7 +152,7 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
     <>
       {tertanam ? (
         <p className="text-soft text-[13px] mb-3">
-          Stok gudang distributor dari ERP. Posisi {fmtDate(tgl)}{prevLabel ? `, dibanding ${prevLabel}` : ''} · data {fmt(info.jumlah_tanggal)} tanggal
+          Posisi {fmtDate(tgl)}{prevLabel ? `, dibanding ${prevLabel}` : ''} · data {fmt(info.jumlah_tanggal)} tanggal
           ({fmtDate(String(info.tanggal_awal).slice(0, 10))} s.d. {fmtDate(String(info.tanggal_terakhir).slice(0, 10))})
         </p>
       ) : (

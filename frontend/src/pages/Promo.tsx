@@ -30,7 +30,6 @@ const fmtTon = (t: number) => fmt(t, Math.abs(t) < 10 && t % 1 ? 1 : 0);
 const semenDari = (kode: unknown) => (/^RJW/i.test(String(kode)) ? 'RJW' : /^CWC/i.test(String(kode)) ? 'CWC' : 'STR');
 const SEMEN = [{ value: 'STR', label: 'Tiga Roda' }, { value: 'RJW', label: 'Rajawali' }, { value: 'CWC', label: 'White Cement' }];
 const JENIS = [{ value: 'potongan', label: 'Potongan langsung' }, { value: 'voucher', label: 'Cash back voucher' }];
-const SEGMEN = [{ value: 'all', label: 'Retail + proyek' }, { value: 'RETAIL', label: 'Retail' }, { value: 'PROYEK', label: 'Proyek' }];
 const PERIODE = [{ value: '3', label: '3 bulan terakhir' }, { value: '6', label: '6 bulan terakhir' }, { value: '12', label: '12 bulan terakhir' }, { value: 'all', label: 'Semua data' }];
 const VONIS: Record<string, { label: string; cls: string }> = {
   efektif: { label: 'Efektif', cls: 'text-green' },
@@ -55,7 +54,6 @@ export default function Promo() {
   const [kel, setKel] = useState('all');
   const [jenis, setJenis] = useState('all');
   const [semen, setSemen] = useState('all');
-  const [segmen, setSegmen] = useState('all');
 
   const terakhir = useMemo(() => (load.data?.produk || []).reduce((a, r) => (tgl(r.periode) > a ? tgl(r.periode) : a), ''), [load.data]);
   const batas = useMemo(() => {
@@ -63,8 +61,8 @@ export default function Promo() {
     const d = new Date(terakhir + 'T00:00:00'); d.setMonth(d.getMonth() - Number(per) + 1);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
   }, [per, terakhir]);
-  const rows: P[] = useMemo(() => (load.data?.produk || []).filter(r => tgl(r.periode) >= batas && (segmen === 'all' || String(r.segmen) === segmen))
-    .map(r => { const k = kelompokPromo(r.promo); return { ...r, _d: erpDasar(r.dist_code), _s: semenDari(r.product_code), _k: k.kelompok, _w: k.wilayah, _kode: k.berkode } as P; }).filter(r => cocok(semen, r._s)), [load.data, batas, segmen, semen]);
+  const rows: P[] = useMemo(() => (load.data?.produk || []).filter(r => tgl(r.periode) >= batas)
+    .map(r => { const k = kelompokPromo(r.promo); return { ...r, _d: erpDasar(r.dist_code), _s: semenDari(r.product_code), _k: k.kelompok, _w: k.wilayah, _kode: k.berkode } as P; }).filter(r => cocok(semen, r._s)), [load.data, batas, semen]);
   const biayaRows = useMemo(() => rows.filter(r => r.jenis === 'potongan' || r.jenis === 'voucher'), [rows]);
 
   // distributor, kelompok, program saling menyempit
@@ -108,7 +106,7 @@ export default function Promo() {
     return { pot: sum(pot, 'biaya'), zakPot: sum(pot, 'zak'), vou: sum(vou, 'biaya'), vouN: vou.reduce((a, r) => a + n(r.do_n), 0), zakDoPromo, zakSemua, pakaiVoucher,
       bulan: [...bulan.entries()].sort((a, c) => a[0].localeCompare(c[0])), produk: [...produk.values()].sort((a, c) => (c.pot + c.vou) - (a.pot + a.vou)),
       kemasan: [...kemasan.entries()].sort((a, c) => a[0].localeCompare(c[0])), program: new Set(b.map(r => `${r.jenis}|${r.promo}`)).size };
-  }, [biayaRows, rows, dist, kel, promo, jenis, load.data, batas, semen, segmen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [biayaRows, rows, dist, kel, promo, jenis, load.data, batas, semen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const program = useMemo(() => {
     // biaya & zak dari periode terpilih; efek (toko yang sama) dari v_promo_efek, seluruh masa data J078
@@ -172,7 +170,7 @@ export default function Promo() {
   if (!load.data) return <div className="h-[300px] skel rounded-md" />;
 
   const adaData = load.data.produk.some(r => r.jenis === 'potongan' || r.jenis === 'voucher');
-  const filterAktif = !semua(dist) || !semua(kel) || !semua(promo) || !semua(jenis) || !semua(semen) || segmen !== 'all' || per !== '6';
+  const filterAktif = !semua(dist) || !semua(kel) || !semua(promo) || !semua(jenis) || !semua(semen) || per !== '6';
   const labels = v.bulan.map(([k]) => `${MONTHS_ID[Number(k.slice(5))]} ${k.slice(2, 4)}`);
   const total = v.pot + v.vou;
 
@@ -180,14 +178,13 @@ export default function Promo() {
     <>
       <FilterBar label="Filter promo" stickyMobile={false} className="max-[880px]:grid max-[880px]:grid-cols-2 max-[880px]:gap-2 max-[880px]:[&_select]:w-full max-[880px]:[&_select]:min-w-0">
         <Select label="Periode DO" value={per} onChange={e => setPer(e.target.value)} style={{ minWidth: 150 }} options={PERIODE} />
-        <MultiSelect label="Distributor" value={dist} onChange={x => ubah('dist', x)} semuaLabel="Semua distributor" minWidth={200} options={opsiDist} />
+        <MultiSelect label="Distributor" tunggal value={dist} onChange={x => ubah('dist', x)} semuaLabel="Semua distributor" minWidth={200} options={opsiDist} />
         <MultiSelect label="Kelompok promo" value={kel} onChange={x => ubah('kel', x)} semuaLabel="Semua kelompok" minWidth={180} options={opsiKel} />
         <MultiSelect label="Program" value={promo} onChange={x => ubah('promo', x)} semuaLabel="Semua program" minWidth={200} options={opsiPromo} />
         <MultiSelect label="Jenis" value={jenis} onChange={setJenis} semuaLabel="Semua jenis" minWidth={160} options={JENIS} />
         <MultiSelect label="Semen" value={semen} onChange={setSemen} semuaLabel="Semua semen" minWidth={140} options={SEMEN} />
-        <Select label="Segmen" value={segmen} onChange={e => setSegmen(e.target.value)} style={{ minWidth: 140 }} options={SEGMEN} />
         {filterAktif && <button type="button" className="btn btn-sm self-end max-[880px]:col-span-2 max-[880px]:justify-center"
-          onClick={() => { setDist('all'); setKel('all'); setPromo('all'); setJenis('all'); setSemen('all'); setSegmen('all'); setPer('6'); }}>Reset filter</button>}
+          onClick={() => { setDist('all'); setKel('all'); setPromo('all'); setJenis('all'); setSemen('all'); setPer('6'); }}>Reset filter</button>}
       </FilterBar>
 
       {!adaData ? (

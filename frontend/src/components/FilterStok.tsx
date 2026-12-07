@@ -36,9 +36,9 @@ export default function FilterStok({ pasangan, nilai, ubah, kanan }: {
   const aktif = !semua(nilai.daerah) || !semua(nilai.dist);
   return (
     <div className="flex flex-wrap items-end gap-2 mb-4">
-      <MultiSelect label="Daerah" value={nilai.daerah} onChange={ubahDaerah} semuaLabel="Semua daerah" minWidth={150}
+      <MultiSelect label="Daerah" tunggal value={nilai.daerah} onChange={ubahDaerah} semuaLabel="Semua daerah" minWidth={150}
         options={opsiDaerah.map(d => ({ value: d, label: d }))} />
-      <MultiSelect label="Distributor" value={nilai.dist} onChange={ubahDist} semuaLabel="Semua distributor" minWidth={240}
+      <MultiSelect label="Distributor" tunggal value={nilai.dist} onChange={ubahDist} semuaLabel="Semua distributor" minWidth={240}
         options={opsiDist.map(d => ({ value: d, label: nama(d) }))} />
       {aktif && <button type="button" className="btn btn-sm" onClick={() => ubah({ daerah: 'all', dist: 'all' })}>Reset filter</button>}
       {aktif && <span className="text-[12px] text-soft self-center">{[!semua(nilai.daerah) && daftar(nilai.daerah).join(', '), !semua(nilai.dist) && daftar(nilai.dist).map(nama).join(', ')].filter(Boolean).join(' · ')}</span>}

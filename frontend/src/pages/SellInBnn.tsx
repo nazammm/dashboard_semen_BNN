@@ -343,9 +343,9 @@ function Body({ rows, info, last, delivery, Y }: { rows: Row[]; info: Row; last:
         <div className="max-[880px]:col-span-2 [&_.drp-trigger]:max-[880px]:w-full">
           <DateRangePicker label="Periode" value={range} onChange={changeRange} min={first} max={last} presets={presets} />
         </div>
-        <MultiSelect label="Region" value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
+        <MultiSelect label="Region" tunggal value={region} onChange={changeRegion} semuaLabel="Semua region" minWidth={140}
           options={opts.regions.map(r => ({ value: r, label: r }))} />
-        <MultiSelect label="Sub region" value={sub} onChange={changeSub} semuaLabel="Semua sub region" minWidth={150}
+        <MultiSelect label="Sub region" tunggal value={sub} onChange={changeSub} semuaLabel="Semua sub region" minWidth={150}
           options={opts.subs.map(s => ({ value: s, label: geo.nameOf(s) }))} />
         <MultiSelect label="Tipe semen" value={semen} onChange={changeSemen} semuaLabel="Semua tipe" minWidth={130}
           options={SEMEN_OPTS.filter(o => o.value !== 'all')} />

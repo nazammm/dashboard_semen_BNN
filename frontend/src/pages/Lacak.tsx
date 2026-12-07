@@ -202,9 +202,9 @@ const TAB = [
   { id: 'rencana', label: 'Rencana kirim', izin: 'lacak', bagian: 'toko' },
   { id: 'efektivitas', label: 'Efektivitas', izin: 'efektivitas', bagian: 'biaya' },
   { id: 'harga', label: 'Harga produk', izin: 'harga-produk', bagian: 'harga' },
-  { id: 'promo', label: 'Promo', izin: 'harga-produk', bagian: 'harga' },
+  { id: 'promo', label: 'Promo', izin: 'harga-produk', bagian: 'promo' },
 ] as const;
-type Bagian = 'ringkasan' | 'pabrik' | 'kapal' | 'darat' | 'stok' | 'toko' | 'biaya' | 'harga';
+type Bagian = 'ringkasan' | 'pabrik' | 'kapal' | 'darat' | 'stok' | 'toko' | 'biaya' | 'harga' | 'promo';
 const JUDUL: Record<Bagian, [string, string]> = {
   ringkasan: ['Semua Stok', 'Semen milik distributor sekarang ada di mana: di gudang, di kapal, dan di truk menuju gudang, ditambah order yang siap dikirim pabrik.'],
   darat: ['Darat', 'Truk dari pabrik / terminal yang sedang menuju gudang distributor.'],
@@ -213,7 +213,8 @@ const JUDUL: Record<Bagian, [string, string]> = {
   stok: ['Stok Gudang', 'Stok per gudang dan cukup untuk berapa hari.'],
   toko: ['Vendor', 'Vendor angkutan darat dan kapal: siapa yang tersedia di tiap kecamatan / zona, dan simulasi rencana kirim.'],
   biaya: ['Efektivitas Angkutan', 'Seberapa penuh truk terisi, ongkos per zona, dan efektivitas angkutan.'],
-  harga: ['Harga & Promo', 'Harga produk per gudang dan zona, dan hasil program promo ke toko dari J073.'],
+  harga: ['Harga', ''],
+  promo: ['Promo', ''],
 };
 type TabId = typeof TAB[number]['id'];
 const kode = (s: unknown) => String(s ?? '').split(' - ')[0].trim();
@@ -570,6 +571,7 @@ export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
   let isiHasil: ReactNode = null;
   if (alih && tabLama) return <Navigate to={keLogistik(tabLama)} replace />;
   if (tabParam === 'toko' || tabParam === 'efektivitas') return <Navigate to="/" replace />;   // halaman sudah dihapus
+  if (bagian === 'harga' && tabParam === 'promo') return <Navigate to="/logistik-promo" replace />;
   if (q && q.length < 4) isiHasil = <EmptyBox>Ketik minimal 4 karakter.</EmptyBox>;
   else if (hasil.error) isiHasil = <ErrorBox error={hasil.error} />;
   else if (q && hasil.loading && !hasil.data) isiHasil = <div className="text-faint text-[13px]">Mencari…</div>;
