@@ -191,13 +191,18 @@ export function DataBadge({ source, dark }: { source: DataSourceId | DataSourceI
 /** Panel ringkas di sidebar: semua sumber data dan kesegarannya. */
 export function DataStatusPanel() {
   const { rows: all } = useDataStatus();
-  const { pageAllowed } = useAuth();
+  const { pageAllowed, session } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
   // terlipat = satu baris titik warna (hemat tempat menu); pilihan diingat per browser
   const [shown, setShown] = useState(() => { try { return localStorage.getItem('ds-side-open2') === '1'; } catch { return false; } });
   const toggle = () => setShown(v => { try { localStorage.setItem('ds-side-open2', v ? '0' : '1'); } catch { /* abaikan */ } return !v; });
   const rows = all?.filter(r => (SOURCE_PAGES[String(r.sumber)] || []).some(pageAllowed));
   if (!rows?.length) return null;
+  // selain admin: satu baris, kapan data terakhir diperbarui
+  if (session?.role !== 'admin') {
+    const akhir = rows.map(r => String(r.diperbarui ?? '')).filter(Boolean).sort().pop();
+    return akhir ? <div className="ds-side text-[12px] text-soft px-3 py-2" aria-label="Status data">Data update per {fmtUpdated(akhir)}</div> : null;
+  }
   const levels = rows.map(r => freshnessOf(r).level);
   const worst = levels.reduce((a, b) => (LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a), 'good' as FreshLevel);
   return (
