@@ -19,9 +19,10 @@ GROUP BY t.dist_code, MONTH(t.do_date) ORDER BY bulan, t.dist_code;
 
 -- C. J073 kode 4094 / 4094E per bulan (retail, 5 produk): ada datanya atau tidak
 SELECT j.dist_code, MONTH(j.do_date) AS bulan, COUNT(*) AS baris,
-       SUM(CASE WHEN EXISTS (SELECT 1 FROM dbo.toko t WHERE t.cust_code = j.customer_code AND t.dist_code = N'INSA-E') THEN 1 ELSE 0 END) AS baris_toko_insa_e,
+       SUM(CASE WHEN e.cust_code IS NOT NULL THEN 1 ELSE 0 END) AS baris_toko_insa_e,
        COUNT(DISTINCT j.salesman_code) AS salesman
 FROM sementrack.sellout_j073 j
+LEFT JOIN (SELECT DISTINCT cust_code FROM dbo.toko WHERE dist_code = N'INSA-E') e ON e.cust_code = j.customer_code
 WHERE j.dist_code IN (N'4094', N'4094E') AND j.do_date >= '20260101' AND j.cust_group IS NULL
 GROUP BY j.dist_code, MONTH(j.do_date) ORDER BY bulan, j.dist_code;
 
