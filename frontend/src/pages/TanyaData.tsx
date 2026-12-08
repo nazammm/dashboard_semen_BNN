@@ -72,6 +72,8 @@ export default function TanyaData() {
         <input id="tanya-q" ref={input} type="search" value={q} onChange={e => setQ(e.target.value)} autoFocus autoComplete="off"
           placeholder="Misalnya: bulan apa omzet tertinggi PKB?" className="!flex-1 !min-w-0 !text-[15px] !py-[10px]" />
         <button type="submit" className="btn btn-primary !py-[10px] !px-5" disabled={!q.trim()}>Tanya</button>
+        <button type="button" className="btn !py-[10px] !px-4" disabled={!q && !items.length}
+          onClick={() => { setQ(''); setItems([]); input.current?.focus(); }}>Reset</button>
       </form>
 
       {items.length === 0 && (
