@@ -12,7 +12,7 @@ FROM dbo.distributor d LEFT JOIN sementrack.transaksi_sumber s ON s.dist_code = 
 WHERE d.dist_code IN (N'INSA', N'INSA-E');
 
 -- B. transaksi INSA / INSA-E 2026 per bulan (setelah 61)
-SELECT t.dist_code, MONTH(t.do_date) AS bulan, COUNT(*) AS baris, CAST(SUM(dbo.calc_tonase(t.product_code, t.order_qty)) AS decimal(20,1)) AS ton,
+SELECT t.dist_code, MONTH(t.do_date) AS bulan, COUNT(*) AS baris, CAST(SUM(CASE WHEN t.product_code IN (N'RJW003', N'CMT002') THEN t.order_qty / 20.0 WHEN t.product_code IN (N'RJW004', N'CMT001', N'CWC001') THEN t.order_qty / 25.0 ELSE 0 END) AS decimal(20,1)) AS ton,
        COUNT(DISTINCT t.customer_code) AS toko, COUNT(DISTINCT t.salesman_code) AS salesman
 FROM dbo.transaksi t WHERE t.dist_code IN (N'INSA', N'INSA-E') AND t.do_date >= '20260101'
 GROUP BY t.dist_code, MONTH(t.do_date) ORDER BY bulan, t.dist_code;
@@ -35,7 +35,7 @@ WITH tg AS (
     AND tahun * 100 + bulan = (SELECT MAX(tahun * 100 + bulan) FROM sementrack.target WHERE jenis = N'salesman' AND area IN (N'INSA', N'INSA-E'))
   GROUP BY area, kode
 ), tr AS (
-  SELECT t.dist_code, t.salesman_code, CAST(SUM(dbo.calc_tonase(t.product_code, t.order_qty)) AS decimal(20,1)) AS ton
+  SELECT t.dist_code, t.salesman_code, CAST(SUM(CASE WHEN t.product_code IN (N'RJW003', N'CMT002') THEN t.order_qty / 20.0 WHEN t.product_code IN (N'RJW004', N'CMT001', N'CWC001') THEN t.order_qty / 25.0 ELSE 0 END) AS decimal(20,1)) AS ton
   FROM dbo.transaksi t
   WHERE t.dist_code IN (N'INSA', N'INSA-E')
     AND YEAR(t.do_date) * 100 + MONTH(t.do_date) = (SELECT MAX(tahun * 100 + bulan) FROM sementrack.target WHERE jenis = N'salesman' AND area IN (N'INSA', N'INSA-E'))

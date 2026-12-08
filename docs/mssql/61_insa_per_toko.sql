@@ -150,7 +150,7 @@ WHERE j.dist_code = N'4094' AND NOT EXISTS (SELECT 1 FROM sementrack.salesman_ko
 GROUP BY j.salesman_code ORDER BY toko DESC;
 
 -- cek C: ton per bulan INSA vs INSA-E 2026 sesudah dipecah per toko
-SELECT t.dist_code, MONTH(t.do_date) AS bulan, CAST(SUM(dbo.calc_tonase(t.product_code, t.order_qty)) AS decimal(20,1)) AS ton,
+SELECT t.dist_code, MONTH(t.do_date) AS bulan, CAST(SUM(CASE WHEN t.product_code IN (N'RJW003', N'CMT002') THEN t.order_qty / 20.0 WHEN t.product_code IN (N'RJW004', N'CMT001', N'CWC001') THEN t.order_qty / 25.0 ELSE 0 END) AS decimal(20,1)) AS ton,
        COUNT(DISTINCT t.customer_code) AS toko, COUNT(DISTINCT t.salesman_code) AS salesman
 FROM dbo.transaksi t WHERE t.dist_code IN (N'INSA', N'INSA-E') AND t.do_date >= '20260101'
 GROUP BY t.dist_code, MONTH(t.do_date) ORDER BY bulan, t.dist_code;
