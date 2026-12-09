@@ -94,7 +94,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.07.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.09.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -1634,6 +1634,7 @@ def kiriman_ongkos(hari: date, dists: list[str], mulai: date | None = None) -> l
         for m in bulan:
             for j in JOB_BULANAN:
                 hasil.append({"jenis": j, "dist": d, "bulan": m, "kunci": f"{j}|{d}|{m:%Y-%m}"})
+    hasil = [k for k in hasil if k["jenis"] in ONGKOS_JENIS]
     # urut per bulan lalu per distributor: semua distributor maju bersama, bukan satu distributor sampai habis dulu
     urut = {d: i for i, d in enumerate(dists)}
     return sorted(hasil, key=lambda k: (k.get("dari") or k["bulan"], URUT_JENIS.get(k["jenis"], 9), urut[k["dist"]]))
@@ -1665,7 +1666,7 @@ def kiriman_rentang(dari: date, sampai: date, dists: list[str]) -> list[dict]:
             for j in JOB_BULANAN:
                 hasil.append({"jenis": j, "dist": d, "bulan": m, "kunci": f"{j}|{d}|{m:%Y-%m}"})
             m = awal_bulan(m + timedelta(days=32))
-    return hasil
+    return [k for k in hasil if k["jenis"] in ONGKOS_JENIS]
 
 
 # ---------- salinan lokal J073 / ORDB019 (ONGKOS_FOLDER) ----------
@@ -2728,6 +2729,7 @@ def main() -> None:
     ap.add_argument("--ongkos-dari", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Ongkos kirim rentang pilihan: awal (J073 dipecah per 3 bulan)")
     ap.add_argument("--ongkos-sampai", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Ongkos kirim rentang pilihan: akhir (bawaan: akhir bulan ketiga / hari ini)")
     ap.add_argument("--ongkos-dist", metavar="KODE,KODE", help="Ongkos kirim rentang pilihan: distributor tertentu saja (bawaan: ONGKOS_DIST)")
+    ap.add_argument("--ongkos-jenis", metavar="J073,ORDB,J082,J078", help="Ongkos kirim: laporan yang diambil saja (bawaan: semua)")
     ap.add_argument("--harga-dari", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Harga Loco: baca ulang semua masa berlaku sejak tanggal ini")
     ap.add_argument("--kapal-bulan", type=int, default=2, metavar="N", help="Kapal: ambil voyage & jadwal N bulan ke belakang (riwayat; bawaan 2)")
     ap.add_argument("--harga-dist", metavar="KODE,KODE", help="Harga Loco: PT tertentu saja (bawaan: HARGA_DIST)")
@@ -2762,9 +2764,23 @@ def main() -> None:
         bagian = {x.strip().upper().replace("SUBERP", "SUBDIST") for x in a.bagian.split(",") if x.strip()}
         if not bagian or bagian - SEMUA_BAGIAN:
             sys.exit("--bagian hanya boleh " + ", ".join(sorted(SEMUA_BAGIAN)))
+        # ORDB / J082 / J078 dipilih sendiri-sendiri: dikerjakan lewat Ongkos kirim, hanya jenis yang dipilih
+        sub = bagian & set(ONGKOS_SUB)
+        if sub and "ONGKOS" not in bagian:
+            ONGKOS_JENIS.clear()
+            ONGKOS_JENIS.update(set(sub) | ({"J073"} if "ORDB" in sub else set()))
+            bagian = (bagian - sub) | {"ONGKOS"}
+            a.ongkos_sub = sorted(sub)
     else:
         # J028 tidak dipakai lagi (transaksi dari J073, 43_j073_semua.sql); --bagian J028 masih bisa kalau perlu
         bagian = {"J073", "SUBDIST"} if a.semua else {"SUBDIST"} if a.subdist else {"J073"}
+    if a.ongkos_jenis:
+        pilih = {x.strip().upper() for x in a.ongkos_jenis.split(",") if x.strip()} & {"J073", "ORDB", "J082", "J078"}
+        if not pilih:
+            sys.exit("--ongkos-jenis hanya boleh J073, ORDB, J082, J078")
+        ONGKOS_JENIS.clear()
+        ONGKOS_JENIS.update(pilih)
+        a.ongkos_sub = sorted(pilih & set(ONGKOS_SUB))
     if a.unggah_ulang_j073:
         a.ongkos_dist = [d for d in (k.strip().upper() for k in (a.ongkos_dist or "").split(",")) if d] or None
         bagian = {"ONGKOS"}
@@ -2783,7 +2799,7 @@ def main() -> None:
         a.dari, a.sampai = a.ongkos_dari, a.ongkos_sampai
         bagian = {"ONGKOS"}
     elif "ONGKOS" in bagian and a.jadwal:
-        t = ongkos_terakhir()
+        t = ongkos_terakhir(tuple(ONGKOS_SUB[x] for x in getattr(a, "ongkos_sub", None) or []) + ("Ongkos kirim",))
         if t and datetime.now() - t < timedelta(days=ONGKOS_HARI) - timedelta(hours=2):
             print(f"Ongkos kirim terakhir diperbarui {t:%Y-%m-%d %H:%M}; jadwal berikutnya {(t + timedelta(days=ONGKOS_HARI)):%Y-%m-%d}.")
             bagian.discard("ONGKOS")
@@ -2822,7 +2838,7 @@ def rencana_progres(a, bagian: set[str]) -> None:
     jenis_tiro = [b for b in ("SELLIN", "OSDO") if b in bagian]
     if jenis_tiro:
         P.rencana("tiro", B["tiro"] * len(jenis_tiro))
-    if "DOFAS" in bagian:
+    if bagian & {"DOFAS", "REKAPDO"}:
         P.rencana("dofas", B["dofas"])
     n_job = (2 if "J028" in bagian else 0) + (len(j073_dist()) if "J073" in bagian else 0)
     n_ongkos = 0
@@ -2883,10 +2899,13 @@ def jalankan(a, bagian: set[str], daftar_bulan: list[date], h: "Hasil") -> None:
                 h.dofas = {a.sampai.year: teks_dofas(a.sampai.year)}
             except (SystemExit, Exception) as e:  # noqa: BLE001
                 h.catat_gagal("DO FAS", e)
+        if "REKAPDO" in bagian:
+            print("Rekap DO: baca sheet detail rekap DO harian")
             try:
                 h.rekapdo = {a.sampai.year: baris_rekapdo(a.sampai.year)}
             except (SystemExit, Exception) as e:  # noqa: BLE001
                 h.catat_gagal("Rekap DO", e)
+        if bagian & {"DOFAS", "REKAPDO"}:
             PROGRES.tuntas("dofas")
         if "ONGKOS" in bagian:
             n = migrasi_unduhan()
@@ -3079,7 +3098,10 @@ def isi_ulang_ongkos(pw, a, h: Hasil) -> None:
     print("Selesai " + h.berhasil["Ongkos kirim"])
 
 
-SEMUA_BAGIAN = {"J028", "J073", "SUBDIST", "SELLIN", "OSDO", "DOFAS", "STOCK", "KAPAL", "ONGKOS", "HARGA"}
+SEMUA_BAGIAN = {"J028", "J073", "SUBDIST", "SELLIN", "OSDO", "DOFAS", "REKAPDO", "STOCK", "KAPAL", "ONGKOS", "ORDB", "J082", "J078", "HARGA"}
+# bagian Ongkos kirim bisa dipilih per laporan: ORDB019 (+ salinan final J073 bulan yang sudah tutup), J082, J078
+ONGKOS_SUB = {"ORDB": "ORDB019", "J082": "J082", "J078": "J078"}
+ONGKOS_JENIS: set[str] = {"J073", "ORDB", "J082", "J078"}    # jenis kiriman Ongkos kirim yang dikerjakan jalan ini
 ISI_ULANG = DASAR / "isi_ulang_ongkos.json"
 RIWAYAT = DASAR / "riwayat.json"
 KUNCI = DASAR / "sedang_jalan.lock"
@@ -3110,18 +3132,18 @@ def kunci_lepas() -> None:
         KUNCI.unlink()
     except OSError:
         pass
-NAMA_BAGIAN = {"J028": "J028", "J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock", "KAPAL": "Kapal",
-               "ONGKOS": "Ongkos kirim", "HARGA": "Harga Loco"}
+NAMA_BAGIAN = {"J028": "J028", "J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "REKAPDO": "Rekap DO", "STOCK": "Stock", "KAPAL": "Kapal",
+               "ONGKOS": "Ongkos kirim", "ORDB": "ORDB019", "J082": "J082", "J078": "J078", "HARGA": "Harga Loco"}
 
 
-def ongkos_terakhir() -> datetime | None:
-    """Waktu terakhir bagian Ongkos kirim berhasil (dari riwayat.json)."""
+def ongkos_terakhir(nama: tuple[str, ...] = ("Ongkos kirim",)) -> datetime | None:
+    """Waktu terakhir bagian Ongkos kirim (atau laporan ORDB019 / J082 / J078 yang dipilih sendiri) berhasil (dari riwayat.json)."""
     try:
         r = json.loads(RIWAYAT.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     for c in reversed(r):
-        b = c.get("bagian", {}).get("Ongkos kirim")
+        b = next((c.get("bagian", {}).get(n) for n in nama if c.get("bagian", {}).get(n)), None)
         if b and b.get("ok") and not c.get("pratinjau") and not c.get("ongkos_pilihan"):
             return datetime.fromisoformat(c["mulai"])
     return None
@@ -3147,6 +3169,11 @@ def catat_riwayat(mulai: datetime, bagian: set[str], a, h: "Hasil") -> None:
         n = NAMA_BAGIAN[b]
         gagal = next((v for k, v in h.gagal.items() if k == n or k.startswith(n + " ") or (n == "J028" and k == "J028B")), None)
         status[n] = {"ok": False, "pesan": gagal} if gagal else {"ok": True, "pesan": h.berhasil.get(n, "tidak ada data baru")}
+    for sb in getattr(a, "ongkos_sub", None) or []:
+        if "Ongkos kirim" in status:
+            status[ONGKOS_SUB[sb]] = dict(status["Ongkos kirim"])
+    if getattr(a, "ongkos_sub", None) and len(a.ongkos_sub) < len(ONGKOS_SUB):
+        status.pop("Ongkos kirim", None)       # sebagian laporan saja: jadwal mingguan "Ongkos kirim" tidak dianggap lengkap
     if "Umum" in h.gagal:
         for v in status.values():
             if v["ok"]:

@@ -27,21 +27,27 @@ BAGIAN = [("J073", "J073", "Transaksi semua distributor: toko, sell out, bonus &
           ("SUBDIST", "Sub ERP", "Penjualan subdist (Sell Out BNN)"),
           ("SELLIN", "Sell In", "TIRO, per tanggal pengiriman"),
           ("OSDO", "OS DO", "Outstanding DO dari TIRO, per tanggal order"),
-          ("DOFAS", "DO FAS", "Rekap DO harian (folder korin)"),
+          ("DOFAS", "DO FAS", "Sell out subdist dari rekap DO harian (folder korin)"),
+          ("REKAPDO", "Rekap DO", "Sheet detail rekap DO harian: status TIRO / kirim per order (folder korin)"),
           ("STOCK", "Stock", "Stok gudang langsung dari ERP (kemarin + hari ini)"),
           ("KAPAL", "Kapal", "Jadwal & progres kapal + PO semen ke Indocement (ERP)"),
-          ("ONGKOS", "Ongkos kirim", "ORDB019 + J082 + J078 semua distributor, seminggu sekali (J073 dari J073 harian)"),
+          ("ORDB", "ORDB019", "Bayar truk per perjalanan semua distributor, bulan lalu + bulan ini, seminggu sekali"),
+          ("J082", "J082", "Truk, jalur & waktu kirim per DO semua distributor, seminggu sekali"),
+          ("J078", "J078", "Promo per DO semua distributor, seminggu sekali"),
           ("HARGA", "Harga ERP", "Harga Loco & tarif kirim per zona (OS DO, ongkos kirim), seminggu sekali")]
 KELOMPOK = [("Penjualan", ["J073", "SUBDIST", "DOFAS"]),
-            ("Pesanan, stok & kapal", ["SELLIN", "OSDO", "STOCK", "KAPAL"]),
-            ("Biaya & harga (cukup seminggu sekali)", ["ONGKOS", "HARGA"])]
+            ("Pesanan, stok & kapal", ["SELLIN", "OSDO", "REKAPDO", "STOCK", "KAPAL"]),
+            ("Biaya, promo & harga (cukup seminggu sekali)", ["ORDB", "J082", "J078", "HARGA"])]
 HALAMAN_WEB = {"J073": "Toko, Sell Out, Tim Sales, Logistik", "SUBDIST": "Sell Out (subdist ERP)",
-               "DOFAS": "Sell Out (subdist korin), Logistik → Rekap DO", "SELLIN": "Sell In, Logistik", "OSDO": "Logistik → Pesanan ke pabrik",
-               "STOCK": "Logistik → Stok gudang, Ringkasan", "KAPAL": "Logistik → Kapal", "ONGKOS": "Logistik → Biaya & harga, Rencana kirim",
+               "DOFAS": "Sell Out (subdist korin)", "REKAPDO": "Order ke pabrik → Rekap DO", "SELLIN": "Sell In, Logistik", "OSDO": "Logistik → Pesanan ke pabrik",
+               "STOCK": "Logistik → Stok gudang, Ringkasan", "KAPAL": "Logistik → Kapal", "ORDB": "Subsidi Ongkosan, Vendor", "J082": "Vendor, Kapal / darat", "J078": "Promo",
                "HARGA": "Logistik → Harga produk, nilai OS DO"}
-BATAS_HARI = {"ONGKOS": 8, "HARGA": 8}      # selain ini: dianggap tertinggal kalau berhasil terakhir lebih dari 1 hari lalu
-NAMA_RIWAYAT = {"J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "STOCK": "Stock", "KAPAL": "Kapal", "ONGKOS": "Ongkos kirim", "HARGA": "Harga Loco"}   # nama bagian di riwayat.json (mesin)
-BAWAAN = {"jadwal_aktif": False, "tiap_jam": 4, "jam_mulai": "07:00", "bagian": ["J073", "SUBDIST", "DOFAS"],
+BATAS_HARI = {"ORDB": 8, "J082": 8, "J078": 8, "HARGA": 8}      # selain ini: dianggap tertinggal kalau berhasil terakhir lebih dari 1 hari lalu
+NAMA_RIWAYAT = {"J073": "J073", "SUBDIST": "Sub ERP", "SELLIN": "Sell In", "OSDO": "OS DO", "DOFAS": "DO FAS", "REKAPDO": "Rekap DO", "STOCK": "Stock", "KAPAL": "Kapal",
+                "ORDB": "ORDB019", "J082": "J082", "J078": "J078", "HARGA": "Harga Loco"}
+# riwayat sebelum menu dipecah: ORDB019 / J082 / J078 tercatat bersama "Ongkos kirim", Rekap DO bersama "DO FAS"
+NAMA_LAMA = {"ORDB": "Ongkos kirim", "J082": "Ongkos kirim", "J078": "Ongkos kirim", "REKAPDO": "DO FAS"}   # nama bagian di riwayat.json (mesin)
+BAWAAN = {"jadwal_aktif": False, "tiap_jam": 4, "jam_mulai": "07:00", "bagian": ["J073", "SUBDIST", "DOFAS", "REKAPDO"],
           "tampilkan_browser": False, "paksa_subdist": False}
 
 # warna
@@ -82,6 +88,12 @@ def baca_setelan() -> dict:
         s = {**BAWAAN, **json.loads(SETELAN.read_text(encoding="utf-8"))}
     except (OSError, ValueError):
         return dict(BAWAAN)
+    b = s.get("bagian", [])
+    if "ONGKOS" in b:                          # menu lama: Ongkos kirim = ORDB019 + J082 + J078
+        s["bagian"] = [x for x in b if x != "ONGKOS"] + [x for x in ("ORDB", "J082", "J078") if x not in b]
+    if "DOFAS" in s.get("bagian", []) and "REKAPDO" not in s["bagian"] and not s.get("rekapdo_dipisah"):
+        s["bagian"].append("REKAPDO")          # dulu Rekap DO ikut DO FAS
+    s["rekapdo_dipisah"] = True
     if "J028" in s.get("bagian", []):          # J028 tidak dipakai lagi: diganti J073
         s["bagian"] = [b for b in s["bagian"] if b != "J028"]
         if "J073" not in s["bagian"]:
@@ -262,7 +274,15 @@ def jalankan_aplikasi() -> None:
             st = app.setelan
             f = tk.Frame(self, bg=C["card"], padx=20, pady=16, highlightthickness=1, highlightbackground=C["line"])
             f.pack(padx=14, pady=14, fill="both")
-            tk.Label(f, text="Ambil ongkos kirim (J073, ORDB019, J082 truk, J078 promo)", bg=C["card"], fg=C["txt"], font=app.f_bold).grid(row=0, column=0, columnspan=4, sticky="w")
+            tk.Label(f, text="Ambil data per distributor (J073, ORDB019, J082, J078)", bg=C["card"], fg=C["txt"], font=app.f_bold).grid(row=0, column=0, columnspan=4, sticky="w")
+            tk.Label(f, text="Laporan", bg=C["card"], fg=C["muted"]).grid(row=2, column=0, sticky="nw", pady=(12, 0))
+            jl = tk.Frame(f, bg=C["card"])
+            jl.grid(row=2, column=1, columnspan=3, sticky="w", pady=(12, 0))
+            simpan_jenis = st.get("dialog_jenis") or ["J073", "ORDB", "J082", "J078"]
+            self.jenis = {}
+            for i, (k, t) in enumerate((("J073", "J073 transaksi"), ("ORDB", "ORDB019 bayar truk"), ("J082", "J082 truk & jalur"), ("J078", "J078 promo"))):
+                self.jenis[k] = tk.BooleanVar(value=k in simpan_jenis)
+                ttk.Checkbutton(jl, text=t, variable=self.jenis[k], command=self.hitung).grid(row=0, column=i, sticky="w", padx=(0, 14))
 
             tk.Label(f, text="Distributor", bg=C["card"], fg=C["muted"]).grid(row=1, column=0, sticky="nw", pady=(12, 0))
             awal = st.get("dialog_dist") or app.v_akun["ONGKOS_DIST"].get().split(",")
@@ -271,9 +291,9 @@ def jalankan_aplikasi() -> None:
             self.dist.saat_berubah = lambda _p: self.hitung()
 
             self.mode = tk.StringVar(value=st.get("dialog_mode", "rentang"))
-            tk.Label(f, text="Waktu", bg=C["card"], fg=C["muted"]).grid(row=2, column=0, sticky="nw", pady=(14, 0))
+            tk.Label(f, text="Waktu", bg=C["card"], fg=C["muted"]).grid(row=3, column=0, sticky="nw", pady=(14, 0))
             w = tk.Frame(f, bg=C["card"])
-            w.grid(row=2, column=1, columnspan=3, sticky="w", pady=(14, 0))
+            w.grid(row=3, column=1, columnspan=3, sticky="w", pady=(14, 0))
             ttk.Radiobutton(w, text="Rentang tanggal (J073 diambil per 3 bulan bergantian)", value="rentang", variable=self.mode, command=self.hitung).grid(row=0, column=0, columnspan=4, sticky="w")
             r = tk.Frame(w, bg=C["card"])
             r.grid(row=1, column=0, columnspan=4, sticky="w", padx=(24, 0), pady=(4, 8))
@@ -297,27 +317,36 @@ def jalankan_aplikasi() -> None:
                             variable=self.mode, command=self.hitung).grid(row=4, column=0, columnspan=4, sticky="w", pady=(8, 0))
 
             self.info = tk.Label(f, text="", bg=C["card"], fg=C["muted"], font=app.f_kecil, justify="left", wraplength=560)
-            self.info.grid(row=3, column=0, columnspan=4, sticky="w", pady=(14, 0))
+            self.info.grid(row=4, column=0, columnspan=4, sticky="w", pady=(14, 0))
             b = tk.Frame(f, bg=C["card"])
-            b.grid(row=4, column=0, columnspan=4, sticky="e", pady=(14, 0))
+            b.grid(row=5, column=0, columnspan=4, sticky="e", pady=(14, 0))
             app.tombol(b, "Batal", self.destroy).pack(side="right")
             self.b_jalan = app.tombol(b, "▶  Jalankan", self.jalan, utama=True)
             self.b_jalan.pack(side="right", padx=(0, 8))
             self.hitung()
             self.grab_set()
 
+        def jenis_pilih(self) -> list[str]:
+            return [k for k, v in self.jenis.items() if v.get()]
+
         def hitung(self):
             dists = self.dist.pilihan()
             self.galat = None
+            jenis = self.jenis_pilih() if hasattr(self, "jenis") else ["J073", "ORDB", "J082", "J078"]
+            mesin.ONGKOS_JENIS.clear()
+            mesin.ONGKOS_JENIS.update(jenis or ["J073", "ORDB", "J082", "J078"])
             if not dists:
                 self.galat = "Centang minimal satu distributor."
+            elif not jenis and self.mode.get() != "unggah_j073":
+                self.galat = "Centang minimal satu laporan."
             elif self.mode.get() == "rentang":
                 try:
                     sampai, _ = mesin.cek_rentang_ongkos(self.dari.nilai, self.sampai.nilai, ",".join(dists))
                     k = mesin.kiriman_rentang(self.dari.nilai, sampai, dists)
                     bln = len({x["bulan"] for x in k if x["jenis"] == "ORDB"})
                     n073 = len(mesin.jendela_3bulan(self.dari.nilai, sampai))
-                    teks = (f"{len(dists)} distributor × ({n073} J073 per 3 bulan + {bln} × ORDB019, J082, J078) = {len(k)} job/laporan, "
+                    bln = len({x.get("bulan") for x in k if x["jenis"] != "J073"})
+                    teks = (f"{len(dists)} distributor: " + ", ".join(f"{sum(1 for x in k if x['jenis'] == j)} {dict(ORDB='ORDB019').get(j, j)}" for j in jenis) + f" = {len(k)} job/laporan, "
                             f"{tanggal_id(self.dari.nilai)} – {tanggal_id(sampai)}.")
                 except ValueError as e:
                     self.galat = str(e).replace("Ongkos kirim: ", "")
@@ -345,16 +374,17 @@ def jalankan_aplikasi() -> None:
             if self.galat:
                 return
             dists = self.dist.pilihan()
-            self.app.setelan.update(dialog_dist=dists, dialog_mode=self.mode.get(), rentang_dari=f"{self.dari.nilai}",
+            self.app.setelan.update(dialog_dist=dists, dialog_mode=self.mode.get(), dialog_jenis=self.jenis_pilih(), rentang_dari=f"{self.dari.nilai}",
                                     rentang_sampai=f"{self.sampai.nilai}", isi_ulang_dari=f"{self.mulai.nilai}")
             simpan_setelan(self.app.setelan)
             if self.mode.get() == "rentang":
                 sampai, _ = mesin.cek_rentang_ongkos(self.dari.nilai, self.sampai.nilai, ",".join(dists))
-                argumen = ["--ongkos-dari", f"{self.dari.nilai}", "--ongkos-sampai", f"{sampai}", "--ongkos-dist", ",".join(dists)]
+                argumen = ["--ongkos-dari", f"{self.dari.nilai}", "--ongkos-sampai", f"{sampai}", "--ongkos-dist", ",".join(dists),
+                           "--ongkos-jenis", ",".join(self.jenis_pilih())]
             elif self.mode.get() == "unggah_j073":
                 argumen = ["--unggah-ulang-j073", "--ongkos-dist", ",".join(dists)]
             else:
-                argumen = ["--isi-ulang", f"{self.mulai.nilai:%Y-%m}", "--ongkos-dist", ",".join(dists)]
+                argumen = ["--isi-ulang", f"{self.mulai.nilai:%Y-%m}", "--ongkos-dist", ",".join(dists), "--ongkos-jenis", ",".join(self.jenis_pilih())]
             self.destroy()
             self.app.jalankan_ongkos(argumen)
 
@@ -1326,9 +1356,12 @@ def jalankan_aplikasi() -> None:
             self.lbl_rentang.config(text=f"Data ERP & TIRO ke SEMENTRACK · penjualan {tanggal_id(a)} – {tanggal_id(b)}")
             r = baca_riwayat()
             for kode, nama in NAMA_RIWAYAT.items():
-                terakhir = next((c for c in reversed(r) if nama in c["bagian"] and not c.get("ongkos_pilihan")), None)
-                sukses = next((c for c in reversed(r) if c["bagian"].get(nama, {}).get("ok") and not c.get("pratinjau")), None)
-                self.baris[kode].isi(kode, terakhir, terakhir["bagian"][nama] if terakhir else None, sukses)
+                if kode not in self.baris:
+                    continue
+                nm = lambda c: nama if nama in c["bagian"] else NAMA_LAMA.get(kode)   # noqa: E731 - riwayat lama
+                terakhir = next((c for c in reversed(r) if nm(c) in c["bagian"] and not c.get("ongkos_pilihan")), None)
+                sukses = next((c for c in reversed(r) if c["bagian"].get(nm(c), {}).get("ok") and not c.get("pratinjau")), None)
+                self.baris[kode].isi(kode, terakhir, terakhir["bagian"][nm(terakhir)] if terakhir else None, sukses)
             perlu = [dict((k, j) for k, j, _ in BAGIAN)[k] for k, x in self.baris.items() if x.perlu]
             gagal = [dict((k, j) for k, j, _ in BAGIAN)[k] for k, x in self.baris.items() if x.status.cget("fg") == C["bad"]]
             if not perlu:
@@ -1343,7 +1376,7 @@ def jalankan_aplikasi() -> None:
 
         # ---------- Windows ----------
         def perintah_tugas(self) -> str:
-            bagian = ",".join(self.setelan["bagian"]) or "J073,SUBDIST,DOFAS"
+            bagian = ",".join(self.setelan["bagian"]) or "J073,SUBDIST,DOFAS,REKAPDO"
             argumen = f'--bagian {bagian} --jadwal --tanpa-layar --tanpa-jeda --log "{LOG}"' + (" --paksa" if self.setelan.get("paksa_subdist") else "")
             return " ".join(f'"{x}"' for x in perintah_dasar()) + " " + argumen
 
