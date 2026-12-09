@@ -1360,7 +1360,7 @@ JS_INQUIRY = r"""async (arg) => {
               const bulat = (v) => (v ? String(Math.round(v * 1000) / 1000) : '');
               // selesai: closing bongkaran tercatat, atau semua muatan semen sudah dibongkar ke gudang
               const tutup = baris[12] || (ton > 0 && bongkar >= ton * 0.99) ? '1' : '0';
-              baris.push(produk.join('; '), produk.length ? (produk.some(resmi) ? '1' : '0') : '', bulat(ton),
+              baris.push(produk.join('; ').slice(0, 1000), produk.length ? (produk.some(resmi) ? '1' : '0') : '', bulat(ton),
                          bulat(bongkar), bulat(rusak), awal, akhir, truk ? String(truk) : '', tutup);
             } catch (e) { baris.push('', '', '', '', '', '', '', '', ''); }
           } else baris.push('', '', '', '', '', '', '', '', '');
