@@ -94,7 +94,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.09.1"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.09.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -2768,7 +2768,7 @@ def main() -> None:
         sub = bagian & set(ONGKOS_SUB)
         if sub and "ONGKOS" not in bagian:
             ONGKOS_JENIS.clear()
-            ONGKOS_JENIS.update(set(sub) | ({"J073"} if "ORDB" in sub else set()))
+            ONGKOS_JENIS.update(sub)          # J073 hanya lewat menu J073 (atau dialog Ambil data khusus), tidak ikut ORDB019
             bagian = (bagian - sub) | {"ONGKOS"}
             a.ongkos_sub = sorted(sub)
     else:
@@ -3099,7 +3099,7 @@ def isi_ulang_ongkos(pw, a, h: Hasil) -> None:
 
 
 SEMUA_BAGIAN = {"J028", "J073", "SUBDIST", "SELLIN", "OSDO", "DOFAS", "REKAPDO", "STOCK", "KAPAL", "ONGKOS", "ORDB", "J082", "J078", "HARGA"}
-# bagian Ongkos kirim bisa dipilih per laporan: ORDB019 (+ salinan final J073 bulan yang sudah tutup), J082, J078
+# bagian Ongkos kirim bisa dipilih per laporan: ORDB019, J082, J078 (J073 tidak ikut)
 ONGKOS_SUB = {"ORDB": "ORDB019", "J082": "J082", "J078": "J078"}
 ONGKOS_JENIS: set[str] = {"J073", "ORDB", "J082", "J078"}    # jenis kiriman Ongkos kirim yang dikerjakan jalan ini
 ISI_ULANG = DASAR / "isi_ulang_ongkos.json"
