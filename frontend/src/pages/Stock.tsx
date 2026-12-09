@@ -235,10 +235,10 @@ function Body({ info, harian, tertanam }: { info: Row; harian: Row[]; tertanam: 
 }
 
 /* ============================================================================
-   Barang di kapal (ERP Logistic: Shipping Schedule + Voyage Current + PO For Logistic, 27_stok_erp_kapal.sql)
-   - kartu: ton di kapal (berlayar + bongkar), sedang muat, terjadwal, stok + di kapal
-   - tabel: kapal per distributor dengan tahap dan perkiraan tiba
-   - lama muat / berlayar / bongkar per distributor (3 bulan terakhir)
+   Barang di kapal (ERP Logistic, 27_stok_erp_kapal.sql + 65_kapal_bongkar.sql)
+   - GRR kapal = semen masuk pelabuhan MUAT. Isi kapal = muatan di Voyage Detail; diterima gudang = mutasi bongkar.
+   - kartu: di laut, tiba belum dibongkar, sedang muat, PO belum masuk pelabuhan, stok + di kapal
+   - tabel kapal (voyage) dengan progres bongkar; tabel jadwal + PO yang belum punya voyage
 ============================================================================ */
 const TAHAP: Record<string, { label: string; cls: string }> = {
   b_terjadwal: { label: 'Terjadwal', cls: 'text-soft' },
@@ -250,79 +250,79 @@ const TAHAP: Record<string, { label: string; cls: string }> = {
 const hariIni = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 const tglPendek = (v: unknown) => (v ? new Date(String(v).slice(0, 10) + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : '–');
 
-export function KapalBagian({ region = 'all', cocok, totalStok, scope }: { region?: string; cocok?: (r: Row) => boolean; totalStok: number; scope: string }) {
+export function KapalBagian({ region = 'all', cocok, scope }: { region?: string; cocok?: (r: Row) => boolean; totalStok?: number; scope: string }) {
   const nama = useNamaDist();
   const load = useAsync(async () => {
     await muatSubdist();
-    // isi kapal (45_kapal_isi.sql) opsional: kalau belum dijalankan, kolom isi memakai muatan di Voyage Detail
+    // isi kapal (45_kapal_isi.sql) opsional: kalau belum dijalankan, kolom isi memakai jenis muatan voyage
     const [kapal, isi] = await Promise.all([DataSource.kapal(), DataSource.kapalIsi().catch(() => [] as Row[])]);
     return { kapal, isi };
   }, []);
   const [semua, setSemua] = useState(false);
+  const [semuaJadwal, setSemuaJadwal] = useState(false);
   const v = useMemo(() => {
     if (!load.data) return null;
     const today = hariIni();
-    const batasJadwal = new Date(Date.now() + 14 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-    const pilih = load.data.kapal.filter((r: Row) => (cocok ? cocok(r) : saring.cocok(region, r.region)));
-    // kapal yang semennya sudah diterima gudang (belum diterima 0) = Selesai bongkar, ditaruh paling bawah
-    const urut = (t: unknown) => ({ e_bongkar: 0, d_berlayar: 1, c_muat: 2, b_terjadwal: 3, f_selesai: 4 } as Record<string, number>)[String(t)] ?? 5;
-    const rows = pilih
-      // jadwal lama yang tidak pernah berangkat tidak ditampilkan (masuk daftar "perlu diperbarui")
-      .filter((r: Row) => r.tahap !== 'b_terjadwal' || String(r.est_berangkat || r.est_muat || '').slice(0, 10) >= new Date(Date.now() - 7 * 864e5).toLocaleDateString('en-CA'))
-      .sort((a: Row, b: Row) => urut(a.tahap) - urut(b.tahap) || String(a.perkiraan_tiba || '9').localeCompare(String(b.perkiraan_tiba || '9')));
-    const perluUpdate = pilih.filter((r: Row) => r.perlu_update).sort((a: Row, b: Row) => String(a.dist_code).localeCompare(String(b.dist_code)));
     const n = (x: unknown) => Number(x || 0);
-    const ton = (f: (r: Row) => boolean) => rows.filter(f).reduce((a: number, r: Row) => a + n(r.ton_os), 0);
-    const ada = (f: (r: Row) => boolean) => rows.filter(f).length;
-    const laut = (r: Row) => r.tahap === 'd_berlayar' || r.tahap === 'e_bongkar';
-    const adaPo = rows.some((r: Row) => r.ton != null);
-    // isi per jadwal kapal: semen dulu, lalu barang lain menurut ton / qty terbesar
+    const pilih = load.data.kapal.filter((r: Row) => (cocok ? cocok(r) : saring.cocok(region, r.region)));
+    const urut = (t: unknown) => ({ e_bongkar: 0, d_berlayar: 1, c_muat: 2, b_terjadwal: 3, f_selesai: 4 } as Record<string, number>)[String(t)] ?? 5;
+    // kapal = baris yang punya voyage; jadwal tanpa voyage dipisah (PO ke pabrik yang menunggu kapal)
+    const kapal = pilih.filter((r: Row) => r.voyage_code)
+      .sort((a: Row, b: Row) => urut(a.tahap) - urut(b.tahap) || String(a.perkiraan_tiba || '9').localeCompare(String(b.perkiraan_tiba || '9')));
+    const jadwal = pilih.filter((r: Row) => !r.voyage_code && (n(r.ton_po) > 0))
+      .sort((a: Row, b: Row) => String(a.est_berangkat || a.est_muat || '9').localeCompare(String(b.est_berangkat || b.est_muat || '9')));
+    const perluUpdate = pilih.filter((r: Row) => r.perlu_update).sort((a: Row, b: Row) => String(a.dist_code).localeCompare(String(b.dist_code)));
+    const di = (t: string) => kapal.filter((r: Row) => r.tahap === t);
+    const jumlah = (rs: Row[], k: string) => rs.reduce((a: number, r: Row) => a + n(r[k]), 0);
+    const laut = di('d_berlayar'), bongkar = di('e_bongkar'), muat = di('c_muat');
     const isi = new Map<string, Row[]>();
     load.data.isi.forEach((x: Row) => { const k = `${x.dist_code}|${x.schedule_code}`; isi.set(k, [...(isi.get(k) || []), x]); });
     isi.forEach(xs => xs.sort((a, b) => n(b.semen) - n(a.semen) || n(b.ton) - n(a.ton) || n(b.qty) - n(a.qty)));
     return {
-      rows, adaPo, today, isi, perluUpdate, selesai: ada(r => r.tahap === 'f_selesai'),
-      tonLaut: ton(laut), kapalLaut: ada(laut),
-      tonMuat: ton(r => r.tahap === 'c_muat'), kapalMuat: ada(r => r.tahap === 'c_muat'),
-      kapalJadwal: ada(r => r.tahap === 'b_terjadwal' && String(r.est_berangkat || r.est_muat || '').slice(0, 10) <= batasJadwal),
-      tonJadwal: ton(r => r.tahap === 'b_terjadwal'),
+      kapal, jadwal, perluUpdate, today, isi,
+      tonLaut: jumlah(laut, 'ton_kapal'), kapalLaut: laut.length,
+      telat: laut.filter((r: Row) => r.perkiraan_tiba && String(r.perkiraan_tiba).slice(0, 10) < today).length,
+      tonBongkar: jumlah(bongkar, 'ton_kapal'), kapalBongkar: bongkar.length, sudahBongkar: jumlah(bongkar, 'ton_bongkar'),
+      tonMuat: jumlah(muat, 'ton_muat'), kapalMuat: muat.length,
+      poBelum: jumlah(pilih, 'ton_po_os'), jadwalBelum: pilih.filter((r: Row) => n(r.ton_po_os) > 0.5).length,
+      poBasi: jumlah(pilih.filter((r: Row) => !r.berangkat && String(r.est_berangkat || r.est_muat || '9').slice(0, 10) < new Date(Date.now() - 14 * 864e5).toLocaleDateString('en-CA')), 'ton_po_os'),
+      adaBongkar: pilih.some((r: Row) => r.ton_kapal !== undefined),
     };
   }, [load.data, region, cocok]);
 
   if (load.error) return null;   // 27_stok_erp_kapal.sql belum dijalankan: bagian ini tidak tampil
   if (!v) return null;
   if (!load.data!.kapal.length) return null;
-  const tampil = semua ? v.rows : v.rows.slice(0, 15);
-  const tonTeks = (x: number) => (v.adaPo ? `${fmtTon(x)} ton` : '–');
+  const tampil = semua ? v.kapal : v.kapal.slice(0, 15);
+  const tampilJadwal = semuaJadwal ? v.jadwal : v.jadwal.slice(0, 8);
+  const kecil = (t: React.ReactNode) => <span className="text-faint text-[11.5px]">{t}</span>;
   return (
     <>
       <div className="flex items-baseline justify-between flex-wrap gap-2.5 mt-[38px] mb-3.5">
         <h2 className="section-title !m-0">Barang di kapal <span className="n">{scope} · ERP Logistic</span></h2>
         <DataBadge source="kapal" />
       </div>
+      {!v.adaBongkar && <p className="text-[12.5px] text-[#b42318] mb-2">Jalankan 65_kapal_bongkar.sql supaya angka kapal memakai muatan dan bongkaran voyage.</p>}
       <div className="grid-kpi">
-        <Kpi title="Di laut + sedang bongkar" value={v.adaPo ? fmtTon(v.tonLaut) : fmt(v.kapalLaut)} unit={v.adaPo ? 'ton' : 'kapal'}
-          delta={<span className="text-faint text-[11.5px]">{fmt(v.kapalLaut)} kapal{v.adaPo ? ', belum diterima gudang' : ''}</span>} />
-        <Kpi title="Sedang muat" value={v.adaPo ? fmtTon(v.tonMuat) : fmt(v.kapalMuat)} unit={v.adaPo ? 'ton' : 'kapal'}
-          delta={<span className="text-faint text-[11.5px]">{fmt(v.kapalMuat)} kapal di pelabuhan asal</span>} />
-        <Kpi title="Terjadwal 14 hari ke depan" value={fmt(v.kapalJadwal)} unit="kapal"
-          delta={v.adaPo && v.tonJadwal ? <span className="text-faint text-[11.5px]">{fmtTon(v.tonJadwal)} ton PO terjadwal</span> : undefined} />
-        {v.adaPo && (
-          <Kpi title="Stok + di laut" value={fmtTon(totalStok + v.tonLaut)} unit="ton"
-            delta={<span className="text-faint text-[11.5px]">stok gudang {fmtTon(totalStok)} + di kapal {fmtTon(v.tonLaut)}</span>} />
-        )}
+        <Kpi title="Di laut" value={fmtTon(v.tonLaut)} unit="ton"
+          delta={kecil(<>{fmt(v.kapalLaut)} kapal berlayar{v.telat ? <span className="text-[#b42318]"> · {fmt(v.telat)} lewat perkiraan tiba</span> : ''}</>)} />
+        <Kpi title="Tiba, belum dibongkar" value={fmtTon(v.tonBongkar)} unit="ton"
+          delta={kecil(`${fmt(v.kapalBongkar)} kapal · ${fmtTon(v.sudahBongkar)} t sudah masuk gudang`)} />
+        <Kpi title="Sedang muat" value={fmtTon(v.tonMuat)} unit="ton" delta={kecil(`${fmt(v.kapalMuat)} kapal di pelabuhan asal`)} />
+        <Kpi title="PO belum masuk pelabuhan" value={fmtTon(v.poBelum)} unit="ton"
+          delta={kecil(<>{fmt(v.jadwalBelum)} jadwal, semen masih di pabrik{v.poBasi > 0.5 ? <span className="text-[#b42318]"> · {fmtTon(v.poBasi)} t rencana berangkat lewat &gt;14 hari</span> : ''}</>)} />
       </div>
-      {!v.adaPo && <p className="text-faint text-[12px] mt-2">Ton per kapal muncul setelah PO ke prinsipal ikut ditarik (Nazam Auto Task, bagian Kapal).</p>}
 
-      {v.rows.length > 0 && (
+      {v.kapal.length > 0 && (
         <TableWrap className="mt-4">
           <table>
             <caption className="sr-only">Kapal per distributor</caption>
             <thead>
               <tr>
-                <th>Distributor</th><th>Kapal</th><th>Rute</th><th>Tahap</th><th className="min-w-[220px]" title="Dari PO ke prinsipal di ERP (semua barang); angka ton di kartu dan kolom ton hanya semen">Isi kapal</th>
-                <th className="num" title="Tanggal hitam = sudah terjadi. Abu-abu = rencana / perkiraan.">Berangkat</th><th className="num" title="Tanggal hitam = sudah terjadi. Abu-abu = rencana / perkiraan.">Tiba</th>
-                {v.adaPo && <th className="num" title="Semen saja. Dari PO ke prinsipal; kalau PO tidak ada, dari muatan di Voyage Detail">Ton semen</th>}{v.adaPo && <th className="num" title="Ton PO ke prinsipal dikurangi yang sudah GRR di ERP">Belum diterima</th>}
+                <th>Distributor</th><th>Kapal</th><th>Rute</th><th>Tahap</th><th className="min-w-[200px]" title="Dari PO ke pabrik di ERP (semua barang); angka ton hanya semen">Isi kapal</th>
+                <th className="num" title="Hitam = sudah terjadi. Abu-abu = rencana / perkiraan.">Berangkat</th><th className="num" title="Hitam = sudah terjadi. Abu-abu = rencana / perkiraan.">Tiba</th>
+                <th className="num" title="Semen yang dimuat ke kapal ini (Voyage Detail)">Muatan semen</th>
+                <th className="min-w-[170px]" title="Semen yang sudah dibongkar ke gudang tujuan (mutasi di Voyage Detail)">Masuk gudang</th>
               </tr>
             </thead>
             <tbody>
@@ -330,20 +330,19 @@ export function KapalBagian({ region = 'all', cocok, totalStok, scope }: { regio
                 const t = TAHAP[String(r.tahap)] || { label: String(r.tahap), cls: '' };
                 const telat = r.tahap === 'd_berlayar' && r.perkiraan_tiba && String(r.perkiraan_tiba).slice(0, 10) < v.today;
                 return (
-                  <tr key={`${r.dist_code}|${r.schedule_code}|${r.voyage_code}`}>
+                  <tr key={`${r.dist_code}|${r.voyage_code}`} className={cx(r.tahap === 'f_selesai' && 'text-soft')}>
                     <td>{nama(r.dist_code)}</td>
-                    <td>{String(r.kapal || '–')}<span className="text-faint text-[11.5px]"> · {String(r.schedule_code || '')}</span></td>
+                    <td>{String(r.kapal || '–')}<span className="text-faint text-[11.5px]"> · {String(r.voyage_code)}</span></td>
                     <td className="text-[12px] text-soft">{[r.port_asal, r.port_tujuan].filter(Boolean).map(x => String(x).replace(/^PEL\.\s*/, '')).join(' → ') || '–'}</td>
                     <td className={cx('text-[12.5px]', t.cls)}>{t.label}</td>
                     <td className="text-[12px]"><IsiKapal isi={v.isi.get(`${r.dist_code}|${r.schedule_code}`)} muatan={r.muatan} /></td>
                     <td className="num"><TglKapal aktual={r.berangkat} rencana={r.est_berangkat} kataRencana="rencana" today={v.today} /></td>
                     <td className="num"><TglKapal aktual={r.tiba} rencana={r.est_tiba || r.perkiraan_tiba} kataRencana={r.berangkat ? 'perkiraan' : 'rencana'} today={v.today} telat={telat} /></td>
-                    {v.adaPo && <td className="num font-mono">{r.ton != null ? fmtTon(Number(r.ton)) : '–'}</td>}
-                    {v.adaPo && (
-                      <td className="num font-mono" title={Number(r.jumlah_po) ? 'Ton PO ke prinsipal dikurangi yang sudah GRR di ERP' : 'Tidak ada PO di ERP: muatan dari Voyage Detail, belum ada GRR untuk dicek'}>
-                        {r.ton_os != null ? fmtTon(Number(r.ton_os)) : '–'}{!Number(r.jumlah_po) && <div className="text-[10.5px] text-faint font-sans">tanpa PO</div>}
-                      </td>
-                    )}
+                    <td className="num font-mono">
+                      {r.ton_muat != null ? fmtTon(Number(r.ton_muat)) : r.ton != null ? <span className="text-faint" title="Muatan belum terbaca dari Voyage Detail: PO jadwal ini">{fmtTon(Number(r.ton))}</span> : '–'}
+                      {Number(r.ton_po_os) > 0.5 && <div className="text-[10.5px] text-[#9a6b00] font-sans" title="PO jadwal ini yang belum masuk pelabuhan muat, tidak ikut kapal ini">sisa PO {fmtTon(Number(r.ton_po_os))} t belum di pelabuhan</div>}
+                    </td>
+                    <td><ProgresBongkar r={r} /></td>
                   </tr>
                 );
               })}
@@ -351,29 +350,49 @@ export function KapalBagian({ region = 'all', cocok, totalStok, scope }: { regio
           </table>
         </TableWrap>
       )}
-      {v.rows.length > 15 && <button type="button" className="btn mt-2" onClick={() => setSemua(x => !x)}>{semua ? 'Tampilkan 15 saja' : `Tampilkan semua ${fmt(v.rows.length)} kapal`}</button>}
-      {v.selesai > 0 && <p className="text-faint text-[12px] mt-2">Selesai bongkar = semen kapal itu sudah diterima gudang (belum diterima 0), meskipun status di ERP Logistic belum diperbarui.</p>}
+      {v.kapal.length > 15 && <button type="button" className="btn mt-2" onClick={() => setSemua(x => !x)}>{semua ? 'Tampilkan 15 saja' : `Tampilkan semua ${fmt(v.kapal.length)} kapal`}</button>}
+
+      {v.jadwal.length > 0 && (
+        <div className="card mt-4">
+          <h2 className="text-[15px] font-semibold mb-1">Jadwal kapal belum ada voyage <span className="text-[12px] font-normal text-faint">· PO ke pabrik · {fmt(v.jadwal.length)} jadwal</span></h2>
+          <p className="text-[12.5px] text-faint mb-3">Jadwal subdist sering ikut kapal distributor induk, jadi semen yang sudah di pelabuhan bisa sudah dimuat walaupun jadwalnya belum punya voyage.</p>
+          <div className="overflow-x-auto">
+            <table className="tbl-dense !min-w-[680px] text-[12.5px]">
+              <thead><tr><th>Distributor</th><th>Jadwal</th><th>Rute</th><th className="num">Rencana berangkat</th><th className="num">PO semen</th><th className="num">Sudah di pelabuhan</th><th className="num">Belum di pelabuhan</th></tr></thead>
+              <tbody>
+                {tampilJadwal.map((r: Row) => (
+                  <tr key={`j|${r.dist_code}|${r.schedule_code}`}>
+                    <td>{nama(r.dist_code)}</td>
+                    <td>{String(r.kapal || '–')}<span className="text-faint"> · {String(r.schedule_code)}</span></td>
+                    <td className="text-soft">{[r.port_asal, r.port_tujuan].filter(Boolean).map(x => String(x).replace(/^PEL\.\s*/, '')).join(' → ') || '–'}</td>
+                    <td className="num"><TglKapal aktual={null} rencana={r.est_berangkat || r.est_muat} kataRencana="rencana" today={v.today} /></td>
+                    <td className="num font-mono">{fmtTon(Number(r.ton_po || 0))}</td>
+                    <td className="num font-mono">{fmtTon(Number(r.ton_grr || 0))}</td>
+                    <td className={cx('num font-mono', Number(r.ton_po_os) > 0.5 && 'text-[#9a6b00]')}>{Number(r.ton_po_os) > 0.5 ? fmtTon(Number(r.ton_po_os)) : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {v.jadwal.length > 8 && <button type="button" className="btn mt-2" onClick={() => setSemuaJadwal(x => !x)}>{semuaJadwal ? 'Tampilkan 8 saja' : `Tampilkan semua ${fmt(v.jadwal.length)} jadwal`}</button>}
+        </div>
+      )}
 
       {v.perluUpdate.length > 0 && (
         <div className="card mt-4">
           <h2 className="text-[15px] font-semibold mb-1">Status kapal perlu diperbarui <span className="text-[12px] font-normal text-faint">· ERP Logistic · {fmt(v.perluUpdate.length)} kapal</span></h2>
-          <p className="text-[12.5px] text-faint mb-3">
-            Status voyage / jadwal tidak cocok dengan tanggal atau GRR. Web memakai tanda yang lebih dulu terjadi: GRR penuh atau selesai bongkar = sudah diterima;
-            perkiraan tiba lewat lebih dari 7 hari = dianggap sudah tiba.
-          </p>
           <div className="overflow-x-auto">
-            <table className="tbl-dense !min-w-[720px] text-[12.5px]">
-              <thead><tr><th>Distributor</th><th>Kapal</th><th>Status di ERP</th><th>Dipakai web</th><th>Alasan</th><th className="num">Ton</th><th className="num">Belum diterima</th></tr></thead>
+            <table className="tbl-dense !min-w-[640px] text-[12.5px]">
+              <thead><tr><th>Distributor</th><th>Kapal</th><th>Tahap</th><th>Alasan</th><th className="num">Muatan</th><th className="num">Masuk gudang</th></tr></thead>
               <tbody>
                 {v.perluUpdate.map((r: Row) => (
                   <tr key={`u|${r.dist_code}|${r.schedule_code}|${r.voyage_code}`}>
                     <td>{nama(r.dist_code)}</td>
-                    <td>{String(r.kapal || '–')}<span className="text-faint"> · {String(r.schedule_code || '')}</span></td>
-                    <td>{TAHAP[String(r.tahap_erp)]?.label || String(r.tahap_erp ?? '–')}</td>
+                    <td>{String(r.kapal || '–')}<span className="text-faint"> · {String(r.voyage_code || r.schedule_code || '')}</span></td>
                     <td>{TAHAP[String(r.tahap)]?.label || String(r.tahap)}</td>
-                    <td className={cx(/GRR/.test(String(r.perlu_update)) ? 'text-[#9a6b00]' : 'text-[#b42318]')}>{String(r.perlu_update)}</td>
-                    <td className="num font-mono">{r.ton != null ? fmtTon(Number(r.ton)) : '–'}</td>
-                    <td className="num font-mono">{r.ton_os != null ? fmtTon(Number(r.ton_os)) : '–'}</td>
+                    <td className={cx(/closing/.test(String(r.perlu_update)) ? 'text-[#9a6b00]' : 'text-[#b42318]')}>{String(r.perlu_update)}</td>
+                    <td className="num font-mono">{r.ton_muat != null ? fmtTon(Number(r.ton_muat)) : '–'}</td>
+                    <td className="num font-mono">{r.ton_bongkar != null ? fmtTon(Number(r.ton_bongkar)) : '–'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -381,8 +400,28 @@ export function KapalBagian({ region = 'all', cocok, totalStok, scope }: { regio
           </div>
         </div>
       )}
-
     </>
+  );
+}
+
+/** Progres bongkar: semen yang sudah masuk gudang tujuan dari muatan kapal (mutasi di Voyage Detail). */
+function ProgresBongkar({ r }: { r: Row }) {
+  const muat = Number(r.ton_muat || 0), masuk = Number(r.ton_bongkar || 0), rusak = Number(r.ton_rusak || 0);
+  if (!muat || (!masuk && !['e_bongkar', 'f_selesai'].includes(String(r.tahap)))) {
+    return <span className="text-faint text-[12px]">{r.tahap === 'd_berlayar' ? 'di laut' : r.tahap === 'c_muat' ? 'sedang dimuat' : '–'}</span>;
+  }
+  const p = Math.min(1, masuk / muat);
+  return (
+    <div title={`${fmtTon(masuk)} dari ${fmtTon(muat)} ton sudah dibongkar ke gudang${r.bongkar_akhir ? `, terakhir ${fmtDate(String(r.bongkar_akhir).slice(0, 10))}` : ''}${rusak > 0.05 ? ` · rusak ${fmtTon(rusak)} t` : ''}`}>
+      <div className="flex items-baseline justify-between gap-2 text-[12px]">
+        <span className="font-mono">{fmtTon(masuk)} t</span>
+        <span className={cx('font-mono', p >= 0.99 ? 'text-[#1d6b4f]' : 'text-soft')}>{fmt(p * 100, 0)}%</span>
+      </div>
+      <div className="h-1.5 rounded-full bg-[#E8EBF0] mt-1 overflow-hidden" aria-hidden="true">
+        <div className="h-full rounded-full" style={{ width: `${p * 100}%`, background: p >= 0.99 ? '#1d6b4f' : '#2E7D5B' }} />
+      </div>
+      {rusak > 0.05 && <div className="text-[10.5px] text-[#b42318] mt-0.5">rusak {fmtTon(rusak)} t</div>}
+    </div>
   );
 }
 
