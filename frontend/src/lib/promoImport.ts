@@ -36,54 +36,74 @@ export function parsePromoSheet(aoa: unknown[][]): PromoParseResult {
   const rows: PromoRow[] = [];
   const dists = new Set<string>(), dos = new Set<string>();
   const jm = new Map<string, PromoStats['jenis'][number]>(), pm = new Map<string, { promo: string; jenis: string; dos: Set<string>; nilai: number }>();
-  let induk: { doNo: string; code: string | null; name: string | null; qty: number } | null = null;
+  // Satu DO bisa berisi lebih dari satu produk (semen + barang lain, atau dua produk semen); baris promo J078 ada di bawah
+  // produk-produknya tanpa menyebut produk mana. Jadi baris DO dikumpulkan dulu, lalu tiap promo dicocokkan (lihat milikPromo).
+  type Prod = { code: string | null; name: string | null; qty: number; harga: number };
+  const perDo = new Map<string, { prods: Prod[]; baris: { r: number; c: unknown[] }[] }>();
+  const urutDo: string[] = [];
   for (let r = headerAt + 1; r < aoa.length; r++) {
     const c = aoa[r] || [];
-    const g = (h: string) => { const i = idx.get(normHeader(h)); return i == null ? null : c[i]; };
-    const doNo = txt(g('DO No.'));
+    const i = idx.get(normHeader('DO No.'));
+    const doNo = txt(i == null ? null : c[i]);
     if (!doNo) continue;
-    stats.rowsRead++;
-    const bad = (reason: string) => { stats.invalid++; if (stats.issues.length < 20) stats.issues.push({ row: r + 1, reason }); };
-    const dist = /^([0-9A-Z]{3,8})\s*-/i.exec(txt(g('Distributor')))?.[1]?.toUpperCase();
-    const tgl = ordbTanggal(g('DO Date'));
-    if (!dist || !tgl) { bad('Distributor / DO Date tidak terbaca'); continue; }
-    if (tgl < '2026-01-01') { bad('Sebelum 2026'); continue; }
-    const prod = txt(g('Product')), tipe = txt(g('Promo Type')).toUpperCase(), ket = txt(g('Keterangan Promo'));
-    const n = (h: string) => angkaTitik(g(h));
-    const custRaw = txt(g('Customer')), custCode = txt(g('Parent Code')) || /\(([^()]+)\)\s*$/.exec(custRaw)?.[1] || null;
-    let jenis: string, code: string | null, name: string | null, qty: number | null, nilai: number | null;
-    if (prod) {
+    if (!perDo.has(doNo)) { perDo.set(doNo, { prods: [], baris: [] }); urutDo.push(doNo); }
+    perDo.get(doNo)!.baris.push({ r, c });
+  }
+  for (const doNo of urutDo) {
+    const d = perDo.get(doNo)!;
+    // produk DO ini
+    for (const { c } of d.baris) {
+      const g = (h: string) => { const i = idx.get(normHeader(h)); return i == null ? null : c[i]; };
+      const prod = txt(g('Product'));
+      if (!prod) continue;
       const m = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(prod);
-      code = m ? m[2].toUpperCase() : null; name = m ? m[1] : prod;
-      qty = n('Product Qty') ?? n('Order Qty') ?? 0;
-      induk = { doNo, code, name, qty };
-      jenis = 'produk';
-      nilai = qty * (n('Product Price') ?? 0);
-      stats.nilaiProduk += nilai;
-    } else {
-      const ik = induk && induk.doNo === doNo ? induk : null;      // promo ikut produk di atasnya pada DO yang sama
-      code = ik?.code ?? null; name = ik?.name ?? null;
-      if (tipe === 'CBV') {
-        jenis = /^VO\d+/i.test(ket) ? 'pakai_voucher' : 'voucher';
-        qty = ik?.qty ?? null;
-        nilai = n('Diskon');
-      } else {
-        jenis = 'potongan';
-        qty = n('Qty Diskon') || ik?.qty || null;
-        nilai = n('Total Diskon') || ((n('Diskon') ?? 0) * (qty ?? 0)) || 0;
-      }
+      d.prods.push({ code: m ? m[2].toUpperCase() : null, name: m ? m[1] : prod, qty: angkaTitik(g('Product Qty')) ?? angkaTitik(g('Order Qty')) ?? 0, harga: angkaTitik(g('Product Price')) ?? 0 });
     }
-    rows.push([dist, doNo, tgl, txt(g('Retail/Proyek')) || null, custCode, custRaw.replace(/\s*\([^()]+\)\s*$/, '') || null, txt(g('Cust TIRO Code')) || null,
-      code, name, n('Row Number'), jenis, tipe || null, ket || null, qty, prod ? n('Product Price') : null, n('Diskon'), nilai,
-      prod ? n('Promo Amount') : null, prod ? n('Net Amount') : null]);
-    stats.rowsUsed++;
-    dists.add(dist); dos.add(`${dist}|${doNo}`);
-    if (!stats.dari || tgl < stats.dari) stats.dari = tgl;
-    if (!stats.sampai || tgl > stats.sampai) stats.sampai = tgl;
-    const j = jm.get(jenis) || { jenis, baris: 0, nilai: 0 }; j.baris++; if (jenis !== 'produk') j.nilai += nilai ?? 0; jm.set(jenis, j);
-    if (jenis === 'potongan' || jenis === 'voucher') {
-      const k = `${jenis}|${ket}`;
-      const p = pm.get(k) || { promo: ket || '(tanpa nama)', jenis, dos: new Set<string>(), nilai: 0 }; p.dos.add(doNo); p.nilai += nilai ?? 0; pm.set(k, p);
+    let induk: Prod | null = null;
+    for (const { r, c } of d.baris) {
+      const g = (h: string) => { const i = idx.get(normHeader(h)); return i == null ? null : c[i]; };
+      stats.rowsRead++;
+      const bad = (reason: string) => { stats.invalid++; if (stats.issues.length < 20) stats.issues.push({ row: r + 1, reason }); };
+      const dist = /^([0-9A-Z]{3,8})\s*-/i.exec(txt(g('Distributor')))?.[1]?.toUpperCase();
+      const tgl = ordbTanggal(g('DO Date'));
+      if (!dist || !tgl) { bad('Distributor / DO Date tidak terbaca'); continue; }
+      if (tgl < '2026-01-01') { bad('Sebelum 2026'); continue; }
+      const prod = txt(g('Product')), tipe = txt(g('Promo Type')).toUpperCase(), ket = txt(g('Keterangan Promo'));
+      const n = (h: string) => angkaTitik(g(h));
+      const custRaw = txt(g('Customer')), custCode = txt(g('Parent Code')) || /\(([^()]+)\)\s*$/.exec(custRaw)?.[1] || null;
+      const umum = [dist, doNo, tgl, txt(g('Retail/Proyek')) || null, custCode, custRaw.replace(/\s*\([^()]+\)\s*$/, '') || null, txt(g('Cust TIRO Code')) || null] as PromoRow;
+      const catat = (jenis: string, nilai: number | null) => {
+        stats.rowsUsed++;
+        dists.add(dist); dos.add(`${dist}|${doNo}`);
+        if (!stats.dari || tgl < stats.dari) stats.dari = tgl;
+        if (!stats.sampai || tgl > stats.sampai) stats.sampai = tgl;
+        const j = jm.get(jenis) || { jenis, baris: 0, nilai: 0 }; j.baris++; if (jenis !== 'produk') j.nilai += nilai ?? 0; jm.set(jenis, j);
+        if (jenis === 'potongan' || jenis === 'voucher') {
+          const k = `${jenis}|${ket}`;
+          const p = pm.get(k) || { promo: ket || '(tanpa nama)', jenis, dos: new Set<string>(), nilai: 0 }; p.dos.add(doNo); p.nilai += nilai ?? 0; pm.set(k, p);
+        }
+      };
+      if (prod) {
+        induk = d.prods.find(p => `${p.name} (${p.code})` === prod || p.name === prod) || null;
+        const m = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(prod);
+        const code = m ? m[2].toUpperCase() : null, name = m ? m[1] : prod;
+        const qty = n('Product Qty') ?? n('Order Qty') ?? 0, nilai = qty * (n('Product Price') ?? 0);
+        stats.nilaiProduk += nilai;
+        rows.push([...umum, code, name, n('Row Number'), 'produk', tipe || null, ket || null, qty, n('Product Price'), n('Diskon'), nilai, n('Promo Amount'), n('Net Amount')]);
+        catat('produk', nilai);
+        continue;
+      }
+      const voucher = tipe === 'CBV';
+      const jenis = voucher ? (/^VO\d+/i.test(ket) ? 'pakai_voucher' : 'voucher') : 'potongan';
+      const qd = n('Qty Diskon') || null, diskon = n('Diskon') ?? 0;
+      const total = voucher ? (n('Diskon') ?? 0) : (n('Total Diskon') || diskon * (qd ?? 0) || 0);
+      // bagian promo per produk: satu produk -> semua; lebih -> lihat milikPromo
+      for (const { p, porsi } of milikPromo(d.prods, induk, { voucher, ket, qd, diskon, total })) {
+        const nilai = total * porsi;
+        rows.push([...umum, p?.code ?? null, p?.name ?? null, n('Row Number'), jenis, tipe || null, ket || null,
+          voucher ? (p?.qty ?? null) : (qd != null ? qd * porsi : (p?.qty ?? null)), null, diskon, nilai, null, null]);
+        catat(jenis, nilai);
+      }
     }
   }
   stats.dist = [...dists].sort();
@@ -91,6 +111,31 @@ export function parsePromoSheet(aoa: unknown[][]): PromoParseResult {
   stats.jenis = [...jm.values()];
   stats.promo = [...pm.values()].map(p => ({ promo: p.promo, jenis: p.jenis, doN: p.dos.size, nilai: p.nilai })).sort((a, b) => b.nilai - a.nilai);
   return { ok: true, rows, stats };
+}
+
+/**
+ * Promo J078 milik produk yang mana, untuk DO yang berisi lebih dari satu produk (jarang: ~0,1% DO semen, kebanyakan BKP:
+ * semen + barang bangunan lain). Urutan pencocokan, berhenti di yang pertama pasti:
+ *   1. DO satu produk: produk itu.
+ *   2. Potongan per zak: Qty Diskon sama dengan qty tepat satu produk, atau Diskon x qty produk = Total Diskon.
+ *   3. Nama program berkode TR... / RJ...: produk Tiga Roda (CMT) / Rajawali (RJW) satu-satunya di DO itu.
+ *   4. Selain itu: dibagi ke semua produk menurut nilai produk (qty x harga), supaya total promo DO tidak hilang / dobel.
+ */
+function milikPromo(prods: { code: string | null; name: string | null; qty: number; harga: number }[], induk: (typeof prods)[number] | null,
+  x: { voucher: boolean; ket: string; qd: number | null; diskon: number; total: number }): { p: (typeof prods)[number] | null; porsi: number }[] {
+  if (prods.length <= 1) return [{ p: prods[0] ?? induk, porsi: 1 }];
+  const satu = (ps: typeof prods) => (ps.length === 1 ? [{ p: ps[0], porsi: 1 }] : null);
+  if (!x.voucher) {
+    const r = (x.qd != null && satu(prods.filter(p => Math.abs(p.qty - x.qd!) < 0.001)))
+      || (x.diskon > 0 && satu(prods.filter(p => Math.abs(p.qty * x.diskon - x.total) < 1)));
+    if (r) return r;
+  }
+  const k = x.ket.toUpperCase();
+  const merek = /\bTR[A-Z0-9]*-/.test(k) || /TIGA RODA/.test(k) ? 'CMT' : /\bRJ[A-Z0-9]*-/.test(k) || /RAJAWALI/.test(k) ? 'RJW' : /SEMEN PUTIH|\bCWC\b|WHITE/.test(k) ? 'CWC' : null;
+  if (merek) { const r = satu(prods.filter(p => (p.code || '').startsWith(merek))); if (r) return r; }
+  const nilai = prods.map(p => Math.max(0, p.qty * p.harga)), tot = nilai.reduce((a, b) => a + b, 0);
+  if (tot <= 0) return prods.map(p => ({ p, porsi: 1 / prods.length }));
+  return prods.map((p, i) => ({ p, porsi: nilai[i] / tot })).filter(z => z.porsi > 0);
 }
 
 export function gabungPromo(list: PromoParseResult[]): PromoParseResult {
