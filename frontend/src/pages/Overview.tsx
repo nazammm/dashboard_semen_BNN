@@ -155,32 +155,12 @@ function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
     })).filter(r => (r.si && (r.si.target || r.si.cur)) || (r.so && (r.so.target || r.so.cur)) || (r.os && r.os.ton > 0));
   }, [si, so, out, perSi.kind, perSo.kind]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* ---------- stok cukup berapa hari: stok daerah / rata-rata sell out harian bulan penuh terakhir ---------- */
-  const hariStok = useMemo(() => {
-    const m = new Map<string, number>();
-    if (!stock || !so) return m;
-    const bulan = so.cutDay < daysInMonth(so.Y, so.lastMonth) && so.lastMonth > 1 ? so.lastMonth - 1 : so.lastMonth;
-    const hari = bulan === so.lastMonth ? so.cutDay : daysInMonth(so.Y, bulan);
-    so.byRegion.forEach((b, n) => {
-      const d = SO_KE_DAERAH[n] || n, perHari = (b.cur[bulan] || 0) / Math.max(1, hari), st = stock.byDaerah.get(d);
-      if (st && perHari > 0) m.set(d, st.ton / perHari);
-    });
-    return m;
-  }, [stock, so]);
-  const totalHariStok = useMemo(() => {
-    if (!stock || !so) return null;
-    const bulan = so.cutDay < daysInMonth(so.Y, so.lastMonth) && so.lastMonth > 1 ? so.lastMonth - 1 : so.lastMonth;
-    const hari = bulan === so.lastMonth ? so.cutDay : daysInMonth(so.Y, bulan);
-    const perHari = (so.total.cur[bulan] || 0) / Math.max(1, hari);
-    return perHari > 0 ? stock.ton / perHari : null;
-  }, [stock, so]);
-
   /* ---------- barang di kapal ---------- */
   const laut = useMemo(() => {
     if (!kapal) return null;
     const today = todayWIB();
     const aktif = kapal.filter(r => r.tahap === 'd_berlayar' || r.tahap === 'e_bongkar');
-    const telat = kapal.filter(r => r.tahap === 'd_berlayar' && r.perkiraan_tiba && String(r.perkiraan_tiba).slice(0, 10) < today);
+    const telat = kapal.filter(r => r.tahap === 'd_berlayar' && r.est_tiba && String(r.est_tiba).slice(0, 10) < today);
     const bongkarLama = kapal.filter(r => r.tahap === 'e_bongkar' && r.tiba && (Date.parse(today) - Date.parse(String(r.tiba).slice(0, 10))) / 864e5 > 7);
     const ton = aktif.reduce((a, r) => a + Number(r.ton_os || 0), 0);
     return { kapal: aktif.length, ton, adaTon: kapal.some(r => r.ton != null), telat, bongkarLama };
@@ -205,10 +185,10 @@ function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
 
       <div className={cx('grid gap-4 max-[640px]:grid-cols-1', stock ? 'grid-cols-5 max-[1500px]:grid-cols-3 max-[980px]:grid-cols-2' : 'grid-cols-4 max-[1240px]:grid-cols-2')}>
         <Panel title="Sell in" period={siLabel} ikon="sellin" warna="#0181D5" ke="sell-in-bnn">
-          {siTot ? <Capai r={siTot} P={si!.P} proyeksi={kind === 'bulan' && partial(si) ? siTot.cur / si!.cutDay * daysInMonth(si!.Y, si!.lastMonth) : null} /> : <Kosong />}
+          {siTot ? <Capai r={siTot} P={si!.P} /> : <Kosong />}
         </Panel>
         <Panel title="Sell out" period={soLabel} ikon="sellout" warna="#1E3A5C" ke="sell-out-bnn">
-          {soTot ? <Capai r={soTot} P={so!.P} proyeksi={kind === 'bulan' && partial(so) ? soTot.cur / so!.cutDay * daysInMonth(so!.Y, so!.lastMonth) : null} /> : <Kosong />}
+          {soTot ? <Capai r={soTot} P={so!.P} /> : <Kosong />}
         </Panel>
         <Panel title="Toko aktif" ikon="toko" warna="#C8035F" ke="sell-out-bnn" period={ta ? `${MONTHS_ID[ta.m]} ${so!.Y}${ta.day < daysInMonth(so!.Y, ta.m) ? `, s.d. tgl ${ta.day}` : ''}` : ''}>
           {ta ? (
@@ -247,7 +227,6 @@ function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
                 <span className={cx('font-medium', stock.ton - stock.tonPrev > 0 ? 'text-green' : stock.ton - stock.tonPrev < 0 ? 'text-red' : '')}>{fmtSelisih(stock.ton - stock.tonPrev)} ton</span> vs {fmtDate(stock.prev!)}
               </div>
             )}
-            {totalHariStok != null && <div className="ov-sub" title="Stok dibagi rata-rata sell out harian bulan penuh terakhir"><span className="text-soft">Cukup untuk</span><span className={cx('font-medium', totalHariStok < 7 ? 'text-red' : '')}>±{fmt(totalHariStok, 0)} hari jual</span></div>}
             {laut && laut.kapal > 0 && <div className="ov-sub"><span className="text-soft">Di kapal / bongkar</span><span className="font-medium">{laut.adaTon ? `${fmtTon(laut.ton)} ton · ` : ''}{fmt(laut.kapal)} kapal</span></div>}
             <Porsi items={JENIS_STOK.map(([j, l], i) => ({ label: l, nilai: stock.jenis[j] || 0, warna: ['#2E7D4F', '#7FB894', '#B9C1CC'][i] }))} />
           </Panel>
@@ -264,13 +243,12 @@ function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
                   <th colSpan={4} className="!text-center otb-sep">Sell in (ton){siLabel ? ` · ${siLabel}` : ''}</th>
                   <th colSpan={4} className="!text-center otb-sep">Sell out (ton){soLabel ? ` · ${soLabel}` : ''}</th>
                   <th colSpan={2} className="!text-center otb-sep">Outstanding DO (ton)</th>
-                  {stock && <th colSpan={2} className="!text-center otb-sep">Stok gudang</th>}
+                  {stock && <th rowSpan={2} className="num otb-sep align-bottom">Stok gudang (ton)</th>}
                 </tr>
                 <tr>
                   <th className="num otb-sep">Target</th><th className="num">Realisasi</th><th className="num">Capaian</th><th className="num">vs {si?.P ?? so?.P ?? ''}</th>
                   <th className="num otb-sep">Target</th><th className="num">Realisasi</th><th className="num">Capaian</th><th className="num">vs {so?.P ?? si?.P ?? ''}</th>
                   <th className="num otb-sep">Belum terkirim</th><th className="num">Lewat estimasi</th>
-                  {stock && <><th className="num otb-sep">Ton</th><th className="num" title="Stok dibagi rata-rata sell out harian bulan penuh terakhir">Cukup (hari)</th></>}
                 </tr>
               </thead>
               <tbody>
@@ -281,7 +259,7 @@ function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
                     <SelRingkas r={d.so} />
                     <td className="num font-mono otb-sep">{d.os && d.os.ton > 0 ? fmtTon(d.os.ton) : '–'}</td>
                     <td className={cx('num font-mono', d.os && d.os.lewat > 0 && 'text-red')}>{d.os && d.os.lewat > 0 ? fmtTon(d.os.lewat) : '–'}</td>
-                    {stock && <StokSel ton={stock.byDaerah.get(d.nama)?.ton} hari={hariStok.get(d.nama)} />}
+                    {stock && <StokSel ton={stock.byDaerah.get(d.nama)?.ton} />}
                   </tr>
                 ))}
               </tbody>
@@ -293,7 +271,7 @@ function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
                     <SelRingkas r={soTot} />
                     <td className="num font-mono otb-sep">{out ? fmtTon(out.all.ton) : '–'}</td>
                     <td className={cx('num font-mono', out && out.all.lewat > 0 && 'text-red')}>{out && out.all.lewat > 0 ? fmtTon(out.all.lewat) : '–'}</td>
-                    {stock && <StokSel ton={stock.ton} hari={totalHariStok ?? undefined} />}
+                    {stock && <StokSel ton={stock.ton} />}
                   </tr>
                 </tfoot>
               )}
@@ -309,14 +287,9 @@ function Body({ sellIn, sellOut, outstanding, stock, kapal, status, sources }: {
   );
 }
 
-/** Stok daerah dan perkiraan cukup berapa hari jual. */
-function StokSel({ ton, hari }: { ton?: number; hari?: number }) {
-  return (
-    <>
-      <td className="num font-mono otb-sep">{ton ? fmtTon(ton) : '–'}</td>
-      <td className={cx('num font-mono', hari != null && hari < 7 && 'text-red font-semibold')}>{hari != null ? fmt(hari, 0) : '–'}</td>
-    </>
-  );
+/** Stok daerah. */
+function StokSel({ ton }: { ton?: number }) {
+  return <td className="num font-mono otb-sep">{ton ? fmtTon(ton) : '–'}</td>;
 }
 
 /** Empat sel: target, realisasi, capaian (dengan tanda bila di bawah laju), pertumbuhan. */
@@ -419,10 +392,9 @@ function Porsi({ items }: { items: { label: string; nilai: number; warna: string
 }
 const Kosong = () => <p className="text-faint text-[13px]">Data belum tersedia.</p>;
 
-/** Target dulu, lalu realisasi + capaian, pertumbuhan vs tahun lalu tanggal sama, dan proyeksi akhir bulan bila bulan belum penuh. */
-function Capai({ r, P, proyeksi }: { r: { target: number; cur: number; prev: number; hasTarget: boolean }; P: number; proyeksi?: number | null }) {
+/** Target dulu, lalu realisasi + capaian, pertumbuhan vs tahun lalu tanggal sama,  */
+function Capai({ r, P }: { r: { target: number; cur: number; prev: number; hasTarget: boolean }; P: number }) {
   const g = growthPct(r.cur, r.prev);
-  const pp = proyeksi != null && r.hasTarget ? proyeksi / r.target * 100 : null;
   return (
     <>
       <div className="kpi-value">{fmtTon(r.cur)}<span className="unit">ton</span></div>
@@ -431,12 +403,6 @@ function Capai({ r, P, proyeksi }: { r: { target: number; cur: number; prev: num
         <span className="text-soft">vs {P} tanggal sama</span>
         <Naik g={g} />
       </div>
-      {proyeksi != null && (
-        <div className="ov-sub" title="Realisasi sampai tanggal data dibagi jumlah hari berjalan, dikali jumlah hari sebulan">
-          <span className="text-soft">Proyeksi akhir bulan</span>
-          <span className="whitespace-nowrap">{fmtTon(proyeksi)} ton{pp != null && <span className={cx('ml-1.5 font-medium', pp >= 100 ? 'text-green' : pp >= 80 ? 'text-amber' : 'text-red')}>{fmt(pp, 0)}%</span>}</span>
-        </div>
-      )}
     </>
   );
 }

@@ -302,7 +302,7 @@ export default function RekapVendor() {
                 <caption className="sr-only">Rekap kapal</caption>
                 <thead><tr>
                   <th>Kapal</th><th>Muatan</th><th>Rute</th><th>Distributor</th><th className="num">Pelayaran</th><th className="num">Ton rata-rata</th>
-                  <th className="num">Lama layar</th><th className="num">Lama bongkar</th><th className="num" title="Hari tiba dibanding perkiraan tiba">Telat rata-rata</th><th className="num">Terakhir berangkat</th>
+                  <th className="num">Lama layar</th><th className="num">Lama bongkar</th><th className="num" title="Hari tiba dibanding rencana tiba di jadwal">Telat rata-rata</th><th className="num">Terakhir berangkat</th>
                 </tr></thead>
                 <tbody>
                   {kapal.map(k => (

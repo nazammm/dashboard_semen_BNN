@@ -366,10 +366,6 @@ function CekTarif({ t, cekDist, cekZona, doSelisih, adaDo, nama }: {
     <th className="num" title="Toko membayar ongkir lebih dari tarif (lebih dari Rp1/zak); di bawahnya rata-rata selisih per zak">Lebih mahal</th>
     <th className="num" title="Toko membayar ongkir kurang dari tarif">Lebih murah</th>
     <th className="num" title="Jumlah selisih rupiah (lebih mahal + lebih murah). Plus = toko membayar lebih dari tarif">Selisih bersih (Rp)</th>
-    <th className="num" title="Selisih per zak dicek yang berasal dari Delivery Price vs Transport">dari Transport /zak</th>
-    <th className="num" title="Delivery Discount vs Subsidi">dari Subsidi /zak</th>
-    <th className="num" title="Handling Cost vs Handling + Handling Disc">dari Handling /zak</th>
-    <th className="num" title="Delivery Add (tidak ada di tarif)">dari Add /zak</th>
     <th className="num" title="Zak franco yang ada rincian ongkir di DO tapi tarif ERP di tanggal DO itu tidak ketemu (zona / gudang / tanggal berlaku)">Tanpa tarif</th>
     <th className="num" title="Zak franco yang kolom pengiriman di DO-nya kosong dan ongkirnya juga tidak bisa dibaca dari Product Price − Loco (bukan sama dengan tarif, bukan 0)">Tanpa rincian</th>
   </>;
@@ -378,11 +374,7 @@ function CekTarif({ t, cekDist, cekZona, doSelisih, adaDo, nama }: {
     <td className="num font-mono">{pct(a.zakSesuai, a.zakCek)}</td>
     <td className="num font-mono">{a.zakMahal > 0 ? <>{pct(a.zakMahal, a.zakCek)} <span className="text-[11px]"><Sel v={a.selMahal / a.zakMahal} /></span></> : '–'}</td>
     <td className="num font-mono">{a.zakMurah > 0 ? <>{pct(a.zakMurah, a.zakCek)} <span className="text-[11px]"><Sel v={a.selMurah / a.zakMurah} /></span></> : '–'}</td>
-    <td className="num font-mono"><Sel v={a.zakCek > 0 ? a.sel : null} /></td>
-    <td className="num font-mono text-soft"><Sel v={bagi(a.selTr, a.zakCek)} /></td>
-    <td className="num font-mono text-soft"><Sel v={bagi(a.selSub, a.zakCek)} /></td>
-    <td className="num font-mono text-soft"><Sel v={bagi(a.selHand, a.zakCek)} /></td>
-    <td className="num font-mono text-soft"><Sel v={bagi(a.selAdd, a.zakCek)} /></td>
+    <td className="num font-mono" title={a.zakCek > 0 ? `Per zak dicek: dari Transport ${fmt(bagi(a.selTr, a.zakCek) ?? 0)}, Subsidi ${fmt(bagi(a.selSub, a.zakCek) ?? 0)}, Handling ${fmt(bagi(a.selHand, a.zakCek) ?? 0)}, Add ${fmt(bagi(a.selAdd, a.zakCek) ?? 0)}` : undefined}><Sel v={a.zakCek > 0 ? a.sel : null} /></td>
     <td className={cx('num font-mono', a.zakTanpaTarif > 0 ? 'text-amber' : 'text-soft')}>{a.zakTanpaTarif > 0 ? fmt(a.zakTanpaTarif) : '–'}</td>
     <td className={cx('num font-mono', a.zakTanpaRinci > 0 ? 'text-amber' : 'text-soft')}>{a.zakTanpaRinci > 0 ? fmt(a.zakTanpaRinci) : '–'}</td>
   </>;
@@ -402,14 +394,14 @@ function CekTarif({ t, cekDist, cekZona, doSelisih, adaDo, nama }: {
         </div>
 
         <h3 className="section-title mt-6 !text-[15px]">Per distributor</h3>
-        <TableWrap><table className="tbl-dense !min-w-[1150px]">
+        <TableWrap><table className="tbl-dense">
           <thead><tr><th>Distributor</th>{kepala}</tr></thead>
           <tbody>{cekDist.map(a => <tr key={a.d}><td>{nama(a.d)}</td>{kolom(a)}</tr>)}</tbody>
         </table></TableWrap>
 
         {cekZona.length > 0 && <>
           <h3 className="section-title mt-6 !text-[15px]">Zona yang ongkirnya beda dari tarif <span className="n">urut selisih terbesar · {fmt(cekZona.length)} zona</span></h3>
-          <TableWrap><table className="tbl-dense !min-w-[1300px]">
+          <TableWrap><table className="tbl-dense">
             <thead><tr><th>Distributor</th><th>Zona</th><th>Tipe kirim</th>{kepala}</tr></thead>
             <tbody>{cekZona.slice(0, zonaN).map(a => (
               <tr key={`${a.d}|${a.zona}|${a.tipe}`}><td className="text-[12px]">{nama(a.d)}</td><td className="text-[12px]">{judul(a.zona) || '–'}</td>
@@ -421,12 +413,11 @@ function CekTarif({ t, cekDist, cekZona, doSelisih, adaDo, nama }: {
 
         <h3 className="section-title mt-6 !text-[15px]">DO yang ongkirnya beda dari tarif <span className="n">{adaDo ? `urut selisih rupiah terbesar · ${fmt(doSelisih.length)} DO + produk` : 'jalankan ulang 51_ongkosan_test.sql'}</span></h3>
         {adaDo && (!doSelisih.length ? <EmptyBox>Semua DO yang dicek sesuai tarif.</EmptyBox> :
-          <TableWrap><table className="tbl-dense !min-w-[1500px]">
+          <TableWrap><table className="tbl-dense">
             <thead>
-              <tr><th colSpan={7}></th><th colSpan={5} className="text-center">Di DO J073 (per zak)</th><th colSpan={5} className="text-center">Tarif ERP (per zak)</th><th colSpan={2}></th></tr>
               <tr><th>Distributor</th><th>No DO</th><th>Tanggal</th><th>Produk</th><th>Zona</th><th>Tipe</th><th className="num">Zak</th>
-                <th className="num">Delivery Price</th><th className="num">Discount</th><th className="num">Add</th><th className="num">Handling</th><th className="num">Total</th>
-                <th className="num">Transport</th><th className="num">Subsidi</th><th className="num" title="Handling + Handling Disc">Handling</th><th className="num">Total</th>
+                <th className="num" title="Delivery Price − Discount + Add + Handling di DO J073 (arahkan kursor untuk rinciannya)">Ongkir DO /zak</th>
+                <th className="num" title="Transport + Subsidi + Handling di tarif ERP (arahkan kursor untuk rinciannya)">Tarif /zak</th>
                 <th title="Tarif yang dipakai mulai berlaku tanggal ini">Berlaku dari</th>
                 <th className="num">Selisih /zak</th><th className="num">Selisih (Rp)</th></tr>
             </thead>
@@ -435,11 +426,8 @@ function CekTarif({ t, cekDist, cekZona, doSelisih, adaDo, nama }: {
                 <td className="text-[12px]">{nama(d)}</td><td className="font-mono text-[12px]">{String(r.do_no)}</td><td className="text-[12px]">{tgl(r.do_date)}</td>
                 <td className="text-[12px]">{String(r.product_code)}</td><td className="text-[12px]">{judul(r.zona) || '–'}</td><td className="text-[12px]">{judul(r.tipe)}</td>
                 <td className="num font-mono">{fmt(n(r.zak))}</td>
-                <td className="num font-mono">{fmt(n(r.do_transport))}</td><td className="num font-mono">{fmt(n(r.do_diskon))}</td>
-                <td className="num font-mono">{fmt(n(r.do_tambah))}</td><td className="num font-mono">{fmt(n(r.do_handling))}</td>
-                <td className="num font-mono font-semibold">{fmt(n(r.do_ongkir))}</td>
-                <td className="num font-mono text-soft">{fmt(n(r.t_transport))}</td><td className="num font-mono text-soft">{fmt(n(r.t_subsidi))}</td>
-                <td className="num font-mono text-soft">{fmt(n(r.t_handling) + n(r.t_subsidi2))}</td><td className="num font-mono font-semibold">{fmt(n(r.t_ongkir))}</td>
+                <td className="num font-mono font-semibold" title={`Delivery Price ${fmt(n(r.do_transport))} · Discount ${fmt(n(r.do_diskon))} · Add ${fmt(n(r.do_tambah))} · Handling ${fmt(n(r.do_handling))}`}>{fmt(n(r.do_ongkir))}</td>
+                <td className="num font-mono font-semibold text-soft" title={`Transport ${fmt(n(r.t_transport))} · Subsidi ${fmt(n(r.t_subsidi))} · Handling ${fmt(n(r.t_handling) + n(r.t_subsidi2))}`}>{fmt(n(r.t_ongkir))}</td>
                 <td className="text-[12px] text-soft">{tgl(r.tarif_berlaku_dari)}</td>
                 <td className="num font-mono"><Sel v={n(r.selisih_per_zak)} /></td><td className="num font-mono"><Sel v={n(r.selisih_x)} /></td>
               </tr>

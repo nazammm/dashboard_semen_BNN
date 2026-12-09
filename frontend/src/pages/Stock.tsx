@@ -281,7 +281,7 @@ export function KapalBagian({ region = 'all', cocok, scope }: { region?: string;
     return {
       kapal, jadwal, perluUpdate, today, isi,
       tonLaut: jumlah(laut, 'ton_kapal'), kapalLaut: laut.length,
-      telat: laut.filter((r: Row) => r.perkiraan_tiba && String(r.perkiraan_tiba).slice(0, 10) < today).length,
+      telat: laut.filter((r: Row) => r.est_tiba && String(r.est_tiba).slice(0, 10) < today).length,
       tonBongkar: jumlah(bongkar, 'ton_kapal'), kapalBongkar: bongkar.length, sudahBongkar: jumlah(bongkar, 'ton_bongkar'),
       tonMuat: jumlah(muat, 'ton_muat'), kapalMuat: muat.length,
       poBelum: jumlah(pilih, 'ton_po_os'), jadwalBelum: pilih.filter((r: Row) => n(r.ton_po_os) > 0.5).length,
@@ -305,7 +305,7 @@ export function KapalBagian({ region = 'all', cocok, scope }: { region?: string;
       {!v.adaBongkar && <p className="text-[12.5px] text-[#b42318] mb-2">Jalankan 65_kapal_bongkar.sql supaya angka kapal memakai muatan dan bongkaran voyage.</p>}
       <div className="grid-kpi">
         <Kpi title="Di laut" value={fmtTon(v.tonLaut)} unit="ton"
-          delta={kecil(<>{fmt(v.kapalLaut)} kapal berlayar{v.telat ? <span className="text-[#b42318]"> · {fmt(v.telat)} lewat perkiraan tiba</span> : ''}</>)} />
+          delta={kecil(<>{fmt(v.kapalLaut)} kapal berlayar{v.telat ? <span className="text-[#b42318]"> · {fmt(v.telat)} lewat rencana tiba</span> : ''}</>)} />
         <Kpi title="Tiba, belum dibongkar" value={fmtTon(v.tonBongkar)} unit="ton"
           delta={kecil(`${fmt(v.kapalBongkar)} kapal · ${fmtTon(v.sudahBongkar)} t sudah masuk gudang`)} />
         <Kpi title="Sedang muat" value={fmtTon(v.tonMuat)} unit="ton" delta={kecil(`${fmt(v.kapalMuat)} kapal di pelabuhan asal`)} />
@@ -320,7 +320,7 @@ export function KapalBagian({ region = 'all', cocok, scope }: { region?: string;
             <thead>
               <tr>
                 <th>Distributor</th><th>Kapal</th><th>Rute</th><th>Tahap</th><th className="min-w-[200px]" title="Dari PO ke pabrik di ERP (semua barang); angka ton hanya semen">Isi kapal</th>
-                <th className="num" title="Hitam = sudah terjadi. Abu-abu = rencana / perkiraan.">Berangkat</th><th className="num" title="Hitam = sudah terjadi. Abu-abu = rencana / perkiraan.">Tiba</th>
+                <th className="num" title="Hitam = sudah terjadi. Abu-abu = rencana di ERP.">Berangkat</th><th className="num" title="Hitam = sudah terjadi. Abu-abu = rencana di ERP.">Tiba</th>
                 <th className="num" title="Semen yang dimuat ke kapal ini (Voyage Detail)">Muatan semen</th>
                 <th className="min-w-[170px]" title="Semen yang sudah dibongkar ke gudang tujuan (mutasi di Voyage Detail)">Masuk gudang</th>
               </tr>
@@ -328,7 +328,7 @@ export function KapalBagian({ region = 'all', cocok, scope }: { region?: string;
             <tbody>
               {tampil.map((r: Row) => {
                 const t = TAHAP[String(r.tahap)] || { label: String(r.tahap), cls: '' };
-                const telat = r.tahap === 'd_berlayar' && r.perkiraan_tiba && String(r.perkiraan_tiba).slice(0, 10) < v.today;
+                const telat = r.tahap === 'd_berlayar' && r.est_tiba && String(r.est_tiba).slice(0, 10) < v.today;
                 return (
                   <tr key={`${r.dist_code}|${r.voyage_code}`} className={cx(r.tahap === 'f_selesai' && 'text-soft')}>
                     <td>{nama(r.dist_code)}</td>
@@ -337,7 +337,7 @@ export function KapalBagian({ region = 'all', cocok, scope }: { region?: string;
                     <td className={cx('text-[12.5px]', t.cls)}>{t.label}</td>
                     <td className="text-[12px]"><IsiKapal isi={v.isi.get(`${r.dist_code}|${r.schedule_code}`)} muatan={r.muatan} /></td>
                     <td className="num"><TglKapal aktual={r.berangkat} rencana={r.est_berangkat} kataRencana="rencana" today={v.today} /></td>
-                    <td className="num"><TglKapal aktual={r.tiba} rencana={r.est_tiba || r.perkiraan_tiba} kataRencana={r.berangkat ? 'perkiraan' : 'rencana'} today={v.today} telat={telat} /></td>
+                    <td className="num"><TglKapal aktual={r.tiba} rencana={r.est_tiba} kataRencana="rencana" today={v.today} telat={telat} /></td>
                     <td className="num font-mono">
                       {r.ton_muat != null ? fmtTon(Number(r.ton_muat)) : r.ton != null ? <span className="text-faint" title="Muatan belum terbaca dari Voyage Detail: PO jadwal ini">{fmtTon(Number(r.ton))}</span> : '–'}
                       {Number(r.ton_po_os) > 0.5 && <div className="text-[10.5px] text-[#9a6b00] font-sans" title="PO jadwal ini yang belum masuk pelabuhan muat, tidak ikut kapal ini">sisa PO {fmtTon(Number(r.ton_po_os))} t belum di pelabuhan</div>}

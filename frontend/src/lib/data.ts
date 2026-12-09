@@ -119,6 +119,8 @@ export const DataSource = {
   osDoPemesan: () => getData('po:pemesan', () => apiGetAll('v_os_do_pemesan', '?select=*')),
   promoJ073Bulanan: () => getData('promo:j073:bulan', () => apiGetAll('v_promo_j073_bulanan', '?select=*&order=periode.asc')),
   promoProduk: () => getData('promo:produk', () => apiGetAll('v_promo_produk', '?select=*&order=periode.asc')),
+  /** Promo per toko x produk dari J078 (66_promo_toko.sql): dasar klaim promo ITP dan promo distributor. */
+  promoToko: () => getData('promo:toko', () => apiGetAll('v_promo_toko', '?select=*&order=periode.asc')),
   outstandingInfo: () => getData<Row | null>('po:info', async () => (await apiGet<Row[]>('v_outstanding_do_info?select=*'))[0] || null),
   poBulanan: () => getData('po:bulanan', () => apiGetAll('v_sellin_po_bulanan', '?select=*&order=tahun.asc,bulan.asc,region.asc,distributor.asc,semen.asc')),
   /** Stock semen: info tanggal, ringkasan harian (tanggal x region x jenis), dan isi per daerah untuk tanggal tertentu. */

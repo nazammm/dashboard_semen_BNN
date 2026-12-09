@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom';
+import type { Row } from '../lib/types';
 import { DataSource } from '../lib/data';
 import { useAsync, useDocTitle } from '../lib/hooks';
 import { COLORS, MONTHS_ID, chartSRSummary, fmt, fmtCompact, fmtIDR, relDate } from '../lib/format';
@@ -40,7 +41,10 @@ function TokoBody({ code, back }: { code: string; back: React.ReactNode }) {
   }, [code]);
   if (error) return <ErrorBox error={error} />;
   if (!data) return <PageSkeleton />;
-  const { info, monthly, recentTx, year: YEAR } = data;
+  const { monthly, recentTx, year: YEAR } = data;
+  // toko dari J073 yang belum masuk master toko per distributor: tetap tampil dari transaksinya
+  const info = data.info || (recentTx.length || monthly.length
+    ? { cust_code: code, cust_name: recentTx[0]?.customer_name ?? recentTx[0]?.cust_name ?? code, latitude: null, longitude: null } as Row : null);
 
   if (!info) {
     return (
