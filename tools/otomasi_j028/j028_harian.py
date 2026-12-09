@@ -94,7 +94,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, Page, TimeoutError as PWTimeout, sync_playwright
 
-VERSI = "2026.12.09.2"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
+VERSI = "2026.12.09.3"               # tampil di awal log dan di aplikasi, untuk memastikan exe yang dipakai sudah terbaru
 ERP = os.environ.get("ERP_URL", "https://www.bangunsukses.com").rstrip("/")   # ERP_URL hanya untuk uji
 MATRIX = "01"                    # pilihan di #ContentPlaceHolder1_ddMatrix, sama dengan rekaman
 FORMAT_TANGGAL_ERP = "%d %b %Y"  # PERLU DICEK (1): format isi kolom tanggal ERP, mis. "01 Nov 2026"
@@ -1311,14 +1311,19 @@ JS_INQUIRY = r"""async (arg) => {
           const baris = [vy, dist.split(' - ')[0].trim(), (r[1] || []).join(' '), r[2][0] || '', r[2][1] || '', r[3][0] || '', r[3][1] || '',
                       r[4][0] || '', tgl(r[4][1]), tgl((r[5] || [])[0]), tgl((r[7] || [])[0]), tgl((r[8] || [])[0]), tgl((r[10] || [])[0]),
                       tgl((r[11] || [])[0]), tgl((r[12] || [])[0])];
-          // muatan voyage (semen / bukan): dari halaman Voyage Detail, hanya untuk voyage yang belum dikenal atau belum tiba
+          // muatan voyage (semen / bukan) dan bongkaran ke gudang tujuan (tabel mutasi): dari halaman Voyage Detail.
+          // Detail dibuka ulang sampai bongkaran selesai; voyage yang sudah selesai dipakai dari catatan (kapal_produk.json).
           const cid = (r[r.length - 1] || [])[0];
           const kenal = (arg.kenal || {})[vy.trim().toUpperCase()];
-          if (kenal && kenal.length > 2 && baris[11]) { baris.push(kenal[0], kenal[1], kenal[2]); }
+          if (kenal && kenal.length > 8 && kenal[8] === '1') { baris.push(...kenal.slice(0, 9)); }
           else if (cid) {
             try {
               const det = await buka(`${url}?cmd=edit&cid=${cid}`);
               const head = (t) => (t.rows[0]?.textContent || '').replace(/\s+/g, ' ');
+              const semen = (x) => !/MORTAR|GRC|BOARD|PANEL|BATA/i.test(x) && /\b(PCC|OPC|PPC|SEMEN|CEMENT|RAJAWALI|TIGA ?RODA)\b|\bWC ?[@\d]|\((CMT|RJW|CWC)\d/i.test(x);
+              const kgZak = (nm) => { const m = /(\d{2})\s*KG/i.exec(nm); return m ? Number(m[1]) : 0; };
+              // semen yang dihitung: zak 40 / 50 kg (Tiga Roda, Rajawali, semen putih); big bag, curah, OPC/PPC tidak
+              const resmi = (nm) => semen(nm) && kgZak(nm) > 0 && !/BIG ?BAG|CURAH|\bOPC\b|\bPPC\b/i.test(nm);
               let produk = [], ton = 0;
               const tp = [...det.querySelectorAll('table')].find(t => !t.querySelector('table') && /Product Name/i.test(head(t)) && /Forwarding|PBM/i.test(head(t)));
               if (tp) {
@@ -1328,20 +1333,37 @@ JS_INQUIRY = r"""async (arg) => {
                   const nm = (x.cells[i]?.textContent || '').replace(/\s+/g, ' ').trim();
                   if (!nm || /Total/i.test(nm)) continue;
                   produk.push(nm);
-                  // ton muatan = zak x berat per zak dari nama produk (PCC@50KG, RAJAWALI PCC 40 KG)
-                  const kg = /(\d{2})\s*KG/i.exec(nm), q = Number(angka(iq >= 0 ? x.cells[iq]?.textContent : ''));
-                  if (kg && q > 0) ton += q * Number(kg[1]) / 1000;
+                  // ton muatan semen = zak x berat per zak dari nama produk (PCC@50KG, RAJAWALI PCC 40 KG)
+                  const q = Number(angka(iq >= 0 ? x.cells[iq]?.textContent : ''));
+                  if (resmi(nm) && q > 0) ton += q * kgZak(nm) / 1000;
                 }
               }
-              if (!produk.length) {   // cadangan: tabel mutasi (kolom Product, ada kodenya)
-                const tm = [...det.querySelectorAll('table')].find(t => !t.querySelector('table') && /Product/i.test(head(t)) && /Warehouse/i.test(head(t)));
-                if (tm) produk = [...tm.rows].slice(1).map(x => (x.cells[0]?.textContent || '').replace(/\s+/g, ' ').trim()).filter(x => x && !/^TOTAL/i.test(x));
+              // mutasi = semen dibongkar dari kapal ke gudang tujuan (per truk): SJ Full, Bagus, tanggal mutasi
+              const tm = [...det.querySelectorAll('table')].find(t => !t.querySelector('table') && /Mutasi/i.test(head(t)) && /Warehouse/i.test(head(t)));
+              let bongkar = 0, rusak = 0, awal = '', akhir = '', truk = 0;
+              if (tm) {
+                const sel = [...tm.rows[0].cells].map(c => c.textContent.replace(/\s+/g, ' '));
+                const iFull = sel.findIndex(c => /SJ Full/i.test(c)), iBagus = sel.findIndex(c => /Bagus/i.test(c)), iMut = sel.findIndex(c => /Mutasi/i.test(c));
+                for (const x of [...tm.rows].slice(1)) {
+                  const nm = (x.cells[0]?.textContent || '').replace(/\s+/g, ' ').trim();
+                  if (!nm || /^TOTAL/i.test(nm)) continue;
+                  if (!produk.length) produk.push(nm.replace(/\s*\([A-Z]{2,4}\d+\)\s*$/, ''));
+                  if (!resmi(nm)) continue;
+                  const full = Number(angka(x.cells[iFull]?.textContent)), bagus = Number(angka(x.cells[iBagus]?.textContent));
+                  bongkar += full * kgZak(nm) / 1000; rusak += Math.max(0, full - bagus) * kgZak(nm) / 1000; truk++;
+                  const t = tgl((/\d{1,2} \w{3} \d{4}/.exec(x.cells[iMut]?.textContent || '') || [''])[0]);
+                  if (t && (!awal || t < awal)) awal = t;
+                  if (t && t > akhir) akhir = t;
+                }
               }
               produk = [...new Set(produk)];
-              const semen = (x) => !/MORTAR|GRC|BOARD|PANEL|BATA/i.test(x) && /\b(PCC|OPC|PPC|SEMEN|CEMENT|RAJAWALI|TIGA ?RODA)\b|\bWC ?[@\d]|\((CMT|RJW|CWC)\d/i.test(x);
-              baris.push(produk.join('; '), produk.length ? (produk.some(semen) ? '1' : '0') : '', ton ? String(Math.round(ton * 1000) / 1000) : '');
-            } catch (e) { baris.push('', '', ''); }
-          } else baris.push('', '', '');
+              const bulat = (v) => (v ? String(Math.round(v * 1000) / 1000) : '');
+              // selesai: closing bongkaran tercatat, atau semua muatan semen sudah dibongkar ke gudang
+              const tutup = baris[12] || (ton > 0 && bongkar >= ton * 0.99) ? '1' : '0';
+              baris.push(produk.join('; '), produk.length ? (produk.some(resmi) ? '1' : '0') : '', bulat(ton),
+                         bulat(bongkar), bulat(rusak), awal, akhir, truk ? String(truk) : '', tutup);
+            } catch (e) { baris.push('', '', '', '', '', '', '', '', ''); }
+          } else baris.push('', '', '', '', '', '', '', '', '');
           hasil.push(baris);
         }
         log.push(`voyage ${bln}: ${catatan.join(', ')}`);
@@ -1454,8 +1476,8 @@ def ambil_inquiry(pw, tampil: bool, hari: date, stok: bool, kapal: bool, kapal_b
             kenal = baca_kapal_produk()
             v = page.evaluate(JS_INQUIRY, {"jenis": "voyage", "bulan": [bulan_erp(b) for b in bulan_v], "kenal": kenal})
             for x in v["rows"]:
-                if len(x) > 17 and x[0] and x[15]:
-                    kenal[x[0].strip().upper()] = [x[15], x[16], x[17]]
+                if len(x) > 23 and x[0] and (x[15] or x[18]):
+                    kenal[x[0].strip().upper()] = x[15:24]
             simpan_kapal_produk(kenal)
             bukan = sum(1 for x in v["rows"] if len(x) > 16 and x[16] == "0")
             if bukan:

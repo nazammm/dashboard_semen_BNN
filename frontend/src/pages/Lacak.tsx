@@ -87,11 +87,12 @@ function susunRantai(rows: Row[]): Rantai[] {
       langkah: [
         { label: 'PO distributor', tanggal: po.map(r => tgl(r.tanggal)).sort()[0], selesai: po.length > 0, ket: po.length ? `${po.length} PO · ${fmtTon(ton)} ton` : undefined },
         { label: 'Terjadwal', tanggal: tgl(j?.tanggal), selesai: !!j, ket: j?.tgl2 ? `perkiraan tiba ${fmtDate(tgl(j.tgl2))}` : undefined },
+        // GRR kapal = semen diterima di pelabuhan muat (bukan gudang tujuan)
+        { label: 'Masuk pelabuhan muat', selesai: ton > 0 && grr >= ton - 0.05, ket: ton > 0 ? `${fmtTon(grr)} dari ${fmtTon(ton)} ton` : undefined },
         L('Muat', 'muat'), L('Berlayar', 'berlayar'), L('Tiba', 'tiba'), L('Selesai bongkar', 'bongkar'),
-        { label: 'Diterima gudang', selesai: ton > 0 && grr >= ton - 0.05, ket: ton > 0 ? `${fmtTon(grr)} dari ${fmtTon(ton)} ton` : undefined },
       ],
       baris: po,
-      kolom: [['tanggal', 'Tanggal PO'], ['dokumen', 'No. PO'], ['dist_code', 'Distributor'], ['ton', 'Ton'], ['ton2', 'Diterima (ton)'], ['ket', 'Keterangan']],
+      kolom: [['tanggal', 'Tanggal PO'], ['dokumen', 'No. PO'], ['dist_code', 'Distributor'], ['ton', 'Ton'], ['ton2', 'Masuk pelabuhan (ton)'], ['ket', 'Keterangan']],
     });
   });
   // c. ke toko: per DO
@@ -152,7 +153,7 @@ function KartuRantai({ r }: { r: Rantai }) {
         {r.persen != null && (
           <div className="text-right">
             <div className="text-[20px] font-semibold">{fmt(Math.min(100, r.persen), 0)}%</div>
-            <div className="text-[11.5px] text-faint">{r.jenis === 'Kapal' ? 'diterima gudang' : 'terkirim'}</div>
+            <div className="text-[11.5px] text-faint">{r.jenis === 'Kapal' ? 'masuk pelabuhan muat' : 'terkirim'}</div>
           </div>
         )}
       </div>
@@ -280,8 +281,8 @@ function TabRingkasan() {
         sub: `${hariGudang != null ? `cukup ±${fmt(hariGudang, 0)} hari jual · ` : ''}posisi ${stok[0] ? fmtDate(tgl(stok[0].tanggal)) : '–'}`,
         peringatan: hariGudang != null && hariGudang < 7 ? 'stok tipis' : undefined,
         rincian: ['STR', 'RJW', 'CWC'].map(j => ({ label: LABEL_SEMEN[j][0], ton: perJenis(j), warna: LABEL_SEMEN[j][1] })) },
-      kapal: { judul: 'Di kapal', ton: tonKapal, ke: 'logistik-kapal', sub: `${fmt(kapalJalan.length)} kapal muat, berlayar, bongkar · belum diterima gudang`,
-        catatan: sum(kapalJadwal, 'ton_os') > 0 ? `+ ${fmtTon(sum(kapalJadwal, 'ton_os'))} t di kapal terjadwal` : undefined,
+      kapal: { judul: 'Di kapal', ton: tonKapal, ke: 'logistik-kapal', sub: `${fmt(kapalJalan.length)} kapal muat, berlayar, bongkar · belum dibongkar ke gudang`,
+        catatan: sum(kapalJadwal, 'ton_po_os') > 0 ? `+ ${fmtTon(sum(kapalJadwal, 'ton_po_os'))} t PO kapal belum masuk pelabuhan` : undefined,
         peringatan: lewatTiba.length ? `${fmt(lewatTiba.length)} kapal lewat perkiraan tiba` : undefined },
       darat: { judul: 'Di jalan darat', ton: tonDarat, ke: 'logistik-darat', sub: `${fmt(trukDarat)} truk menuju gudang · perkiraan` },
       pabrik: { judul: 'Siap dikirim pabrik', ton: sum(siap), ke: 'logistik-pabrik?tab=pabrik', sub: `${fmt(sum(siap, 'orders'))} order TIRO sudah diverifikasi`,

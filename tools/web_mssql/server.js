@@ -752,6 +752,8 @@ async function handleKelola(req, res, url, p, m) {
         if (!Array.isArray(b.voyage) && !Array.isArray(b.jadwal) && !Array.isArray(b.po)) return err(res, 400, 'baris tidak valid');
         const r = await one('EXEC sementrack.kapal_simpan @p1, @p2, @p3, @p4, @p5, @p6, @p7',
           [json(arr(b.voyage)), json(arr(b.jadwal)), json(arr(b.po)), scalar(b.po_dari) || null, scalar(b.po_sampai) || null, s.username, scalar(b.file_name) || null]);
+        // 65_kapal_bongkar.sql: semen dibongkar ke gudang tujuan per voyage (mutasi di Voyage Detail); belum ada prosedurnya -> dilewati
+        if (Array.isArray(b.voyage) && b.voyage.length) { try { await q('EXEC sementrack.kapal_bongkar_simpan @p1', [json(b.voyage)]); } catch (e) { logDbError('kapal_bongkar_simpan', e); } }
         // 45_kapal_isi.sql: PO barang selain semen, hanya untuk isi kapal; belum ada prosedurnya -> dilewati
         if (Array.isArray(b.po_lain)) { try { await q('EXEC sementrack.kapal_po_lain_simpan @p1, @p2, @p3, @p4', [json(b.po_lain), json(arr(b.po_dist)), scalar(b.po_dari) || null, scalar(b.po_sampai) || null]); } catch (e) { logDbError('kapal_po_lain_simpan', e); } }
         // Rekap DO (42_rekap_do.sql): status TIRO / kapal ERP ikut diperbarui; belum ada prosedurnya -> dilewati

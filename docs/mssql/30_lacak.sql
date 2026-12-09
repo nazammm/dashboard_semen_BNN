@@ -9,7 +9,7 @@
    Sambungan antar data:
      TIRO order_no (sellin_po)  ─ order_no ─>  pengiriman pabrik (sellin_bnn: SDO, plat truk, tujuan)
      PO distributor (kapal_po)  ─ schedule_code ─>  jadwal kapal (kapal_jadwal) + voyage (kapal_voyage: muat, berangkat, tiba, bongkar)
-                                ─ qty_grr ─>  diterima gudang (GRR)
+                                ─ qty_grr ─>  masuk pelabuhan muat (GRR pelabuhan)
      DO toko (sellout_j073)     ─ do_no ─>  surat jalan & kirim (logistik_kirim: SJ, plat, transporter, terima toko)
                                 ─ do_no ─>  ongkos angkut (ongkos_kirim)
    Order TIRO dan PO distributor tidak punya nomor bersama di data yang tersedia; keduanya dicari terpisah. */
@@ -57,7 +57,7 @@ FROM sementrack.v_sellin_bnn_daily d
 WHERE d.tanggal >= (SELECT DATEFROMPARTS(YEAR(MAX(x.tanggal)), MONTH(MAX(x.tanggal)), 1) FROM sementrack.v_sellin_bnn_daily x)
 GROUP BY d.tipe_pesanan
 UNION ALL
--- kapal: terjadwal / sedang muat / berlayar / bongkar (ton PO yang belum diterima gudang)
+-- kapal: terjadwal / sedang muat / berlayar / bongkar (ton semen di kapal yang belum dibongkar ke gudang, 65_kapal_bongkar.sql)
 SELECT 3, N'kapal', k.tahap, SUM(k.ton_os), COUNT(*),
        SUM(CASE WHEN k.tahap = N'd_berlayar' AND k.perkiraan_tiba < CAST(GETDATE() AS date) THEN k.ton_os ELSE 0 END),
        MAX(COALESCE(k.tiba, k.berangkat, k.sandar, k.est_muat))
@@ -143,7 +143,7 @@ BEGIN
 
   INSERT INTO @h
   SELECT TOP (200) 3, N'po', p.po_date, p.po_code, p.schedule_code, p.dist_code, p.kapal, p.principal, NULL, p.ton, p.status,
-         CONCAT(p.product_name, N' · diterima gudang ', FORMAT(p.ton_grr, N'N1'), N' ton · belum ', FORMAT(p.ton_os, N'N1'), N' ton'),
+         CONCAT(p.product_name, N' · sudah masuk pelabuhan muat ', FORMAT(p.ton_grr, N'N1'), N' ton · belum ', FORMAT(p.ton_os, N'N1'), N' ton'),
          p.ton_grr, NULL
   FROM sementrack.kapal_po p
   WHERE p.po_code = @q OR EXISTS (SELECT 1 FROM @jadwal j WHERE j.s = p.schedule_code)
