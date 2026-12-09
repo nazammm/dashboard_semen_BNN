@@ -750,6 +750,11 @@ async function handleKelola(req, res, url, p, m) {
         // 27_stok_erp_kapal.sql: voyage + jadwal kapal + PO ke prinsipal (Nazam Auto Task)
         const arr = (x) => (Array.isArray(x) ? x : []);
         if (!Array.isArray(b.voyage) && !Array.isArray(b.jadwal) && !Array.isArray(b.po)) return err(res, 400, 'baris tidak valid');
+        // potong teks sesuai panjang kolom (daftar produk voyage campuran bisa > 1000 huruf -> galat 2628 'parameter tidak valid')
+        const potong = (x, i, n) => { if (typeof x[i] === 'string' && x[i].length > n) x[i] = x[i].slice(0, n); };
+        arr(b.voyage).forEach(x => { if (Array.isArray(x)) { potong(x, 2, 30); potong(x, 3, 200); potong(x, 4, 50); potong(x, 5, 200); potong(x, 6, 200); potong(x, 15, 1000); } });
+        arr(b.jadwal).forEach(x => { if (Array.isArray(x)) { potong(x, 2, 200); potong(x, 3, 30); potong(x, 4, 200); potong(x, 5, 200); potong(x, 9, 50); } });
+        arr(b.po).concat(arr(b.po_lain)).forEach(x => { if (Array.isArray(x)) { potong(x, 1, 30); potong(x, 3, 30); potong(x, 4, 200); potong(x, 5, 30); potong(x, 6, 200); potong(x, 7, 30); potong(x, 8, 200); } });
         const r = await one('EXEC sementrack.kapal_simpan @p1, @p2, @p3, @p4, @p5, @p6, @p7',
           [json(arr(b.voyage)), json(arr(b.jadwal)), json(arr(b.po)), scalar(b.po_dari) || null, scalar(b.po_sampai) || null, s.username, scalar(b.file_name) || null]);
         // 65_kapal_bongkar.sql: semen dibongkar ke gudang tujuan per voyage (mutasi di Voyage Detail); belum ada prosedurnya -> dilewati
