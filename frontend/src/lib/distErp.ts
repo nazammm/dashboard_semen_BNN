@@ -32,12 +32,46 @@ export function erpDasar(v: unknown, region?: unknown): string {
 const SINGKAT: Record<string, string> = Object.fromEntries(Object.entries(KODE_ERP).map(([s, k]) => [k, s]));
 /** Distributor di data ERP / TIRO yang tidak ada di master SEMENTRACK. */
 const SINGKAT_LAIN: Record<string, string> = { '4401': 'BNN', '7392': 'CB', '7393': 'KB' };
+/**
+ * Subdist ERP (kode S0xx, ERP Sales → Distributor Customer, dicek 9 Des 2026): singkatan seperti di Sell Out / DO FAS dan region-nya.
+ * Dipakai kalau kode itu tidak ada di peta Sell Out (kolom Sub ERP), supaya stok / kapal tidak tampil "S018" atau "Tanpa region".
+ */
+export const SUBDIST_ERP: Record<string, { singkat: string; nama: string; region: string }> = {
+  S006: { singkat: 'WJM', nama: 'PT. Wandi Jaya Makmur', region: 'Babel' },
+  S007: { singkat: 'JAN', nama: 'PT. Jaya Abadi Niagakencana', region: 'Babel' },
+  S008: { singkat: 'PDK', nama: 'PT. Permata Delima Khatulistiwa', region: 'West Kal' },
+  S010: { singkat: 'BSJ', nama: 'PT. Bintang Sentosa Jaya', region: 'West Kal' },
+  S011: { singkat: 'Pangkalant', nama: 'CV. Pangkalant', region: 'West Kal' },
+  S013: { singkat: 'HMP', nama: 'CV. Hardi Mega Prima', region: '' },
+  S014: { singkat: 'SIN', nama: 'PT. Sumatera Investa Niaga', region: 'South Sum' },
+  S015: { singkat: 'AB', nama: 'CV. Anugrah Bangunan', region: '' },
+  S017: { singkat: 'BS', nama: 'PT. Bintan Seraya', region: 'Riau Island' },
+  S018: { singkat: 'MA', nama: 'TK. Mata Air Abadi', region: 'Riau Island' },
+  S019: { singkat: 'RENULI', nama: 'PT. Renuli Megah Tetrajaya', region: 'Riau Island' },
+  S020: { singkat: 'Rosalia', nama: 'CV. Rosalia Indah', region: 'Riau Island' },
+  S021: { singkat: 'SS', nama: 'PT. Sejahtera Sentosa', region: 'Riau Island' },
+  S022: { singkat: 'HUR', nama: 'PT. Harapan Utama Raya', region: 'Riau Island' },
+  S023: { singkat: 'CM', nama: 'CV. Cahaya Matahari', region: '' },
+  S024: { singkat: 'PTKh', nama: 'PT. Permata Topaz Khatulistiwa', region: 'West Kal' },
+  S025: { singkat: 'SSK', nama: 'PT. Samudra Siantan Kontruksi', region: 'Riau Island' },
+  S026: { singkat: 'TMA', nama: 'PT. Trio Mandiri Abadi', region: 'Riau Island' },
+  S027: { singkat: 'Patent', nama: 'TK. Patent Bangunan', region: 'Riau' },
+  S028: { singkat: 'PGS', nama: 'PT. Pasific Global Sejahtera', region: 'Jambi' },
+  S029: { singkat: 'MGSS', nama: 'PT. Mandiri Global Sukses Sejahtera', region: 'Jambi' },
+  S030: { singkat: 'UBS', nama: 'PT. Utama Bintan Sukses', region: 'Riau Island' },
+  S031: { singkat: 'SLA', nama: 'PT. Seri Lancar Abadi', region: 'Riau Island' },
+  S032: { singkat: 'MAJU', nama: 'PT. Mulia Abadi Jaya Unggul', region: 'Jambi' },
+  S033: { singkat: 'BS', nama: 'PT. Bintan Seraya', region: 'Riau Island' },
+  S034: { singkat: 'NBB', nama: 'Naga Berlian', region: 'West Kal' },
+  S035: { singkat: 'SMI', nama: 'CV. Sukses Mulia Indopratama', region: '' },
+  S7392: { singkat: 'CB', nama: 'Bambang Kurniawan (Cahaya Baru)', region: 'Babel' },
+};
 export function singkatDist(v: unknown, region?: unknown): string {
   const t = String(v ?? '').split(' - ')[0].trim().toUpperCase();
   if (!t) return '–';
   if (KODE_ERP[t]) return t;
   const k = erpDasar(t, region);
-  return SINGKAT[k] || SINGKAT_LAIN[k] || SUBDIST.get(k)?.nama || t;
+  return SINGKAT[k] || SINGKAT_LAIN[k] || SUBDIST.get(k)?.nama || SUBDIST_ERP[k]?.singkat || t;
 }
 
 /**
@@ -79,6 +113,6 @@ export const DAERAH: Record<string, string> = {
 export const daerahDari = (v: unknown, dist?: unknown) => {
   let t = String(v ?? '').trim();
   // tanpa region di ERP (mis. subdist S006 tanpa gudang terdaftar): pakai region subdist itu di peta Sell Out
-  if ((!t || /^(tanpa region|lainnya|belum dipetakan)$/i.test(t)) && dist != null) t = SUBDIST.get(erpDasar(dist))?.region || t;
+  if ((!t || /^(tanpa region|lainnya|belum dipetakan)$/i.test(t)) && dist != null) t = SUBDIST.get(erpDasar(dist))?.region || SUBDIST_ERP[erpDasar(dist)]?.region || t;
   return DAERAH[t.toLowerCase()] || t || 'Lainnya';
 };

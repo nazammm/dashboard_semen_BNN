@@ -86,7 +86,7 @@ function susunRantai(rows: Row[]): Rantai[] {
       persen: ton > 0 ? (grr / ton) * 100 : null,
       langkah: [
         { label: 'PO distributor', tanggal: po.map(r => tgl(r.tanggal)).sort()[0], selesai: po.length > 0, ket: po.length ? `${po.length} PO · ${fmtTon(ton)} ton` : undefined },
-        { label: 'Terjadwal', tanggal: tgl(j?.tanggal), selesai: !!j, ket: j?.tgl2 ? `perkiraan tiba ${fmtDate(tgl(j.tgl2))}` : undefined },
+        { label: 'Terjadwal', tanggal: tgl(j?.tanggal), selesai: !!j, ket: j?.tgl2 ? `rencana tiba ${fmtDate(tgl(j.tgl2))}` : undefined },
         // GRR kapal = semen diterima di pelabuhan muat (bukan gudang tujuan)
         { label: 'Masuk pelabuhan muat', selesai: ton > 0 && grr >= ton - 0.05, ket: ton > 0 ? `${fmtTon(grr)} dari ${fmtTon(ton)} ton` : undefined },
         L('Muat', 'muat'), L('Berlayar', 'berlayar'), L('Tiba', 'tiba'), L('Selesai bongkar', 'bongkar'),
@@ -208,7 +208,7 @@ const JUDUL: Record<Bagian, [string, string]> = {
   darat: ['Darat', 'Truk dari pabrik / terminal yang sedang menuju gudang distributor.'],
   pabrik: ['Order ke Pabrik', 'Order resmi di TIRO (OS DO): siapa yang memesan, sudah diverifikasi, terkirim, atau ditolak.'],
   kapal: ['Kapal', 'Kapal yang sedang muat, berlayar, dan bongkar, serta riwayat pelayaran.'],
-  stok: ['Stok Gudang', 'Stok per gudang dan cukup untuk berapa hari.'],
+  stok: ['Stok Gudang', 'Stok per gudang.'],
   toko: ['Vendor', 'Vendor angkutan darat dan kapal: siapa yang tersedia di tiap kecamatan / zona, dan simulasi rencana kirim.'],
   biaya: ['Efektivitas Angkutan', 'Seberapa penuh truk terisi, ongkos per zona, dan efektivitas angkutan.'],
   harga: ['Harga', ''],
@@ -263,7 +263,7 @@ function TabRingkasan() {
     const belumVer = osF.filter(r => r.status === 'Belum diverifikasi'), siap = osF.filter(r => r.status !== 'Belum diverifikasi');
     const kapalJalan = kapalF.filter(r => ['c_muat', 'd_berlayar', 'e_bongkar'].includes(String(r.tahap))), kapalJadwal = kapalF.filter(r => r.tahap === 'b_terjadwal');
     const today = hariIniWIB();
-    const lewatTiba = kapalJalan.filter(r => r.tahap !== 'e_bongkar' && r.perkiraan_tiba && tgl(r.perkiraan_tiba) < today);
+    const lewatTiba = kapalJalan.filter(r => r.tahap !== 'e_bongkar' && r.est_tiba && tgl(r.est_tiba) < today);
     const pesan = alur.filter(r => r.tahap === 'pesan'), jual = alur.filter(r => r.tahap === 'jual_toko');
     // hari cukup: hanya tanpa saringan (penjualan harian belum ada per distributor di sini)
     const tJual = jual.map(r => tgl(r.tanggal)).sort().pop();
@@ -278,13 +278,12 @@ function TabRingkasan() {
     const perJenis = (j: string) => sum(stok.filter(r => r.jenis === j));
     const pos: Record<'gudang' | 'kapal' | 'darat' | 'pabrik', Pos> = {
       gudang: { judul: 'Di gudang', ton: tonGudang, ke: 'logistik-stok',
-        sub: `${hariGudang != null ? `cukup ±${fmt(hariGudang, 0)} hari jual · ` : ''}posisi ${stok[0] ? fmtDate(tgl(stok[0].tanggal)) : '–'}`,
-        peringatan: hariGudang != null && hariGudang < 7 ? 'stok tipis' : undefined,
+        sub: `posisi ${stok[0] ? fmtDate(tgl(stok[0].tanggal)) : '–'}`,
         rincian: ['STR', 'RJW', 'CWC'].map(j => ({ label: LABEL_SEMEN[j][0], ton: perJenis(j), warna: LABEL_SEMEN[j][1] })) },
       kapal: { judul: 'Di kapal', ton: tonKapal, ke: 'logistik-kapal', sub: `${fmt(kapalJalan.length)} kapal muat, berlayar, bongkar · belum dibongkar ke gudang`,
         catatan: sum(kapalJadwal, 'ton_po_os') > 0 ? `+ ${fmtTon(sum(kapalJadwal, 'ton_po_os'))} t PO kapal belum masuk pelabuhan` : undefined,
-        peringatan: lewatTiba.length ? `${fmt(lewatTiba.length)} kapal lewat perkiraan tiba` : undefined },
-      darat: { judul: 'Di jalan darat', ton: tonDarat, ke: 'logistik-darat', sub: `${fmt(trukDarat)} truk menuju gudang · perkiraan` },
+        peringatan: lewatTiba.length ? `${fmt(lewatTiba.length)} kapal lewat rencana tiba` : undefined },
+      darat: { judul: 'Di jalan darat', ton: tonDarat, ke: 'logistik-darat', sub: `${fmt(trukDarat)} truk menuju gudang` },
       pabrik: { judul: 'Siap dikirim pabrik', ton: sum(siap), ke: 'logistik-pabrik?tab=pabrik', sub: `${fmt(sum(siap, 'orders'))} order TIRO sudah diverifikasi`,
         catatan: sum(belumVer) > 0 ? `+ ${fmtTon(sum(belumVer))} t menunggu verifikasi ITP` : undefined,
         peringatan: tanpaSaring && sum(pesan, 'ton_lewat') > 0.5 ? `${fmtTon(sum(pesan, 'ton_lewat'))} t lewat estimasi kirim` : undefined },
@@ -314,7 +313,6 @@ function TabRingkasan() {
                 <div className="text-[13px] text-soft">Semen milik distributor sekarang <span className="text-faint">· gudang + kapal + jalan darat</span></div>
                 <div className="text-[34px] font-semibold leading-tight">{fmtTon(d.total)} <span className="text-[14px] font-normal text-soft">ton</span></div>
               </div>
-              {d.hariTotal != null && <div className="text-[14px] text-soft pb-1.5">cukup untuk <b className="text-ink">±{fmt(d.hariTotal, 0)} hari</b> penjualan</div>}
             </div>
             <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 mb-4">
               <KartuPos p={d.pos.gudang} warna={WARNA_POS.gudang} />
@@ -367,17 +365,15 @@ function TabDarat() {
     <>
       {load.error && <ErrorBox error={load.error} />}
       <FilterStok pasangan={d.pasangan} nilai={sar} ubah={ubahSar} />
-      <div className="grid gap-3 mb-4 grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 mb-4 grid-cols-2 lg:grid-cols-3">
         <KartuPos p={{ judul: 'Di jalan darat', ton: d.ton, ke: 'logistik-darat', sub: `${fmt(d.truk)} truk menuju gudang` }} warna={WARNA_POS.darat} />
-        <KartuPos p={{ judul: 'Dari terminal', ton: d.terminal, ke: 'logistik-darat', sub: 'satu pulau, ±1 hari' }} warna="#C07A12" />
+        <KartuPos p={{ judul: 'Dari terminal', ton: d.terminal, ke: 'logistik-darat', sub: 'satu pulau' }} warna="#C07A12" />
         <KartuPos p={{ judul: 'Dari pabrik Citeureup', ton: d.pabrik, ke: 'logistik-darat', sub: 'lewat Merak - Bakauheni' }} warna="#6B4FA0" />
-        <KartuPos p={{ judul: 'Perkiraan sampai hari ini', ton: d.tibaHariIni, ke: 'logistik-darat', sub: 'masuk stok gudang setelah diterima' }} warna={WARNA_POS.gudang} />
       </div>
       <div className="card mb-4">
         <h2 className="text-[15px] font-semibold mb-1">Rute yang sedang berjalan</h2>
         <p className="text-[12.5px] text-faint mb-3">
           Kiriman Sell In TIRO tipe Gudang lewat darat yang menurut lama perjalanannya belum sampai{d.dataSampai ? ` (Sell In s.d. ${fmtDate(d.dataSampai)})` : ''}.
-          Ini perkiraan, karena data penerimaan gudang per truk belum ada.
           {pageAllowed('kelola-data') && <> Lama perjalanan bisa diubah di <Link to="/kelola-data?data=tabel">Kelola Data → Tabel → Lama perjalanan darat ke gudang</Link>.</>}
         </p>
         {load.loading && <div className="h-[120px] skel rounded-md" />}
@@ -385,13 +381,13 @@ function TabDarat() {
         {d.rute.length > 0 && (
           <div className="overflow-x-auto">
             <table className="tbl-dense !min-w-0 text-[13px]">
-              <thead><tr><th>Distributor</th><th>Dari</th><th>Ke gudang</th><th>Daerah</th><th className="num">Truk</th><th className="num">Ton</th><th>Berangkat</th><th>Perkiraan sampai</th></tr></thead>
+              <thead><tr><th>Distributor</th><th>Dari</th><th>Ke gudang</th><th>Daerah</th><th className="num">Truk</th><th className="num">Ton</th><th>Berangkat</th></tr></thead>
               <tbody>
                 {d.rute.map(r => (
                   <tr key={`${r.dist}|${r.asal}|${r.tujuan}`}>
                     <td>{nama(r.dist)}</td><td>{r.asal.replace(/^ITP-/, '')}</td><td>{r.tujuan}{r.kota ? <span className="text-faint"> · {r.kota}</span> : ''}</td><td>{r.daerah}</td>
                     <td className="num font-mono">{fmt(r.truk)}</td><td className="num font-mono">{fmtTon(r.ton)}</td>
-                    <td>{fmtDate(r.berangkat)}</td><td>{r.tiba ? fmtDate(r.tiba) : '–'} <span className="text-faint">({fmt(r.hari)} hari)</span></td>
+                    <td>{fmtDate(r.berangkat)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -536,7 +532,7 @@ function RiwayatKapal({ cocok }: { cocok: (r: Row) => boolean }) {
             </div>
             {v.rows.length > 12 && <button type="button" className="btn btn-sm mt-2" onClick={() => setSemua(x => !x)}>{semua ? 'Tampilkan 12 saja' : `Tampilkan semua ${fmt(v.rows.length)}`}</button>}
           </details>
-          <p className="text-[12px] text-faint mt-2">Dari ERP Inquiry Voyage Current dan Shipping Schedule. Tiba terlambat = tanggal tiba melewati perkiraan tiba di jadwal. Bongkar lebih dari 7 hari ditandai merah (risiko biaya tunggu kapal).</p>
+          <p className="text-[12px] text-faint mt-2">Dari ERP Inquiry Voyage Current dan Shipping Schedule. Tiba terlambat = tanggal tiba melewati rencana tiba di jadwal. Bongkar lebih dari 7 hari ditandai merah (risiko biaya tunggu kapal).</p>
         </>
       )}
     </div>

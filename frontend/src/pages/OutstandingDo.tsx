@@ -201,19 +201,19 @@ function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: R
         name: 'Outstanding DO',
         header: ['Tanggal Order', 'Umur (hari)', 'Estimasi Kirim', 'Lewat (hari)', 'Status', 'Region', 'Sub Region', 'Jalur', 'Asal Pengiriman', 'Distributor', 'Order No', 'Produk', 'Tipe',
           'Kode Customer', 'Nama Customer', 'Tujuan', 'Loco/Franco', 'Order (zak)', 'Terkirim (zak)', 'Sisa (zak)', 'Sisa (ton)',
-          'PT harga', 'Gudang harga', 'Loco Net (Rp/zak)', 'Harga berlaku dari', 'Perkiraan nilai (Rp)'],
+          'PT harga', 'Gudang harga', 'Loco Net (Rp/zak)', 'Harga berlaku dari'],
         rows: all.map(r => [String(r.tanggal_order).slice(0, 10), Number(r.umur_hari), r.estimasi_kirim ? String(r.estimasi_kirim).slice(0, 10) : null, Number(r.lewat_hari),
           String(r.status), parentOf(r.region), String(r.region), String(r.jalur), r.asal_pengiriman as string | null, singkatDist(r.distributor, r.region), String(r.order_no), String(r.produk), String(r.semen),
           String(r.kode_customer), r.nama_customer as string | null, r.nama_tujuan as string | null, String(r.loco_franco),
           Number(r.order_qty), Number(r.delivery_qty), Number(r.sisa_zak), Number(r.sisa_ton),
           (r.harga_dist as string | null) ?? null, (r.harga_gudang as string | null) ?? null, r.harga_loco != null ? Number(r.harga_loco) : null,
-          r.harga_dari ? String(r.harga_dari).slice(0, 10) : null, r.nilai != null ? Number(r.nilai) : null]),
+          r.harga_dari ? String(r.harga_dari).slice(0, 10) : null]),
         widths: [12, 10, 12, 10, 16, 12, 14, 14, 26, 26, 16, 22, 6, 12, 30, 30, 11, 11, 12, 10, 10, 10, 16, 14, 14, 18],
       }], `Outstanding_DO_posisi_${posisi}${rng ? `_order_${rng.from}_${rng.to}` : ''}.xlsx`, 'outstanding-do');
     } catch (e) { setDlErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   };
 
-  const s = v.sum;
+  const s = { ...v.sum, nilai: null as number | null };   // perkiraan nilai OS tidak ditampilkan
   const statusLabel = STATUS_OPTS.find(o => o.value === status)!.label;
   const scope = [dist !== 'all' ? teks(dist, d => opts.dists.find(o => o.value === d)?.label || d) : region !== 'all' && teks(region), semen !== 'all' && teks(semen), rng && `order ${fmtRange(rng)}`].filter(Boolean).join(' · ') || 'Semua';
 
@@ -361,28 +361,26 @@ function Body({ rows, info, bulanan, pemesan, parentOf }: { rows: Row[]; info: R
           <caption className="sr-only">Order outstanding paling lama</caption>
           <thead>
             <tr>
-              <Th>Tanggal order</Th><Th num>Umur</Th><Th>Estimasi kirim</Th><Th>Distributor</Th><Th>Tujuan</Th><Th>Jalur</Th><Th>Produk</Th>
-              <Th num>Order (zak)</Th><Th num>Sisa (ton)</Th>{s.nilai != null && <Th num>Perkiraan nilai</Th>}<Th>Status</Th>
+              <Th>Tanggal order</Th><Th>Estimasi kirim</Th><Th>Distributor</Th><Th>Tujuan</Th><Th>Jalur</Th><Th>Produk</Th>
+              <Th num>Sisa (ton)</Th><Th>Status</Th>
             </tr>
           </thead>
           <tbody>
-            {list.error && <tr><td colSpan={11} className="!text-center !text-red !p-5">{list.error.message}</td></tr>}
-            {!list.data && !list.error && <tr><td colSpan={11} className="!text-center !text-faint !p-5">Memuat…</td></tr>}
-            {list.data && list.data.length === 0 && <tr><td colSpan={11} className="!text-center !text-faint !p-5">Tidak ada order pada filter ini.</td></tr>}
+            {list.error && <tr><td colSpan={8} className="!text-center !text-red !p-5">{list.error.message}</td></tr>}
+            {!list.data && !list.error && <tr><td colSpan={8} className="!text-center !text-faint !p-5">Memuat…</td></tr>}
+            {list.data && list.data.length === 0 && <tr><td colSpan={8} className="!text-center !text-faint !p-5">Tidak ada order pada filter ini.</td></tr>}
             {list.data && list.data.map(r => (
               <tr key={`${r.distributor}|${r.order_no}|${r.produk}`}>
-                <td className="whitespace-nowrap">{fmtDate(String(r.tanggal_order).slice(0, 10))}</td>
-                <td className="num font-mono whitespace-nowrap">{fmt(r.umur_hari)} hari</td>
+                <td className="whitespace-nowrap">{fmtDate(String(r.tanggal_order).slice(0, 10))}<div className="text-faint text-[11px]">{fmt(r.umur_hari)} hari</div></td>
                 <td className="whitespace-nowrap">
                   {r.estimasi_kirim ? fmtDate(String(r.estimasi_kirim).slice(0, 10)) : '–'}
-                  {Number(r.lewat_hari) > 0 && <span className="text-red text-[11.5px]"> lewat {fmt(r.lewat_hari)} hari</span>}
+                  {Number(r.lewat_hari) > 0 && <div className="text-red text-[11px]">lewat {fmt(r.lewat_hari)} hari</div>}
                 </td>
                 <td className="whitespace-nowrap">{singkatDist(r.distributor, r.region)}</td>
                 <td className="max-w-[240px] truncate" title={String(r.nama_tujuan || r.nama_customer || '')}>{String(r.nama_tujuan || r.nama_customer || '–')}</td>
                 <td className="whitespace-nowrap">{String(r.jalur)}</td>
                 <td className="whitespace-nowrap">{String(r.produk).replace(/^NEW\s*-\s*/i, '')}</td>
-                <td className="num font-mono">{fmt(r.order_qty)}</td>
-                <td className="num font-mono font-semibold">{fmtTon(Number(r.sisa_ton))}</td>
+                <td className="num font-mono font-semibold" title={`Order ${fmt(r.order_qty)} zak`}>{fmtTon(Number(r.sisa_ton))}</td>
                 {s.nilai != null && (
                   <td className="num font-mono whitespace-nowrap" title={r.harga_loco != null ? `Loco Net ${fmtIDR(r.harga_loco)} per zak (${String(r.harga_dist ?? '')}${r.harga_gudang ? ` gudang ${String(r.harga_gudang)}` : ''}, berlaku sejak ${fmtDate(String(r.harga_dari).slice(0, 10))})` : 'Belum ada harga Loco untuk PT, produk, dan tanggal order ini'}>
                     {r.harga_loco != null ? fmtIDRCompact(r.nilai) : <span className="text-faint">belum ada harga</span>}
@@ -425,7 +423,7 @@ function JalurTable({ recs, jalurs, caption, regions }: { recs: OutRec[]; jalurs
         add(`${reg}|nilai`, r.nilai || 0); add(`${reg}|tanpa`, r.tanpaHarga);
       }
     });
-    return { usedJalur, semenOf, cols, adaNilai: rows.some(r => r.nilai != null), get: (k: string) => cell.get(k) || 0 };
+    return { usedJalur, semenOf, cols, adaNilai: false, get: (k: string) => cell.get(k) || 0 };
   }, [recs, jalurs]);
 
   if (!t.cols.length) return <div className="card text-faint text-[13px]">Tidak ada outstanding pada filter ini.</div>;

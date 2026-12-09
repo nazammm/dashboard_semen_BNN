@@ -107,8 +107,8 @@ const tokoTiro = (tipe: unknown) => /^(TOKO|PROJECT)/i.test(String(tipe ?? '').t
 /** Tampilan siap pakai: satu klik per pertanyaan, lapisan rinci tetap bisa diatur. */
 const TAMPILAN: { id: string; label: string; ket: string; lapisan: Lapisan[] }[] = [
   { id: 'semua', label: 'Semua', ket: 'Semen milik distributor sekarang: di gudang, di kapal, dan di truk yang sedang menuju gudang', lapisan: ['pabrik', 'pelabuhan', 'kapal', 'darat', 'gudang'] },
-  { id: 'kapal', label: 'Kapal', ket: 'Kapal terjadwal, muat, berlayar, dan bongkar menuju gudang distributor (posisi diperkirakan dari waktu, bukan GPS)', lapisan: ['pelabuhan', 'kapal', 'gudang'] },
-  { id: 'darat', label: 'Darat', ket: 'Truk dari pabrik / terminal yang menurut lama perjalanan belum sampai gudang (perkiraan dari Sell In TIRO)', lapisan: ['pabrik', 'darat', 'gudang'] },
+  { id: 'kapal', label: 'Kapal', ket: 'Kapal terjadwal, muat, berlayar, dan bongkar menuju gudang distributor ', lapisan: ['pelabuhan', 'kapal', 'gudang'] },
+  { id: 'darat', label: 'Darat', ket: 'Truk dari pabrik / terminal yang belum sampai gudang (Sell In TIRO)', lapisan: ['pabrik', 'darat', 'gudang'] },
   { id: 'pabrik', label: 'Pabrik', ket: 'Kiriman Indocement 30 hari dari pabrik / terminal: truk lewat darat dan kiriman laut ke pelabuhan', lapisan: ['pabrik', 'truk', 'laut', 'pelabuhan', 'gudang'] },
 ];
 
@@ -255,7 +255,7 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
           const a = Date.parse(String(k.berangkat || k.sandar || '').slice(0, 10)), b = Date.parse(String(k.perkiraan_tiba || '').slice(0, 10)), t = Date.parse(today);
           f = a && b && b > a ? Math.min(0.92, Math.max(0.08, (t - a) / (b - a))) : 0.5;
         }
-        const telat = k.tahap === 'd_berlayar' && k.perkiraan_tiba && String(k.perkiraan_tiba).slice(0, 10) < today;
+        const telat = k.tahap === 'd_berlayar' && k.est_tiba && String(k.est_tiba).slice(0, 10) < today;
         return { k, dari, ke, f, telat };
       }).filter(x => x.dari && x.ke);
     const regions = [...new Set([...semuaGudang.map(g => g.region), ...kapal.map(k => k.region)].filter(Boolean) as string[])].sort();
@@ -331,7 +331,7 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
     isi.darat.forEach(r => {
       L.polyline([r.dari, r.ke], { color: IKON.darat.warna, weight: 3, opacity: 0.55, lineCap: 'round' }).addTo(G.darat);
       const pos = titikDi([r.dari, r.ke], r.maju);
-      const ket = `<b>${esc(r.asal)}</b> → ${esc(r.tujuan)}<br>${fmtTon(r.ton)} ton · ${fmt(r.truk.size || r.kirim)} truk di jalan<br>perkiraan sampai s.d. ${r.tiba ? fmtDate(r.tiba) : '–'}<br><i style="color:#8a94a3">posisi diperkirakan dari lama perjalanan, bukan GPS</i>`;
+      const ket = `<b>${esc(r.asal)}</b> → ${esc(r.tujuan)}<br>${fmtTon(r.ton)} ton · ${fmt(r.truk.size || r.kirim)} truk di jalan<br><i style="color:#8a94a3">posisi diperkirakan dari lama perjalanan, bukan GPS</i>`;
       L.marker(pos, { icon: ikon('darat', 24, 'pa-denyut'), zIndexOffset: 700 }).bindPopup(ket).bindTooltip(`${fmtTon(r.ton)} t di jalan`, { direction: 'top', offset: [0, -12] }).addTo(G.darat);
       L.marker(pos, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'peta-label peta-label-darat', iconSize: [0, 0], iconAnchor: [-15, 9], html: `<b>${fmtTon(r.ton)} t</b><span>${fmt(r.truk.size || r.kirim)} truk</span>` }) }).addTo(G.darat);
     });
@@ -342,9 +342,9 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
       const pos = titikDi(jalur, f);
       const tahap = { b_terjadwal: 'Terjadwal', c_muat: 'Sedang muat', d_berlayar: 'Berlayar', e_bongkar: 'Bongkar' }[String(k.tahap)] || '';
       L.marker(pos, { icon: ikon('kapal', 28, cx('pa-kapal', telat && 'pa-telat'), k.tahap === 'b_terjadwal'), zIndexOffset: 800 })
-        .bindPopup(`<b>${esc(k.kapal || k.schedule_code)}</b><br>${esc(k.kode)} · ${esc(tahap)}${telat ? ' <span style="color:#b42318">· lewat perkiraan tiba</span>' : ''}<br>${esc(k.port_asal)} → ${esc(k.port_tujuan)}<br>`
+        .bindPopup(`<b>${esc(k.kapal || k.schedule_code)}</b><br>${esc(k.kode)} · ${esc(tahap)}${telat ? ' <span style="color:#b42318">· lewat rencana tiba</span>' : ''}<br>${esc(k.port_asal)} → ${esc(k.port_tujuan)}<br>`
           + `${k.ton_os != null ? `${fmtTon(n(k.ton_os))} ton di kapal, belum dibongkar<br>` : ''}`
-          + `${k.berangkat ? `berangkat ${fmtDate(String(k.berangkat).slice(0, 10))} · ` : k.est_muat ? `rencana muat ${fmtDate(String(k.est_muat).slice(0, 10))} · ` : ''}${k.tiba ? `tiba ${fmtDate(String(k.tiba).slice(0, 10))}, belum selesai bongkar` : k.perkiraan_tiba ? `perkiraan tiba ${fmtDate(String(k.perkiraan_tiba).slice(0, 10))}` : ''}`
+          + `${k.berangkat ? `berangkat ${fmtDate(String(k.berangkat).slice(0, 10))} · ` : k.est_muat ? `rencana muat ${fmtDate(String(k.est_muat).slice(0, 10))} · ` : ''}${k.tiba ? `tiba ${fmtDate(String(k.tiba).slice(0, 10))}, belum selesai bongkar` : k.est_tiba ? `rencana tiba ${fmtDate(String(k.est_tiba).slice(0, 10))}` : ''}`
           + (k.tahap === 'd_berlayar' ? '<br><i style="color:#8a94a3">posisi diperkirakan dari waktu, bukan GPS</i>' : ''))
         .bindTooltip(`${esc(k.kapal || k.schedule_code)} · ${esc(tahap)}`, { direction: 'top', offset: [0, -14] })
         .addTo(G.kapal);
@@ -448,15 +448,9 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
       });
     }
     SEMUA.forEach(k => { if (lapisan.has(k)) G[k].addTo(map); else G[k].remove(); });
-    // pas ke isi peta hanya sekali; ganti region / distributor tidak mengubah zoom (supaya alurnya tidak terpotong)
-    const perluPas = !sudahPas.current;
-    sudahPas.current = 'ya';
-    setTimeout(() => {
-      map.invalidateSize();
-      if (!perluPas) return;
-      const titik: LL[] = [...isi.gudang.filter(g => g.pos && g.daerah).map(g => g.pos!), ...isi.kapal.map(x => x.ke!), ...isi.rute.map(r => r.ke)];
-      if (titik.length) map.fitBounds(L.latLngBounds(titik), { padding: [40, 40], maxZoom: 9 });
-    }, 60);
+    // pas ke semua yang tampil (titik + jalur dari asal sampai tujuan) setiap isi peta berubah, mis. ganti daerah / distributor:
+    // peta ikut memperbesar ke daerah itu tanpa ada titik atau jalur yang terpotong
+    setTimeout(() => { map.invalidateSize(); pasKe(map, 9); }, 60);
   }, [isi, toko.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // nyala / matikan lapisan tanpa menggambar ulang
@@ -483,20 +477,19 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
     return () => { cancelAnimationFrame(id); clearTimeout(id); };
   }, [isi, lapisan]);
 
-  /** Perbesar ke semua titik yang tampil (asal sampai tujuan), atas permintaan; ganti saringan tidak mengubah zoom. */
-  const pas = () => {
-    const map = mapRef.current;
-    if (!map) return;
+  /** Perbesar ke semua titik dan jalur yang tampil (asal sampai tujuan). */
+  const pasKe = (map: L.Map, maxZoom: number) => {
     const t: LL[] = [];
     Object.entries(grup.current).forEach(([k, g]) => {
-      if (!lapisan.has(k as Lapisan)) return;
+      if (!lapisan.has(k as Lapisan) || !g) return;
       g.eachLayer(l => {
-        if (l instanceof L.Polyline) (l.getLatLngs() as L.LatLng[]).forEach(p => t.push([p.lat, p.lng]));
+        if (l instanceof L.Polyline) (l.getLatLngs() as unknown[]).flat(3).forEach(p => { const q = p as L.LatLng; if (q && typeof q.lat === 'number') t.push([q.lat, q.lng]); });
         else if (l instanceof L.Marker || l instanceof L.CircleMarker) { const p = l.getLatLng(); t.push([p.lat, p.lng]); }
       });
     });
-    if (t.length) map.fitBounds(L.latLngBounds(t), { padding: [30, 30], maxZoom: 11 });
+    if (t.length) map.fitBounds(L.latLngBounds(t), { padding: [36, 36], maxZoom });
   };
+  const pas = () => { const map = mapRef.current; if (map) pasKe(map, 11); };
   const ringkas = isi && {
     berlayar: isi.kapal.filter(x => x.k.tahap === 'd_berlayar').length,
     telat: isi.kapal.filter(x => x.telat).length,
@@ -539,7 +532,7 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
             lapisan.has('gudang') && <span key="g">Stok gudang {fmtTon(ringkas.stok)} ton{isi?.tanggalStok ? ` (${fmtDate(isi.tanggalStok)})` : ''}</span>,
             (lapisan.has('truk') || lapisan.has('laut')) && <span key="p">dari pabrik 30 hari: truk {fmtTon(ringkas.tonTruk)} ton, laut {fmtTon(ringkas.tonLaut)} ton</span>,
             lapisan.has('darat') && <span key="d">{ringkas.darat > 0 ? `${fmtTon(ringkas.darat)} ton di jalan darat (${fmt(ringkas.trukDarat)} truk)` : 'tidak ada truk di jalan menuju gudang'}</span>,
-            lapisan.has('kapal') && <span key="k">{fmt(ringkas.berlayar)} kapal berlayar{ringkas.telat ? <span className="text-red"> ({fmt(ringkas.telat)} lewat perkiraan tiba)</span> : ''}</span>,
+            lapisan.has('kapal') && <span key="k">{fmt(ringkas.berlayar)} kapal berlayar{ringkas.telat ? <span className="text-red"> ({fmt(ringkas.telat)} lewat rencana tiba)</span> : ''}</span>,
             tokoOn && toko.data && <span key="t">{fmt(toko.data.rows.filter(t => n(t.total_qty) > 0).length)} toko bertransaksi</span>,
             lapisan.has('langsung') && toko.data && statAntar && <span key="l">langsung ke toko 30 hari: {fmtTon(statAntar.langsung)} ton ({fmt(statAntar.langsung ? (statAntar.langsungGambar / statAntar.langsung) * 100 : 0, 0)}% tergambar)</span>,
             antarOn && toko.data && statAntar && <span key="a">ke toko 30 hari: dikirim {fmtTon(statAntar.dikirim)} ton ({fmt(statAntar.dikirim ? (statAntar.tergambar / statAntar.dikirim) * 100 : 0, 0)}% tergambar), diambil sendiri {fmtTon(statAntar.ambil)} ton</span>,
