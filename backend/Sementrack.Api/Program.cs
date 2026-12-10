@@ -1,4 +1,4 @@
-using Npgsql;
+using Microsoft.Data.SqlClient;
 using Sementrack.Api.Data;
 using Sementrack.Api.Endpoints;
 using Sementrack.Api.Security;
@@ -6,25 +6,31 @@ using Sementrack.Core;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var cs = new NpgsqlConnectionStringBuilder
+// SQL Server (database MARKETING_ANALIS). DB_SERVER seperti di kotak "Server name" SSMS: "nama", "nama\\instance", atau "host,port".
+// DB_USER kosong = Windows authentication (identitas Application Pool IIS).
+var dbUser = builder.Configuration["DB_USER"];
+var csb = new SqlConnectionStringBuilder
 {
-    Host = builder.Configuration["DB_HOST"] ?? "10.10.20.8",
-    Port = builder.Configuration.GetValue("DB_PORT", 61385),
-    Database = builder.Configuration["DB_NAME"] ?? "web_semen",
-    Username = builder.Configuration["DB_USER"],
-    Password = builder.Configuration["DB_PASSWORD"],
+    DataSource = builder.Configuration["DB_SERVER"] ?? "localhost",
+    InitialCatalog = builder.Configuration["DB_NAME"] ?? "MARKETING_ANALIS",
     MaxPoolSize = builder.Configuration.GetValue("DB_POOL_MAX", 10),
-}.ConnectionString;
+    Encrypt = builder.Configuration.GetValue("DB_ENCRYPT", true),
+    TrustServerCertificate = builder.Configuration.GetValue("DB_TRUST_CERT", true),
+    ConnectTimeout = 30,
+    ApplicationName = "SEMENTRACK",
+};
+if (string.IsNullOrWhiteSpace(dbUser)) csb.IntegratedSecurity = true;
+else { csb.UserID = dbUser; csb.Password = builder.Configuration["DB_PASSWORD"]; }
 
-builder.Services.AddSingleton(NpgsqlDataSource.Create(cs));
-builder.Services.AddSingleton<Db>();
+builder.Services.AddSingleton(new Db(csb.ConnectionString, builder.Configuration.GetValue("DB_TIMEOUT_SECONDS", 300)));
 builder.Services.AddSingleton<AuthService>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<IpLoginThrottle>();
 builder.Services.AddHsts(o => o.MaxAge = TimeSpan.FromDays(365));
 
-// Body request kecil saja (login/aktivitas/admin <1 KB): cegah kiriman puluhan MB sebelum login.
-const long MaxBody = 256 * 1024;
+// Batas body server 25 MB (upload Nazam Auto Task / Kelola Data); tiap endpoint membatasi lagi sendiri
+// (login dan endpoint non-admin 256 KB, lihat Helpers.ReadBodyAsync).
+const long MaxBody = 25L * 1024 * 1024;
 builder.Services.Configure<Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions>(o => o.Limits.MaxRequestBodySize = MaxBody);
 builder.Services.Configure<Microsoft.AspNetCore.Builder.IISServerOptions>(o => o.MaxRequestBodySize = MaxBody);
 // Kompresi JSON/JS: respons data bisa beberapa MB (daftar toko, peta).
@@ -58,15 +64,15 @@ app.Use(async (ctx, next) =>
 });
 if (!string.IsNullOrWhiteSpace(origin)) app.UseCors();
 
-await SchemaBootstrap.RunAsync(app.Services.GetRequiredService<Db>(), app.Configuration, app.Logger);
+var db0 = app.Services.GetRequiredService<Db>();
+try { await SchemaBootstrap.RunAsync(db0, app.Configuration, app.Logger); }
+catch (Exception e) { app.Logger.LogError(e, "Gagal memeriksa database saat start (cek DB_SERVER / DB_USER / DB_PASSWORD)."); }
+db0.Warm();   // Margin ongkir dihitung di belakang sejak server nyala
 
 var api = app.MapGroup("/api");
-api.MapGet("/", () => Results.Json(new { ok = true, message = "SEMENTRACK API jalan.", version = "v11-aspnet" }));
+api.MapGet("/", () => Results.Json(new { ok = true, message = "SEMENTRACK API jalan.", version = "v12-aspnet-mssql" }));
 LoginEndpoint.Map(api);
 AdminEndpoints.Map(api);
-SellinEndpoints.Map(api);
-OutstandingEndpoints.Map(api);
-TabelEndpoints.Map(api);
 KelolaEndpoints.Map(api);
 DataEndpoints.Map(api); // berisi GET /{table}: harus didaftarkan setelah route statis
 

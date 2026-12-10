@@ -1,18 +1,32 @@
-// Stub permukaan API Npgsql 8 dan BCrypt.Net-Next yang dipakai Sementrack.Api.
-// Tujuannya hanya memeriksa bahwa kode kita konsisten dengan bentuk API itu saat kompilasi.
+// Stub permukaan API Microsoft.Data.SqlClient 5 dan BCrypt.Net-Next yang dipakai Sementrack.Api.
+// Tujuannya hanya memeriksa bahwa kode kita konsisten dengan bentuk API itu saat kompilasi (dotnet build -p:UseStubs=true).
 // TIDAK ada logika database/bcrypt di sini.
-using System.Data.Common;
+using System.Data;
 
-namespace NpgsqlTypes { public enum NpgsqlDbType { Unknown = 40, Text = 19, Integer = 9 } }
-
-namespace Npgsql
+namespace Microsoft.Data.SqlClient
 {
-    public class NpgsqlConnectionStringBuilder { public string? Host { get; set; } public int Port { get; set; } public string? Database { get; set; } public string? Username { get; set; } public string? Password { get; set; } public int MaxPoolSize { get; set; } public string ConnectionString => ""; }
-    public class PostgresException : Exception { public string SqlState { get; set; } = ""; }
-    public class NpgsqlParameter { public NpgsqlTypes.NpgsqlDbType NpgsqlDbType { get; set; } public object? Value { get; set; } }
-    public class NpgsqlParameterCollection { public NpgsqlParameter Add(NpgsqlParameter p) => p; }
-    public class NpgsqlConnection : IAsyncDisposable { public ValueTask DisposeAsync() => default; }
-    public class NpgsqlDataReader : IAsyncDisposable
+    public sealed class SqlConnectionStringBuilder
+    {
+        public string DataSource { get; set; } = ""; public string InitialCatalog { get; set; } = ""; public string UserID { get; set; } = "";
+        public string? Password { get; set; } public int MaxPoolSize { get; set; } public bool Encrypt { get; set; } public bool TrustServerCertificate { get; set; }
+        public int ConnectTimeout { get; set; } public string ApplicationName { get; set; } = ""; public bool IntegratedSecurity { get; set; }
+        public string ConnectionString => "";
+    }
+    public sealed class SqlException : Exception { public int Number => 0; }
+    public sealed class SqlParameter
+    {
+        public SqlParameter(string name, SqlDbType type) { }
+        public SqlParameter(string name, SqlDbType type, int size) { }
+        public object? Value { get; set; }
+    }
+    public sealed class SqlParameterCollection { public SqlParameter Add(SqlParameter p) => p; }
+    public sealed class SqlConnection : IAsyncDisposable
+    {
+        public SqlConnection(string cs) { }
+        public Task OpenAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => default;
+    }
+    public sealed class SqlDataReader : IAsyncDisposable
     {
         public int FieldCount => 0;
         public string GetName(int i) => "";
@@ -22,18 +36,13 @@ namespace Npgsql
         public Task<bool> ReadAsync(CancellationToken ct = default) => Task.FromResult(false);
         public ValueTask DisposeAsync() => default;
     }
-    public class NpgsqlCommand : IAsyncDisposable
+    public sealed class SqlCommand : IAsyncDisposable
     {
-        public NpgsqlCommand(string sql, NpgsqlConnection conn) { }
-        public NpgsqlParameterCollection Parameters { get; } = new();
-        public Task<NpgsqlDataReader> ExecuteReaderAsync(CancellationToken ct = default) => Task.FromResult(new NpgsqlDataReader());
+        public SqlCommand(string sql, SqlConnection conn) { }
+        public int CommandTimeout { get; set; }
+        public SqlParameterCollection Parameters { get; } = new();
+        public Task<SqlDataReader> ExecuteReaderAsync(CancellationToken ct = default) => Task.FromResult(new SqlDataReader());
         public Task<int> ExecuteNonQueryAsync(CancellationToken ct = default) => Task.FromResult(0);
-        public ValueTask DisposeAsync() => default;
-    }
-    public class NpgsqlDataSource : IAsyncDisposable
-    {
-        public static NpgsqlDataSource Create(string connectionString) => new();
-        public ValueTask<NpgsqlConnection> OpenConnectionAsync(CancellationToken ct = default) => new(new NpgsqlConnection());
         public ValueTask DisposeAsync() => default;
     }
 }

@@ -41,7 +41,7 @@ public sealed class AuthService
         }
 
         var rows = await _db.QueryAsync(
-            "select token, username, role, name, dist_code, expires_at from auth_local.sessions where token=$1", new object?[] { token });
+            "select token, username, role, name, dist_code, expires_at from auth_local.sessions where token=@p1", new object?[] { token });
         if (rows.Count == 0) return (null, 401, "expired");
         var r = rows[0];
         var expires = Convert.ToInt64(r["expires_at"]);
@@ -58,7 +58,7 @@ public sealed class AuthService
     public async Task RevokeAsync(string token)
     {
         _sessionCache.TryRemove(token, out _);
-        await _db.ExecuteAsync("delete from auth_local.sessions where token=$1", new object?[] { token });
+        await _db.ExecuteAsync("delete from auth_local.sessions where token=@p1", new object?[] { token });
     }
 
     /// <summary>Dipanggil setelah sesi sebuah akun dihapus di database (ubah role/dist/password, hapus akun).</summary>
@@ -74,7 +74,7 @@ public sealed class AuthService
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var last = Interlocked.Read(ref _lastPurge);
         if (now - last < 600_000 || Interlocked.CompareExchange(ref _lastPurge, now, last) != last) return;
-        await _db.ExecuteAsync("delete from auth_local.sessions where expires_at < $1", new object?[] { NowSeconds() });
+        await _db.ExecuteAsync("delete from auth_local.sessions where expires_at < @p1", new object?[] { NowSeconds() });
     }
 
     public async Task<string[]> GetPagesForRoleAsync(string role)
@@ -83,7 +83,7 @@ public sealed class AuthService
         if (!AccessRules.DefaultRolePages.ContainsKey(role)) return Array.Empty<string>();
         if (_rolePagesCache.TryGetValue(role, out var cached)) return cached;
 
-        var rows = await _db.QueryAsync("select page_id from auth_local.role_pages where role=$1 order by page_id", new object?[] { role });
+        var rows = await _db.QueryAsync("select page_id from auth_local.role_pages where role=@p1 order by page_id", new object?[] { role });
         var pages = rows.Count > 0
             ? rows.Select(x => (string)x["page_id"]!).Where(x => x != NoPagesMarker && AccessRules.KnownPageIds.Contains(x)).ToArray()   // id lama (mis. "delivery") diabaikan
             : AccessRules.DefaultPagesFor(role);
@@ -104,8 +104,8 @@ public sealed class AuthService
             foreach (var p in pages) result[p] = new AccessRules.PagePermission(true, true);
             return result;
         }
-        var rows = await _db.QueryAsync("select page_id, can_view_detail, can_download from auth_local.role_pages where role=$1", new object?[] { role });
-        var saved = rows.ToDictionary(r => (string)r["page_id"]!, r => new AccessRules.PagePermission((bool)r["can_view_detail"]!, (bool)r["can_download"]!));
+        var rows = await _db.QueryAsync("select page_id, can_view_detail, can_download from auth_local.role_pages where role=@p1", new object?[] { role });
+        var saved = rows.Where(r => r["page_id"] is string).GroupBy(r => (string)r["page_id"]!).Select(g => g.First()).ToDictionary(r => (string)r["page_id"]!, r => new AccessRules.PagePermission(r["can_view_detail"] as bool? ?? true, r["can_download"] as bool? ?? true));
         foreach (var p in pages)
             result[p] = saved.TryGetValue(p, out var perm) ? perm : AccessRules.DefaultPermFor(role, p);
         return result;
@@ -120,7 +120,7 @@ public sealed class AuthService
             try
             {
                 await _db.ExecuteAsync(
-                    "insert into auth_local.activity_log (username, role, name, event_type, page_id, detail) values ($1,$2,$3,$4,$5,$6)",
+                    "insert into auth_local.activity_log (username, role, name, event_type, page_id, detail) values (@p1,@p2,@p3,@p4,@p5,@p6)",
                     new object?[] { username, role, name, eventType, pageId, detail });
             }
             catch (Exception e) { logger.LogError(e, "[activity_log] gagal mencatat"); }

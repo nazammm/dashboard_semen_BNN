@@ -14,7 +14,7 @@
 
   <!-- Build normal (mesin dengan akses NuGet): paket asli -->
   <ItemGroup Condition="'$(UseStubs)' != 'true'">
-    <PackageReference Include="Npgsql" Version="8.0.3" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
     <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
   </ItemGroup>
 

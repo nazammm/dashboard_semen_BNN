@@ -55,15 +55,15 @@ public static class AccessRules
     // ---- Tabel / view yang boleh dibaca lewat GET /{table} -------------------------------------
     public static readonly HashSet<string> AllowedTables = new()
     {
-        "v_cement_targets_ext", "v_transaksi_monthly", "v_distributor_summary",
+        "v_transaksi_monthly", "v_distributor_summary",
         "v_salesman_performance", "v_toko_agg", "v_yearly_totals", "v_monthly_totals",
-        "v_dist_monthly_totals", "produk", "v_target_dist", "v_delivery_ext",
+        "v_dist_monthly_totals", "produk", "v_target_dist",
         "v_transaksi_detail", "v_toko_pegangan_sales", "status_sync", "toko",
         "distributor_target_salesman", "v_sellin_bnn_daily", "v_sellin_bnn_info", "v_data_status",
         "v_sellout_bnn_monthly", "v_sellout_bnn_peta", "v_sellout_bnn_ta", "v_target_sell_in", "v_target_sell_out",
         "v_outstanding_do", "v_outstanding_do_ringkas", "v_outstanding_do_info", "v_sellin_po_bulanan",
         "v_stock_semen", "v_stock_harian", "v_stock_info", "stock_daerah", "v_toko_aktif_bulanan", "v_penjualan_toko_bulanan", "v_penjualan_toko_dist_bulanan", "v_toko_baru", "v_salesman_baru",
-        "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_ongkos_kemasan", "v_hari_libur", "v_outstanding_do_harga", "v_harga_loco_info", "v_os_do_toko", "v_harga_produk", "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_kapal", "v_kapal_waktu", "v_kapal_riwayat", "v_stock_peta", "v_alur_ringkas", "v_titik_peta", "v_arus_kirim", "v_gudang_titik", "v_kirim_toko", "v_logistik_hari", "v_vendor_rapor", "v_stock_gudang", "v_angkut_lokasi", "v_excel_sellout", "v_rekap_do", "v_muatan_trip", "v_muatan_bulanan", "v_os_do_toko_non", "v_kapal_isi", "v_darat_jalan", "v_os_do_pemesan", "v_promo_j073_bulanan", "v_promo_produk", "v_wilayah_titik", "v_ongkos_perjalanan", "v_ongkos_zak", "v_ongkosan_test", "v_ongkir_selisih_do",
+        "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_ongkos_kemasan", "v_hari_libur", "v_outstanding_do_harga", "v_harga_loco_info", "v_os_do_toko", "v_harga_produk", "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_kapal", "v_kapal_waktu", "v_kapal_riwayat", "v_stock_peta", "v_alur_ringkas", "v_titik_peta", "v_arus_kirim", "v_gudang_titik", "v_kirim_toko", "v_logistik_hari", "v_vendor_rapor", "v_stock_gudang", "v_angkut_lokasi", "v_excel_sellout", "v_rekap_do", "v_muatan_trip", "v_muatan_bulanan", "v_os_do_toko_non", "v_kapal_isi", "v_darat_jalan", "v_os_do_pemesan", "v_promo_j073_bulanan", "v_promo_produk", "v_wilayah_titik", "v_ongkos_perjalanan", "v_ongkos_zak", "v_ongkosan_test", "v_ongkir_selisih_do", "v_promo_toko",
     };
 
     /// <summary>Tabel di atas yang punya kolom dist_code -> filter distributor DIPAKSA server untuk spv/sales.</summary>
@@ -150,6 +150,28 @@ public static class AccessRules
         ["v_promo_efek"] = "sementrack.v_promo_efek",
         ["v_ongkos_zona"] = "sementrack.v_ongkos_zona",
         ["v_isi_truk"] = "sementrack.v_isi_truk",
+        ["v_promo_toko"] = "sementrack.v_promo_toko",           // 66_promo_toko.sql
+    };
+
+    /// <summary>
+    /// SQL Server: ORDER BY tidak boleh di dalam fungsi tabel, jadi urutan hasil RPC ditambahkan saat memanggil.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> RpcOrder = new Dictionary<string, string>
+    {
+        ["dashboard_top_customers_v2"] = "total_qty DESC", ["dashboard_top_customers_range"] = "total_qty DESC",
+        ["dashboard_delivery_type_breakdown"] = "total_qty DESC", ["dashboard_delivery_type_breakdown_range"] = "total_qty DESC",
+        ["dashboard_product_breakdown_range"] = "total_qty DESC", ["dashboard_toko_channel_range"] = "total_qty DESC",
+        ["dashboard_channel_breakdown"] = "num_do DESC", ["dashboard_channel_breakdown_range"] = "num_do DESC",
+        ["dashboard_payment_breakdown"] = "net_amount DESC", ["dashboard_payment_breakdown_range"] = "net_amount DESC",
+        ["dashboard_store_year"] = "[month]",
+        ["lacak_cari"] = "urut, tanggal",
+    };
+
+    /// <summary>View yang lama dihitung: dibaca utuh sekali (cache 30 menit) lalu dipotong per halaman di memori.</summary>
+    public static readonly HashSet<string> HeavyViews = new()
+    {
+        "v_ongkosan_test", "v_ongkir_selisih_do", "v_ongkos_perjalanan", "v_ongkos_kemasan", "v_ongkos_zak", "v_promo_efek",
+        "v_alur_ringkas", "v_promo_j073_bulanan", "v_promo_produk", "v_ongkos_zona", "v_angkut_lokasi", "v_os_do_pemesan", "v_ongkos_info", "v_promo_toko",
     };
 
     /// <summary>Fungsi yang versi barunya ada di schema sementrack.</summary>
@@ -215,7 +237,7 @@ public static class AccessRules
         ["ongkos-kirim"] = new(new[] { "v_ongkos_info", "v_ongkos_trip", "v_ongkos_do", "v_ongkos_kemasan", "v_ongkos_perjalanan", "v_ongkos_zak", "v_ongkosan_test", "v_ongkir_selisih_do" }, Array.Empty<string>()),
         ["os-do-toko"] = new(new[] { "v_os_do_toko" }, Array.Empty<string>()),
         ["lacak"] = new(new[] { "v_alur_ringkas", "v_kapal", "v_kapal_isi", "v_darat_jalan", "v_kapal_waktu", "v_kapal_riwayat", "v_stock_semen", "v_stock_harian", "v_stock_info", "v_stock_peta", "v_titik_peta", "v_arus_kirim", "v_gudang_titik", "v_kirim_toko", "v_monthly_totals", "v_logistik_hari", "v_vendor_rapor", "v_outstanding_do_ringkas", "v_os_do_toko", "v_angkut_lokasi", "toko", "v_os_do_toko_non", "v_isi_truk", "v_wilayah_titik", "v_ongkos_zak" }, new[] { "lacak_cari", "dashboard_toko_monthly_v2" }),
-        ["harga-produk"] = new(new[] { "v_harga_produk", "v_promo_j073_bulanan", "v_promo_produk", "v_promo_efek", "v_promo_bulanan", "v_ongkos_kemasan" }, Array.Empty<string>()),
+        ["harga-produk"] = new(new[] { "v_harga_produk", "v_promo_j073_bulanan", "v_promo_produk", "v_promo_toko", "v_promo_efek", "v_promo_bulanan", "v_ongkos_kemasan" }, Array.Empty<string>()),
         ["efektivitas"] = new(new[] { "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_ongkos_info", "v_angkut_lokasi", "v_muatan_bulanan", "v_muatan_trip" }, Array.Empty<string>()),
         ["rekap-harian"] = new(new[] { "v_distributor_summary", "v_monthly_totals", "produk", "v_target_dist", "v_hari_libur" }, new[] { "dashboard_daily_matrix" }),
         ["tim-sales"] = new(new[] { "v_salesman_performance", "distributor_target_salesman" }, Array.Empty<string>()),
@@ -252,6 +274,10 @@ public static class AccessRules
         tables.RemoveWhere(t => RoleOnlyTables.TryGetValue(t, out var roles) && !roles.Contains(role));
         return new Access(tables, functions);
     }
+
+    /// <summary>Tabel / view yang dipakai sebuah halaman (untuk hak unduh Excel).</summary>
+    public static IReadOnlyCollection<string> PageTables(string pageId) =>
+        PageDependencies.TryGetValue(pageId, out var dep) ? dep.Tables : Array.Empty<string>();
 
     /// <summary>Halaman default sebuah role (dipakai kalau tabel role_pages kosong untuk role itu).</summary>
     public static string[] DefaultPagesFor(string role)
