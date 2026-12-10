@@ -5,7 +5,7 @@ namespace Sementrack.Core;
 /// <summary>
 /// Membentuk nilai kolom database agar JSON-nya sama dengan versi Node:
 /// DATE -> "YYYY-MM-DD" (TANPA konversi zona waktu), timestamptz -> ISO-8601 UTC.
-/// Npgsql mengembalikan kolom `date` sebagai DateTime (Kind=Unspecified); memanggil ToUniversalTime()
+/// SqlClient mengembalikan kolom `date` sebagai DateTime (Kind=Unspecified); memanggil ToUniversalTime()
 /// padanya menggeser tanggal mundur sebanyak offset zona server (mis. UTC+7 -> "2026-09-30T17:00:00Z").
 /// </summary>
 public static class ValueNormalizer

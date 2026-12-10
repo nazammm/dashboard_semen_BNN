@@ -11,16 +11,16 @@ public sealed class ParsedQuery
     public int? Limit { get; set; }
     public int? Offset { get; set; }
 
-    /// <summary>Tambah satu parameter, kembalikan placeholder posisinya ("$1", "$2", ...).</summary>
+    /// <summary>Tambah satu parameter, kembalikan nama parameternya ("@p1", "@p2", ...; SQL Server).</summary>
     public string AddParam(string? value)
     {
         Params.Add(value);
-        return "$" + Params.Count;
+        return "@p" + Params.Count;
     }
 }
 
 /// <summary>
-/// Port dari parseQuery() di server.js: eq./gte./lte./gt./lt./in., order=, limit, offset.
+/// Port dari parseQuery() di tools/web_mssql/server.js (T-SQL: [kolom], @pN): eq./gte./lte./gt./lt./in., order=, limit, offset.
 /// Satu kolom boleh muncul dua kali dengan operator berbeda (mis. do_date=gte.X&amp;do_date=lt.Y).
 /// </summary>
 public static partial class QueryParser
@@ -55,7 +55,7 @@ public static partial class QueryParser
                     var col = bits[0];
                     var dir = bits.Length > 1 ? bits[1] : "";
                     if (!IdentRegex().IsMatch(col)) throw new ArgumentException("invalid order column");
-                    return $"\"{col}\" {(dir == "desc" ? "DESC" : "ASC")}";
+                    return $"[{col}] {(dir == "desc" ? "DESC" : "ASC")}";
                 });
                 result.Order = string.Join(", ", parts);
                 continue;
@@ -89,12 +89,12 @@ public static partial class QueryParser
                     var vals = trimmed.Split(',').Where(s => s.Length > 0).ToList();
                     if (vals.Count == 0) { result.Where.Add("1=0"); continue; }
                     var placeholders = vals.Select(pv => result.AddParam(pv));
-                    result.Where.Add($"\"{key}\" IN ({string.Join(",", placeholders)})");
+                    result.Where.Add($"[{key}] IN ({string.Join(",", placeholders)})");
                 }
                 else
                 {
                     var sqlOp = op switch { "eq" => "=", "gte" => ">=", "lte" => "<=", "gt" => ">", _ => "<" };
-                    result.Where.Add($"\"{key}\" {sqlOp} {result.AddParam(val)}");
+                    result.Where.Add($"[{key}] {sqlOp} {result.AddParam(val)}");
                 }
             }
         }

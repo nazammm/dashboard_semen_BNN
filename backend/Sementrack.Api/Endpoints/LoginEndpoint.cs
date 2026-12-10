@@ -11,7 +11,7 @@ internal static class LoginEndpoint
     {
         api.MapPost("/rpc/login", async (HttpContext ctx, AuthService auth, Db db, LoginThrottle throttle, IpLoginThrottle ipThrottle, IConfiguration cfg, ILogger<Db> log) =>
         {
-            var body = await Helpers.ReadBodyAsync(ctx.Request);
+            var (body, _) = await Helpers.ReadBodyAsync(ctx.Request);
             var uname = (body.GetString("username") ?? "").Trim().ToLowerInvariant();
             var password = body.GetString("password") ?? "";
             // Input tak masuk akal ditolak sebelum menyentuh database / pembatas (mencegah memori membengkak oleh nama acak).
@@ -31,7 +31,7 @@ internal static class LoginEndpoint
                 if (remaining > 0)
                     return Results.Json(new { error = "too many failed attempts, try again later", retry_after_seconds = (long)Math.Ceiling(remaining / 1000.0) }, statusCode: 429);
 
-                var rows = await db.QueryAsync("select username, password_hash, role, name, dist_code from auth_local.users where username=$1", new object?[] { uname });
+                var rows = await db.QueryAsync("select username, password_hash, role, name, dist_code from auth_local.users where username=@p1", new object?[] { uname });
                 var u = rows.FirstOrDefault();
                 await Task.Delay(300); // hambat brute-force sedikit
                 var ok = PasswordHasher.Verify(password, u?["password_hash"] as string) && u is not null;
@@ -53,7 +53,7 @@ internal static class LoginEndpoint
                 var hours = cfg.GetValue("SESSION_HOURS", 8);
                 var expiresAt = AuthService.NowSeconds() + hours * 3600L;
                 await db.ExecuteAsync(
-                    "insert into auth_local.sessions (token, username, role, name, dist_code, expires_at) values ($1,$2,$3,$4,$5,$6)",
+                    "insert into auth_local.sessions (token, username, role, name, dist_code, expires_at) values (@p1,@p2,@p3,@p4,@p5,@p6)",
                     new object?[] { token, username, role, name, distCode, expiresAt });
 
                 var pages = await auth.GetPagesForRoleAsync(role);
