@@ -11,6 +11,10 @@ const FROM_LABEL: Record<string, string> = {
   'transaksi-detail': 'Detail Transaksi', 'tim-sales': 'Tim Sales',
 };
 
+// kode bisa kode toko sendiri atau kode induk (grup beberapa toko)
+const namaDari = (tx: Row[], code: string) =>
+  tx.find(r => String(r.customer_code) === code)?.customer_name ?? tx.find(r => String(r.parent_customer_code) === code)?.parent_customer_name ?? tx[0]?.customer_name ?? code;
+
 export default function TokoDetail() {
   useDocTitle('Detail Toko');
   const [params] = useSearchParams();
@@ -44,7 +48,7 @@ function TokoBody({ code, back }: { code: string; back: React.ReactNode }) {
   const { monthly, recentTx, year: YEAR } = data;
   // toko dari J073 yang belum masuk master toko per distributor: tetap tampil dari transaksinya
   const info = data.info || (recentTx.length || monthly.length
-    ? { cust_code: code, cust_name: recentTx[0]?.customer_name ?? recentTx[0]?.cust_name ?? code, latitude: null, longitude: null } as Row : null);
+    ? { cust_code: code, cust_name: namaDari(recentTx, code), latitude: null, longitude: null } as Row : null);
 
   if (!info) {
     return (

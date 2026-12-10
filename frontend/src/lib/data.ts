@@ -75,6 +75,16 @@ export const paymentBreakdown = breakdown('dashboard_payment_breakdown', 'paymen
 
 const enc = encodeURIComponent;
 
+/** Transaksi satu toko. Top customer di Penjualan Toko memakai kode induk (parent_customer_code) kalau ada,
+ *  jadi detail toko membaca transaksi dengan customer_code = kode ATAU parent_customer_code = kode. */
+async function trxToko(custCode: string, q: string): Promise<Row[]> {
+  const [langsung, induk] = await Promise.all([
+    apiGet<Row[]>(`v_transaksi_detail?select=*&customer_code=eq.${enc(custCode)}${q}`),
+    apiGet<Row[]>(`v_transaksi_detail?select=*&parent_customer_code=eq.${enc(custCode)}${q}`),
+  ]);
+  return [...langsung, ...induk.filter(r => String(r.customer_code) !== custCode)];
+}
+
 export const DataSource = {
   transaksiMonthly: () => getData('transaksiMonthly', () => apiGetAll('v_transaksi_monthly', '?select=*&order=year.asc,month.asc')),
   distributors: () => getData('distributors', () => apiGetAll('v_distributor_summary', '?select=*&order=total_qty_ytd.desc')),
@@ -228,9 +238,24 @@ export const DataSource = {
   statusSync: () => getData<Row | null>('statusSync', async () => (await apiGet<Row[]>('status_sync?select=*&id=eq.1'))[0] || null),
   dataFreshness: () => getData<Row>('dataFreshness', () => apiGet<Row>('data-freshness')),
   storeInfo: async (custCode: string) => (await apiGet<Row[]>(`toko?select=*&cust_code=eq.${enc(custCode)}`))[0] || null,
-  storeYear: (custCode: string, year: number) => apiRpc<Row[]>('dashboard_store_year', { p_customer_code: custCode, p_year: year }),
-  storeRecentTx: (custCode: string, limit = 50) =>
-    apiGet<Row[]>(`v_transaksi_detail?select=*&customer_code=eq.${enc(custCode)}&order=do_date.desc,do_no.desc&limit=${limit}`),
+  /** Rekap bulanan toko. Dihitung dari transaksi (bukan RPC dashboard_store_year) supaya kode induk ikut terbaca. */
+  storeYear: async (custCode: string, year: number) => {
+    const rows = await trxToko(custCode, `&do_date=gte.${year}-01-01&do_date=lt.${year + 1}-01-01&limit=10000`);
+    const per = new Map<number, { month: number; total_qty: number; net_amount: number; dos: Set<string>; aktif: number; sub: boolean }>();
+    for (const r of rows) {
+      const m = Number(String(r.do_date ?? '').slice(5, 7)); if (!m) continue;
+      const x = per.get(m) || { month: m, total_qty: 0, net_amount: 0, dos: new Set<string>(), aktif: 0, sub: true };
+      x.total_qty += Number(r.tonase) || 0; x.net_amount += Number(r.net_amount) || 0; x.dos.add(String(r.do_no));
+      if (!r.is_subdist) { x.aktif += Number(r.net_amount) || 0; x.sub = false; }
+      per.set(m, x);
+    }
+    return [...per.values()].sort((a, b) => a.month - b.month).map(x => ({
+      month: x.month, total_qty: x.total_qty, net_amount: x.net_amount, num_do: x.dos.size, is_active: x.aktif >= 200000, is_subdist: x.sub,
+    })) as Row[];
+  },
+  storeRecentTx: async (custCode: string, limit = 50) =>
+    (await trxToko(custCode, `&order=do_date.desc,do_no.desc&limit=${limit}`))
+      .sort((a, b) => String(b.do_date).localeCompare(String(a.do_date)) || String(b.do_no).localeCompare(String(a.do_no))).slice(0, limit),
 };
 export { apiCount };
 
