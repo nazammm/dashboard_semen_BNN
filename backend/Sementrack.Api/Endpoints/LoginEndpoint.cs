@@ -39,6 +39,8 @@ internal static class LoginEndpoint
                 {
                     throttle.RecordFailure(key);
                     if (ipLimit) ipThrottle.Inner.RecordFailure(ip);
+                    // jejak login gagal (username dipotong & di-escape lewat structured logging, password tidak pernah dicatat)
+                    log.LogWarning("Login gagal: user {User} dari {Ip}", uname.Length > 60 ? uname[..60] : uname, ip);
                     return Helpers.Error(401, "invalid credentials");
                 }
                 throttle.RecordSuccess(key);

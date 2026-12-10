@@ -3,13 +3,19 @@ import type { Row } from './types';
 export const MONTHS_ID = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 export const ROLE_LABEL: Record<string, string> = { admin: 'Admin', mo: 'Management', sales: 'Sales', spv: 'SPV' };
 
-export const fmt = (n: unknown, d = 0) =>
-  Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
-export const fmtIDR = (n: unknown) =>
-  'Rp' + Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+// nilai yang bukan angka (kolom kosong/berubah di database) tampil '–', bukan 'NaN'
+export const fmt = (n: unknown, d = 0) => {
+  const v = Number(n || 0);
+  return Number.isFinite(v) ? v.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d }) : '–';
+};
+export const fmtIDR = (n: unknown) => {
+  const v = Number(n || 0);
+  return Number.isFinite(v) ? 'Rp' + v.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) : '–';
+};
 /** Rupiah ringkas: Rp1,2 jt / Rp3,4 M / Rp1,1 T. */
 export function fmtIDRCompact(v: unknown) {
   const n = Number(v || 0), abs = Math.abs(n);
+  if (!Number.isFinite(n)) return '–';
   if (abs >= 1e12) return 'Rp' + (n / 1e12).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' T';
   if (abs >= 1e9) return 'Rp' + (n / 1e9).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' M';
   if (abs >= 1e6) return 'Rp' + (n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jt';
@@ -32,6 +38,7 @@ export const capaianClass = (p: number | null): CapaianTone => (p == null ? 'neu
 export function relDate(dstr?: string | null) {
   if (!dstr) return 'Belum ada';
   const days = Math.floor((Date.now() - new Date(dstr).getTime()) / 86400000);
+  if (!Number.isFinite(days)) return 'Belum ada';
   if (days <= 0) return 'Hari ini';
   if (days === 1) return 'Kemarin';
   if (days < 30) return days + ' hari lalu';

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import { escHtml } from '../lib/html';
 import { addBasemap } from '../lib/basemap';
 import { DataSource } from '../lib/data';
 import { useAsync } from '../lib/hooks';
@@ -319,7 +320,7 @@ function PetaRute({ gudang, truk, rute }: { gudang: Titik & { nama: string }; tr
     g.clearLayers();
     const batas = L.latLngBounds([[gudang.lat, gudang.lng]]);
     L.marker([gudang.lat, gudang.lng], { icon: L.divIcon({ className: '', html: '<div style="background:#151A21;color:#fff;font:600 11px/1 system-ui;padding:4px 6px;border-radius:4px;white-space:nowrap">GUDANG</div>', iconAnchor: [24, 10] }) })
-      .bindTooltip(gudang.nama).addTo(g);
+      .bindTooltip(escHtml(gudang.nama)).addTo(g);
     const sudah = new Map<string, number>();
     truk.forEach(k => {
       const warna = PALETTE[(k.no - 1) % PALETTE.length];
@@ -330,7 +331,7 @@ function PetaRute({ gudang, truk, rute }: { gudang: Titik & { nama: string }; tr
         if (sudah.has(h.toko.kode)) return;
         const urut = sudah.size + 1; sudah.set(h.toko.kode, urut);
         L.marker([h.toko.lat, h.toko.lng], { icon: L.divIcon({ className: '', html: `<div style="background:${warna};color:#fff;font:600 11px/20px system-ui;width:20px;height:20px;text-align:center;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)">${urut}</div>`, iconAnchor: [10, 10] }) })
-          .bindTooltip(`${urut}. ${h.toko.nama || h.toko.kode} · ${fmtTon(h.toko.ton)} t belum kirim · DO tertua ${fmt(h.toko.umur)} hari`).addTo(g);
+          .bindTooltip(`${urut}. ${escHtml(h.toko.nama || h.toko.kode)} · ${fmtTon(h.toko.ton)} t belum kirim · DO tertua ${fmt(h.toko.umur)} hari`).addTo(g);
       });
     });
     m.fitBounds(batas.pad(0.15));

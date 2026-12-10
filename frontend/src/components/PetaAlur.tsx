@@ -220,7 +220,7 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
       r.ton += n(a.ton); r.truk += n(a.truk); r.kirim += n(a.pengiriman); r.dist.add(String(a.dist_code));
       rute.set(k, r);
     });
-    // truk di jalan menuju gudang (sekarang): per asal x gudang tujuan, posisi = rata-rata kemajuan menurut waktu
+    // truk di jalan menuju gudang (sekarang): per asal x gudang tujuan
     const tujuanGudang = (tujuanTeks: string, d: string): LL | null => {
       const t = norm(tujuanTeks);
       const g = gudangNyata.filter(x => String(x.dist_code).startsWith(d) && norm(x.gudang).length >= 3 && t.includes(norm(x.gudang)))
@@ -251,10 +251,8 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
         const ke = ll(cocokTitik(k.port_tujuan, titik, ['pelabuhan'])) || (g ? ll(pelabuhanTerdekat(g)) : null);
         let f = 0;
         if (k.tahap === 'e_bongkar') f = 1;
-        else if (k.tahap === 'd_berlayar') {
-          const a = Date.parse(String(k.berangkat || k.sandar || '').slice(0, 10)), b = Date.parse(String(k.perkiraan_tiba || '').slice(0, 10)), t = Date.parse(today);
-          f = a && b && b > a ? Math.min(0.92, Math.max(0.08, (t - a) / (b - a))) : 0.5;
-        }
+        // tidak ada GPS: kapal berlayar ditaruh di tengah rute, bukan ditebak dari waktu
+        else if (k.tahap === 'd_berlayar') f = 0.5;
         const telat = k.tahap === 'd_berlayar' && k.est_tiba && String(k.est_tiba).slice(0, 10) < today;
         return { k, dari, ke, f, telat };
       }).filter(x => x.dari && x.ke);
@@ -330,8 +328,8 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
     // truk di jalan menuju gudang: garis rute + label ton di posisi perkiraan
     isi.darat.forEach(r => {
       L.polyline([r.dari, r.ke], { color: IKON.darat.warna, weight: 3, opacity: 0.55, lineCap: 'round' }).addTo(G.darat);
-      const pos = titikDi([r.dari, r.ke], r.maju);
-      const ket = `<b>${esc(r.asal)}</b> → ${esc(r.tujuan)}<br>${fmtTon(r.ton)} ton · ${fmt(r.truk.size || r.kirim)} truk di jalan<br><i style="color:#8a94a3">posisi diperkirakan dari lama perjalanan, bukan GPS</i>`;
+      const pos = titikDi([r.dari, r.ke], 0.5); // tidak ada GPS: penanda di tengah rute
+      const ket = `<b>${esc(r.asal)}</b> → ${esc(r.tujuan)}<br>${fmtTon(r.ton)} ton · ${fmt(r.truk.size || r.kirim)} truk di jalan`;
       L.marker(pos, { icon: ikon('darat', 24, 'pa-denyut'), zIndexOffset: 700 }).bindPopup(ket).bindTooltip(`${fmtTon(r.ton)} t di jalan`, { direction: 'top', offset: [0, -12] }).addTo(G.darat);
       L.marker(pos, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'peta-label peta-label-darat', iconSize: [0, 0], iconAnchor: [-15, 9], html: `<b>${fmtTon(r.ton)} t</b><span>${fmt(r.truk.size || r.kirim)} truk</span>` }) }).addTo(G.darat);
     });
@@ -345,7 +343,7 @@ export default function PetaAlur({ awal = ['pabrik', 'pelabuhan', 'kapal', 'dara
         .bindPopup(`<b>${esc(k.kapal || k.schedule_code)}</b><br>${esc(k.kode)} · ${esc(tahap)}${telat ? ' <span style="color:#b42318">· lewat rencana tiba</span>' : ''}<br>${esc(k.port_asal)} → ${esc(k.port_tujuan)}<br>`
           + `${k.ton_os != null ? `${fmtTon(n(k.ton_os))} ton di kapal, belum dibongkar<br>` : ''}`
           + `${k.berangkat ? `berangkat ${fmtDate(String(k.berangkat).slice(0, 10))} · ` : k.est_muat ? `rencana muat ${fmtDate(String(k.est_muat).slice(0, 10))} · ` : ''}${k.tiba ? `tiba ${fmtDate(String(k.tiba).slice(0, 10))}, belum selesai bongkar` : k.est_tiba ? `rencana tiba ${fmtDate(String(k.est_tiba).slice(0, 10))}` : ''}`
-          + (k.tahap === 'd_berlayar' ? '<br><i style="color:#8a94a3">posisi diperkirakan dari waktu, bukan GPS</i>' : ''))
+          )
         .bindTooltip(`${esc(k.kapal || k.schedule_code)} · ${esc(tahap)}`, { direction: 'top', offset: [0, -14] })
         .addTo(G.kapal);
       const tonK = n(k.ton_os ?? k.ton);

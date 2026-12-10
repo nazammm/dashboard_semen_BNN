@@ -1,14 +1,17 @@
-import { useEffect, useRef } from 'react';
-import { Chart, registerables, type ChartConfiguration } from 'chart.js';
+import { useEffect, useRef, useState } from 'react';
+import type { Chart, ChartConfiguration } from 'chart.js';
 import { fmt } from './format';
 
-Chart.register(...registerables);
+// Chart.js (~170 kB) dimuat terpisah saat grafik pertama tampil, bukan di bundle awal (halaman login lebih cepat).
+type ChartLib = typeof import('chart.js');
+let lib: ChartLib | null = null;
+let muat: Promise<ChartLib> | null = null;
+function muatChart(): Promise<ChartLib> {
+  return muat ??= import('chart.js').then(m => { m.Chart.register(...m.registerables); lib = m; applyChartDefaults(m); return m; });
+}
 
-let defaultsApplied = false;
-export function applyChartDefaults() {
-  if (defaultsApplied) return;
-  defaultsApplied = true;
-  const d = Chart.defaults;
+function applyChartDefaults(m: ChartLib) {
+  const d = m.Chart.defaults;
   d.font.family = "'IBM Plex Sans', system-ui, sans-serif";
   d.font.size = 11.5;
   d.color = '#687180';
@@ -39,8 +42,10 @@ export function applyChartDefaults() {
 export function useChart(build: () => ChartConfiguration | null, deps: unknown[]) {
   const ref = useRef<HTMLCanvasElement>(null);
   const chartRef = useRef<Chart | null>(null);
+  const [siap, setSiap] = useState(lib != null);
+  useEffect(() => { if (!siap) muatChart().then(() => setSiap(true)); }, [siap]);
   useEffect(() => {
-    applyChartDefaults();
+    if (!lib) return;
     const canvas = ref.current;
     if (!canvas) return;
     const cfg = build();
@@ -59,9 +64,9 @@ export function useChart(build: () => ChartConfiguration | null, deps: unknown[]
       return;
     }
     cur?.destroy();
-    chartRef.current = new Chart(canvas, cfg);
+    chartRef.current = new lib.Chart(canvas, cfg);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [siap, ...deps]);
   useEffect(() => () => { chartRef.current?.destroy(); chartRef.current = null; }, []);
   return ref;
 }

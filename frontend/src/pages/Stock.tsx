@@ -10,7 +10,7 @@ import { COLORS, fmt } from '../lib/format';
 import { fmtDate } from '../lib/dates';
 import type { Row } from '../lib/types';
 import { DataBadge } from '../components/DataStatus';
-import { Card, ErrorBox, FileIcon, FilterBar, Kpi, PageHeader, PageSkeleton, Select, TableWrap, cx } from '../components/ui';
+import { Card, EmptyBox, ErrorBox, FileIcon, FilterBar, Kpi, PageHeader, PageSkeleton, Select, TableWrap, cx } from '../components/ui';
 import { exportRowsToExcel } from '../lib/xlsx';
 import { cocokStok, daerahDari, erpDasar, muatSubdist, useNamaDist } from '../lib/distErp';
 
@@ -290,9 +290,10 @@ export function KapalBagian({ region = 'all', cocok, scope }: { region?: string;
     };
   }, [load.data, region, cocok]);
 
-  if (load.error) return null;   // 27_stok_erp_kapal.sql belum dijalankan: bagian ini tidak tampil
-  if (!v) return null;
-  if (!load.data!.kapal.length) return null;
+  // dulu: return null -> halaman Kapal kosong tanpa penjelasan
+  if (load.error) return <div className="mt-6"><ErrorBox error={`Data kapal belum bisa dibaca (${load.error instanceof Error ? load.error.message : String(load.error)}).`} /></div>;
+  if (!v) return <div className="h-[220px] skel rounded-md mt-6" />;
+  if (!load.data!.kapal.length) return <div className="mt-6"><EmptyBox>Tidak ada kapal aktif di data ERP Logistic.</EmptyBox></div>;
   const tampil = semua ? v.kapal : v.kapal.slice(0, 15);
   const tampilJadwal = semuaJadwal ? v.jadwal : v.jadwal.slice(0, 8);
   const kecil = (t: React.ReactNode) => <span className="text-faint text-[11.5px]">{t}</span>;

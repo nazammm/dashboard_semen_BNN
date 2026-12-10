@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import { escHtml } from '../lib/html';
 import { addBasemap } from '../lib/basemap';
 import { DataSource } from '../lib/data';
 import { useAsync } from '../lib/hooks';
@@ -327,7 +328,7 @@ function PetaSimulasi({ asal, tujuan, garis }: { asal: Tempat; tujuan: Tempat; g
     const m = peta.current, g = lapis.current; if (!m || !g) return;
     g.clearLayers();
     const label = (t: Tempat, teks: string, warna: string) => L.marker([t.lat, t.lng], { icon: L.divIcon({ className: '', iconAnchor: [20, 10],
-      html: `<div style="background:${warna};color:#fff;font:600 11px/1 system-ui;padding:4px 6px;border-radius:4px;white-space:nowrap">${teks}</div>` }) }).bindTooltip(t.nama).addTo(g);
+      html: `<div style="background:${warna};color:#fff;font:600 11px/1 system-ui;padding:4px 6px;border-radius:4px;white-space:nowrap">${teks}</div>` }) }).bindTooltip(escHtml(t.nama)).addTo(g);
     label(asal, 'DARI', '#151A21'); label(tujuan, 'KE', '#2E7D4F');
     L.polyline(garis || [[asal.lat, asal.lng], [tujuan.lat, tujuan.lng]], { color: '#B45309', weight: 4, opacity: 0.85, dashArray: garis ? undefined : '6 6' }).addTo(g);
     m.fitBounds(L.latLngBounds(garis || [[asal.lat, asal.lng], [tujuan.lat, tujuan.lng]]).pad(0.15));

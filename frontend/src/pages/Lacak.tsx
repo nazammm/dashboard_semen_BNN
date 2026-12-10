@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { BAGIAN_TAB, keLogistik } from '../lib/pages';
 import { DataSource } from '../lib/data';
@@ -8,18 +8,20 @@ import { fmt } from '../lib/format';
 import { fmtDate } from '../lib/dates';
 import type { Row } from '../lib/types';
 import { DataBadge } from '../components/DataStatus';
-import { EmptyBox, ErrorBox, PageHeader, Tertanam, cx } from '../components/ui';
+import { EmptyBox, ErrorBox, PageHeader, PageSkeleton, Tertanam, cx } from '../components/ui';
 import PetaAlur from '../components/PetaAlur';
 import { KartuPos, PerDaerah, WARNA_POS, type DaerahPos, type Pos } from '../components/PosisiSemen';
 import FilterStok, { useSaringStok } from '../components/FilterStok';
 import { cocokStok, daerahDari, erpDasar, muatSubdist, useNamaDist } from '../lib/distErp';
 import { semua as semuaSaring } from '../lib/saring';
-import Stock, { KapalBagian } from './Stock';
-import OutstandingDo from './OutstandingDo';
-import RekapVendor from './RekapVendor';
-import Promo from './Promo';
-import Efektivitas from './Efektivitas';
-import HargaProduk from './HargaProduk';
+// tiap tab dimuat saat dibuka saja (bundle halaman logistik lebih kecil)
+const Stock = lazy(() => import('./Stock'));
+const KapalBagian = lazy(() => import('./Stock').then(m => ({ default: m.KapalBagian })));
+const OutstandingDo = lazy(() => import('./OutstandingDo'));
+const RekapVendor = lazy(() => import('./RekapVendor'));
+const Promo = lazy(() => import('./Promo'));
+const Efektivitas = lazy(() => import('./Efektivitas'));
+const HargaProduk = lazy(() => import('./HargaProduk'));
 
 /* ============================================================================
    Lacak Pesanan (30_lacak.sql)
@@ -415,7 +417,7 @@ function TabKapal() {
   return (
     <>
       <FilterStok pasangan={pasangan} nilai={sar} ubah={ubahSar} />
-      <KapalBagian cocok={cocok} totalStok={totalStok} scope={scope} />
+      <Suspense fallback={<PageSkeleton />}><KapalBagian cocok={cocok} totalStok={totalStok} scope={scope} /></Suspense>
       <RiwayatKapal cocok={cocok} />
     </>
   );
@@ -618,7 +620,7 @@ export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
               ))}
             </div>
           )}
-          <Tertanam.Provider value>
+          <Tertanam.Provider value><Suspense fallback={<PageSkeleton />}>
             {tab === 'ringkasan' && <TabRingkasan />}
             {tab === 'pabrik' && <OutstandingDo />}
             {tab === 'kapal' && <TabKapal />}
@@ -628,7 +630,7 @@ export default function Lacak({ bagian = 'ringkasan' }: { bagian?: Bagian }) {
             {tab === 'efektivitas' && <Efektivitas />}
             {tab === 'harga' && <HargaProduk />}
             {tab === 'promo' && <Promo />}
-          </Tertanam.Provider>
+          </Suspense></Tertanam.Provider>
         </>
       )}
     </>

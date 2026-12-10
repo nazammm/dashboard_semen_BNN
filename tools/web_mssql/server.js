@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const readline = require('readline');
+const zlib = require('zlib');
 const sql = require('mssql');
 const bcrypt = require('bcryptjs');
 
@@ -94,7 +95,7 @@ const PageDependencies = {
   // Lacak Pesanan: posisi barang per tahap + cari satu dokumen (30_lacak.sql)
   lacak: [['v_alur_ringkas', 'v_kapal', 'v_kapal_isi', 'v_darat_jalan', 'v_kapal_waktu', 'v_kapal_riwayat', 'v_stock_semen', 'v_stock_harian', 'v_stock_info', 'v_stock_peta', 'v_titik_peta', 'v_arus_kirim', 'v_gudang_titik', 'v_kirim_toko', 'v_monthly_totals', 'v_logistik_hari', 'v_vendor_rapor', 'v_outstanding_do_ringkas', 'v_os_do_toko', 'v_angkut_lokasi', 'toko', 'v_os_do_toko_non', 'v_isi_truk', 'v_wilayah_titik', 'v_ongkos_zak'], ['lacak_cari', 'dashboard_toko_monthly_v2']],
   'harga-produk': [['v_harga_produk', 'v_promo_j073_bulanan', 'v_promo_produk', 'v_promo_toko', 'v_promo_efek', 'v_promo_bulanan', 'v_ongkos_kemasan'], []],
-  'efektivitas': [['v_promo_bulanan', 'v_promo_efek', 'v_ongkos_zona', 'v_isi_truk', 'v_ongkos_info', 'v_angkut_lokasi', 'v_muatan_bulanan', 'v_muatan_trip'], []],
+  'efektivitas': [['v_promo_bulanan', 'v_promo_efek', 'v_promo_produk', 'v_promo_toko', 'v_ongkos_zona', 'v_isi_truk', 'v_ongkos_info', 'v_angkut_lokasi', 'v_muatan_bulanan', 'v_muatan_trip'], []],
   'peta-toko': [['v_monthly_totals'], ['dashboard_toko_monthly_v2']],
   'daftar-toko': [['v_monthly_totals', 'toko'], ['dashboard_toko_monthly_v2']],
   'transaksi-detail': [['produk', 'v_salesman_performance', 'v_toko_pegangan_sales', 'v_transaksi_detail'], []],
@@ -276,9 +277,18 @@ const lockMs = (n) => (n >= 15 ? 900000 : n >= 10 ? 120000 : n >= 5 ? 30000 : 0)
 const DUMMY_HASH = '$2a$10$CwTycUXWue0Thq9StjUM0uJ8n6/wQJj6ZkvXWGvcH4PmlLbUj3qQy';
 
 // ---- HTTP helpers ----
+const mauGzip = (res) => /\bgzip\b/.test(String(res.req?.headers['accept-encoding'] || ''));
 function send(res, status, obj, extra) {
   const body = JSON.stringify(obj);
-  res.writeHead(status, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, extra || {}));
+  const head = Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Vary': 'Accept-Encoding' }, extra || {});
+  // JSON besar (data tabel) dikompres: 5-10x lebih kecil di jaringan kantor
+  if (body.length > 2048 && mauGzip(res)) {
+    return zlib.gzip(body, { level: 5 }, (e, z) => {
+      if (e) { res.writeHead(status, head); return res.end(body); }
+      res.writeHead(status, Object.assign(head, { 'Content-Encoding': 'gzip' })); res.end(z);
+    });
+  }
+  res.writeHead(status, head);
   res.end(body);
 }
 const err = (res, status, msg) => send(res, status, { error: msg });
@@ -329,7 +339,9 @@ const ExcelData = {
 const csvSel = (v) => {
   if (v === null || v === undefined) return '';
   if (v instanceof Date) return v.toISOString().slice(0, v.getUTCHours() || v.getUTCMinutes() ? 19 : 10).replace('T', ' ');
-  const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  let s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  // teks yang diawali = + - @ dibaca Excel sebagai rumus (CSV injection): diberi tanda kutip satu
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 };
 async function excelLogin(req) {
@@ -407,7 +419,7 @@ async function handleApi(req, res, url) {
       const rec = fails.get(uname) || { n: 0, until: 0 };
       rec.n++; const d = lockMs(rec.n); if (d) rec.until = Date.now() + d;
       fails.set(uname, rec);
-      console.log(`[login] gagal untuk "${uname}"` + (u ? ' (password tidak cocok)' : ' (username tidak ada di auth_local.users)'));
+      console.log(`[login] gagal untuk ${JSON.stringify(String(uname).slice(0, 60))}` + (u ? ' (password tidak cocok)' : ' (username tidak ada di auth_local.users)'));
       return err(res, 401, 'invalid credentials');
     }
     fails.delete(uname);
@@ -796,11 +808,16 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 function serveStatic(req, res, url) {
   const rel = decodeURIComponent(url.pathname);
   let file = path.normalize(path.join(DIST_DIR, rel));
-  if (!file.startsWith(DIST_DIR)) { res.writeHead(403); return res.end(); }
+  if (file !== DIST_DIR && !file.startsWith(DIST_DIR + path.sep)) { res.writeHead(403); return res.end(); }
   fs.stat(file, (e, st) => {
     if (e || !st.isFile()) file = path.join(DIST_DIR, 'index.html');
     const ext = path.extname(file).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': file.includes(path.sep + 'assets' + path.sep) ? 'public, max-age=31536000, immutable' : 'no-cache' });
+    const head = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': file.includes(path.sep + 'assets' + path.sep) ? 'public, max-age=31536000, immutable' : 'no-cache', 'Vary': 'Accept-Encoding', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' };
+    if (/\.(js|css|html|svg|json|webmanifest)$/.test(ext) && mauGzip(res)) {
+      res.writeHead(200, Object.assign(head, { 'Content-Encoding': 'gzip' }));
+      return fs.createReadStream(file).pipe(zlib.createGzip({ level: 6 })).pipe(res);
+    }
+    res.writeHead(200, head);
     fs.createReadStream(file).pipe(res);
   });
 }

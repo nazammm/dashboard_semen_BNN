@@ -238,7 +238,7 @@ public static class AccessRules
         ["os-do-toko"] = new(new[] { "v_os_do_toko" }, Array.Empty<string>()),
         ["lacak"] = new(new[] { "v_alur_ringkas", "v_kapal", "v_kapal_isi", "v_darat_jalan", "v_kapal_waktu", "v_kapal_riwayat", "v_stock_semen", "v_stock_harian", "v_stock_info", "v_stock_peta", "v_titik_peta", "v_arus_kirim", "v_gudang_titik", "v_kirim_toko", "v_monthly_totals", "v_logistik_hari", "v_vendor_rapor", "v_outstanding_do_ringkas", "v_os_do_toko", "v_angkut_lokasi", "toko", "v_os_do_toko_non", "v_isi_truk", "v_wilayah_titik", "v_ongkos_zak" }, new[] { "lacak_cari", "dashboard_toko_monthly_v2" }),
         ["harga-produk"] = new(new[] { "v_harga_produk", "v_promo_j073_bulanan", "v_promo_produk", "v_promo_toko", "v_promo_efek", "v_promo_bulanan", "v_ongkos_kemasan" }, Array.Empty<string>()),
-        ["efektivitas"] = new(new[] { "v_promo_bulanan", "v_promo_efek", "v_ongkos_zona", "v_isi_truk", "v_ongkos_info", "v_angkut_lokasi", "v_muatan_bulanan", "v_muatan_trip" }, Array.Empty<string>()),
+        ["efektivitas"] = new(new[] { "v_promo_bulanan", "v_promo_efek", "v_promo_produk", "v_promo_toko", "v_ongkos_zona", "v_isi_truk", "v_ongkos_info", "v_angkut_lokasi", "v_muatan_bulanan", "v_muatan_trip" }, Array.Empty<string>()),
         ["rekap-harian"] = new(new[] { "v_distributor_summary", "v_monthly_totals", "produk", "v_target_dist", "v_hari_libur" }, new[] { "dashboard_daily_matrix" }),
         ["tim-sales"] = new(new[] { "v_salesman_performance", "distributor_target_salesman" }, Array.Empty<string>()),
         ["peta-toko"] = new(new[] { "v_monthly_totals" }, new[] { "dashboard_toko_monthly_v2" }),

@@ -188,6 +188,8 @@ internal static class ExcelEndpoint
     {
         if (v is null) return "";
         var s = v switch { JsonElement je => je.GetRawText(), bool b => b ? "true" : "false", IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture), _ => v.ToString() ?? "" };
+        // teks yang diawali = + - @ dibaca Excel sebagai rumus (CSV injection): diberi tanda kutip satu
+        if (v is string && s.Length > 0 && "=+-@\t\r".Contains(s[0])) s = "'" + s;
         return s.IndexOfAny(new[] { '"', ',', '\r', '\n' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
     }
 
