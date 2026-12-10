@@ -1,4 +1,4 @@
-# SEMENTRACK — Dashboard Distribusi Semen (v0.7, React + ASP.NET Core)
+# SEMENTRACK — Dashboard Distribusi Semen (React + ASP.NET Core + SQL Server)
 
 | Lapisan | Teknologi |
 |---|---|
